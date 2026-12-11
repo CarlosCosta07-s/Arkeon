@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 37] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "Underground_Init",
@@ -122,6 +122,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 37] = [
     "GameRecords_Init",
     "TVBroadcast_Init",
     "Rankings_Init",
+    "WiFiList_Init",
     "WiFiHistory_Init",
     "MysteryGift_Init",
     "LinkContestRecords_Init",
@@ -3551,6 +3552,55 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
 
         generated_unit.push('\n');
 
+        if init_function == "WiFiList_Init" {
+            // Keep only the original WiFiList data-page initializer and the
+            // original helper that creates/clears its persisted user record.
+            // DWC online transport/authentication is intentionally not pulled
+            // into this save-initialization path.
+            let helper_path = source_dir.join("unk_02038FFC.c");
+            let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", helper_path.display())
+            })?;
+            if helper_source.len() > 128 * 1024 {
+                return Err(format!(
+                    "fonte {} excede o limite de extração WiFiList",
+                    helper_path.display()
+                ));
+            }
+            println!("cargo:rerun-if-changed={}", helper_path.display());
+            generated_unit.push_str("#include \"struct_defs/wi_fi_list.h\"\n");
+
+            let get_user_data = extract_c_function_named(&source, "WiFiList_GetUserData")?;
+            let mut init_user_data = extract_c_function_named(&helper_source, "sub_02039034")?;
+            let mut wifi_list_init = extract_c_function_named(&source, "WiFiList_Init")?;
+
+            // Nitro toolchains encode the four-character Platinum game code
+            // as ADAJ. Spell out the same big-endian tag numerically so host
+            // compilers do not depend on multicharacter-literal extensions.
+            replace_upstream_once(
+                &mut init_user_data,
+                "DWC_CreateUserData(userData, 'ADAJ');",
+                "DWC_CreateUserData(userData, UINT32_C(0x4144414A));",
+                "game code ADAJ in original sub_02039034",
+            )?;
+
+            generated_unit.push_str(&get_user_data);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&init_user_data);
+            generated_unit.push_str("\n\n");
+            generated_unit.push_str(&wifi_list_init);
+            generated_unit.push_str(&format!(
+                "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL || !Arkeon_Dwc_HasHostIdentity()) return 0;\n    WiFiList_Init((WiFiList *)page);\n    return 1;\n}}\n"
+            ));
+            let unit_path = out_dir.join(format!("save_table_init_{index:02}.c"));
+            fs::write(&unit_path, generated_unit).map_err(|error| {
+                format!("não foi possível gerar {}: {error}", unit_path.display())
+            })?;
+            println!("cargo:rerun-if-changed={}", unit_path.display());
+            supported_init_cases.push((*data_id, index));
+            continue;
+        }
+
         // PCBoxes_Init is compiled once in the dedicated original unit above:
         // it needs the same host heap, NitroFS and session-bound SaveData
         // services used by the integration fixture. The SaveTable dispatcher
@@ -6500,6 +6550,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/font_manager_upstream.c")
         .file(string_upstream_unit)
         .file(pc_boxes_init_unit)
+        .file("src/dwc_user_data_host.c")
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
