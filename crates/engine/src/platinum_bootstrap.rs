@@ -776,6 +776,10 @@ mod tests {
             load_result: *mut i32,
         ) -> i32;
         fn Arkeon_SaveData_LoadStateProbe_LoadResultOk() -> i32;
+        fn Arkeon_SaveData_LoadCheckFooterProbe(
+            storage: *mut std::ffi::c_void,
+            values: *mut u32,
+        ) -> i32;
         fn Arkeon_SaveData_ClearProbe_GetPage(
             storage: *mut std::ffi::c_void,
             data_id: u32,
@@ -889,20 +893,46 @@ mod tests {
 
         let storage_size = unsafe { Arkeon_SaveData_ClearProbe_SizeOf() };
         let mut storage = vec![0_u64; storage_size.div_ceil(std::mem::size_of::<u64>())];
-        let (loaded, observed_result) = runtime
+        let (loaded, observed_result, footer_diagnostics) = runtime
             .with_platinum_save_bindings(|| {
                 let mut load_result = -1;
+                let mut footer_diagnostics = [0_u32; 22];
                 // SAFETY: the fixture owns the exact SaveData-sized aligned
                 // storage, initialized Platinum heap, guest lock pool and CARD.
+                let diagnostics_ok = unsafe {
+                    Arkeon_SaveData_LoadCheckFooterProbe(
+                        storage.as_mut_ptr().cast::<std::ffi::c_void>(),
+                        footer_diagnostics.as_mut_ptr(),
+                    )
+                };
+                assert_eq!(diagnostics_ok, 1, "original C footer diagnostics must run");
                 let loaded = unsafe {
                     Arkeon_SaveData_LoadStateProbe(
                         storage.as_mut_ptr().cast::<std::ffi::c_void>(),
                         &mut load_result,
                     )
                 };
-                (loaded, load_result)
+                (loaded, load_result, footer_diagnostics)
             })
             .expect("run original SaveData_LoadCheck/SaveDataState_Load with CARD bound");
+        assert_eq!(
+            footer_diagnostics[0..2],
+            [1, 1],
+            "original CARD reads must return both sector images"
+        );
+        for sector_index in 0..2 {
+            for block_index in 0..2 {
+                let base = 2 + sector_index * 10 + block_index * 5;
+                assert_eq!(
+                    footer_diagnostics[base], 1,
+                    "original footer validation failed: diagnostics={footer_diagnostics:?}"
+                );
+                assert_eq!(
+                    footer_diagnostics[base + 4], 0,
+                    "original footer CRC mismatch: diagnostics={footer_diagnostics:?}"
+                );
+            }
+        }
         assert_eq!(
             observed_result,
             unsafe { Arkeon_SaveData_LoadStateProbe_LoadResultOk() },
