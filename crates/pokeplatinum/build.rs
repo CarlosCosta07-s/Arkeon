@@ -4844,7 +4844,11 @@ static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int
     Arkeon_SaveDataExtra_LoadCheck_Original(saveData, frontierResult, videoResult);
 }
 
-int Arkeon_SaveData_LoadStateProbe(void *storage, int *loadResult)
+int Arkeon_SaveData_LoadStateProbe(
+    void *storage,
+    int *loadResult,
+    int *frontierResult,
+    int *videoResult)
 {
     SaveData *saveData = (SaveData *)storage;
     int result;
@@ -4869,7 +4873,11 @@ int Arkeon_SaveData_LoadStateProbe(void *storage, int *loadResult)
         return 0;
     }
 
-    return Arkeon_SaveDataState_Load_Original(saveData) ? 1 : 0;
+    if (!Arkeon_SaveDataState_Load_Original(saveData)) {
+        return 0;
+    }
+    Arkeon_SaveDataExtra_LoadCheck_Original(saveData, frontierResult, videoResult);
+    return 1;
 }
 
 int Arkeon_SaveData_LoadStateProbe_LoadResultOk(void)
