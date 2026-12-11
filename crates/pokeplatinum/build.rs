@@ -5192,6 +5192,7 @@ fn write_upstream_message_string_unit(
     for signature in [
         "static inline void String_Check(const String *string)",
         "String *String_Init(u32 size, u32 heapID)",
+        "void String_Free(String *string)",
         "void String_Clear(String *string)",
         "void String_CopyNumChars(String *dst, const charcode_t *src, u32 num)",
     ] {
@@ -5203,22 +5204,34 @@ fn write_upstream_message_string_unit(
         r#"
 int Arkeon_Pokeplatinum_StringStorageProbe(void)
 {
-    _Alignas(4) u8 storage[SIZEOF_STRING_HEADER + 4 * sizeof(charcode_t)] = {0};
-    String *string = (String *)storage;
     const charcode_t source[4] = {0x0041, 0x0042, CHAR_EOS, 0x0043};
+    String *string = String_Init(4, 7);
+    int valid;
 
-    string->integrity = STRING_MAGIC_NUMBER;
-    string->maxSize = 4;
-    String_CopyNumChars(string, source, 4);
-    if (string->size != 2
-        || string->data[0] != 0x0041
-        || string->data[1] != 0x0042
-        || string->data[2] != CHAR_EOS) {
+    if (string == NULL) {
         return 0;
     }
 
-    String_Clear(string);
-    return string->size == 0 && string->data[0] == CHAR_EOS;
+    valid = string->integrity == STRING_MAGIC_NUMBER
+        && string->maxSize == 4
+        && string->size == 0
+        && string->data[0] == CHAR_EOS;
+
+    if (valid) {
+        String_CopyNumChars(string, source, 4);
+        valid = string->size == 2
+            && string->data[0] == 0x0041
+            && string->data[1] == 0x0042
+            && string->data[2] == CHAR_EOS;
+    }
+
+    if (valid) {
+        String_Clear(string);
+        valid = string->size == 0 && string->data[0] == CHAR_EOS;
+    }
+
+    String_Free(string);
+    return valid ? 1 : 0;
 }
 "#,
     );
