@@ -955,7 +955,27 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 **SaveData:** os corpos originais `SaveData_FullSaveRequired` e `SaveData_SetFullSaveRequired` continuam compilados a partir de `savedata.c`, com `sSaveDataPtr` thread-local e bindings restauráveis. Além disso, `PCBoxes_Init` (ID 37) agora é encaminhado pelo dispatcher da SaveTable através de callback C thread-local (`PcBoxesInitThreadBinding`), vinculado pelo engine somente durante a sessão em que heap Platinum, NitroFS e `SaveDataThreadBinding` estão ativos. A fixture usa a função original e valida os Pokémon, nomes, wallpapers, flag `fullSaveRequired`, liberação de recursos e limite da página. O reset de máquina limpa esse callback TLS. Isso ainda não liga `SaveData_Init` ao `GameRuntime`.
 
-**Cobertura SaveTable observada no código:** 37/38 `initFunc` estão habilitadas no dispatcher. `original_self_contained_initializers_execute_with_page_bounds` cobre os inicializadores sem dependências de sessão; `PCBoxes_Init` (ID 37) é coberto separadamente pela fixture do engine, com callback original vinculado por thread e serviços heap/NitroFS/SaveData ativos. O único ID ainda não habilitado é `WiFiList_Init` (ID 29), que exige o contrato Nitro-DWC real. `SaveTable_Clear` e `SaveData_Init` continuam bloqueados até a dependência DWC ser resolvida e a sequência completa ser testada.
+**Cobertura SaveTable observada no código:** 38/38 `initFunc` estão habilitadas. `WiFiList_Init` (ID 29) usa o corpo original e o adaptador Nitro-DWC offline, com CRC32/dirty flag e identidade pseudo local; não implementa autenticação Nintendo nem WFC. `PCBoxes_Init` (ID 37) usa o corpo original e os serviços de sessão reais no host. A fixture de engine executa os corpos originais `SaveData_Clear` e `SaveTable_Clear` na ordem da tabela e verifica as 38 páginas no mapa calculado a partir das `sizeFunc` originais, os flags do novo save, os CRCs, o DWC, os dados de PC Boxes e um canário após `sizeof(SaveData)`. `SaveData_Init` ainda não está ligado ao `GameRuntime`: ainda faltam a alocação `HEAP_ID_SAVE`, detecção/identificação CARD, leitura e validação das cópias primária/backup e o fluxo Empty/Ok/Corrupt/Error.
+
+### Subetapa 1.55 — WiFiList_Init e Nitro-DWC offline (11/12/2026)
+
+- [x] Implementar o layout persistido de `DWCUserData` (64 bytes), CRC32, gamecode Platinum `ADAJ`, pseudo login ID e limpeza de `DWC_ACC_USERDATA_DIRTY`.
+- [x] Vincular a identidade pseudo local por thread, restaurar bindings aninhados e limpar o estado durante reset de máquina.
+- [x] Integrar `WiFiList_Init` (ID 29) com o corpo original e o helper original `sub_02039034`; não ativar autenticação Nintendo ou transporte WFC sem suas implementações.
+- [x] Testar CRC com vetor independente, campos do registro, sentinelas dos 32 amigos e limites da página.
+- [x] Validar Linux, Windows e SDL3/OpenGL na CI [#48878467110](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48878467110); Android arm64 ainda estava em execução na última verificação.
+
+**Limite:** o suporte Nitro-DWC aqui é um registro de identidade pseudo local para inicialização do save. Não fornece Nintendo Wi-Fi ID autenticado, login, matchmaking, troca de dados ou conectividade WFC.
+
+### Subetapa 1.56 — SaveData_Clear e SaveTable_Clear originais end-to-end (11/12/2026)
+
+- [x] Gerar harness C com os corpos originais de `SaveData_Clear` e `SaveTable_Clear`, usando a ordem e os 38 wrappers originais de `gSaveTable`.
+- [x] Alimentar o harness com o mapa de páginas medido pelo código original e validar offsets, tamanho, bloco e capacidade do `SaveDataBody`.
+- [x] Executar a sequência completa no engine com heap Platinum, NitroFS sintético, RTC/RNG determinísticos, identidade Nitro-DWC local e callback original de PC Boxes.
+- [x] Verificar `isNewGameData`, `fullSaveRequired`, CRC16 das páginas que possuem checksum, registro DWC, os dados de PC Boxes e o canário após `sizeof(SaveData)`.
+- [x] Aprovar CI Linux, Windows e SDL3/OpenGL na execução [#48878467110](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48878467110).
+
+**Limite:** a sequência `SaveData_Clear` está testada, mas o chamador `SaveData_Init` ainda não foi integrado. O teste não substitui a detecção do tipo de backup, a leitura/validação CARD e a escolha das cópias Normal/Boxes.
 
 ### Subetapa 1.54 — PCBoxes_Init original no dispatcher SaveTable (11/12/2026)
 
