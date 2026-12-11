@@ -3498,6 +3498,21 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 "#include \"constants/versions.h\"\n\
                  #define GAME_LANGUAGE LANGUAGE_ENGLISH\n",
             );
+            for symbol in [
+                "Greetings_Text_Konnichiwa",
+                "Greetings_Text_Hello",
+                "Greetings_Text_Bonjour",
+                "Greetings_Text_Ciao",
+                "Greetings_Text_Hallo",
+                "Greetings_Text_Hola",
+            ] {
+                append_text_message_define(
+                    &mut generated_unit,
+                    source_dir,
+                    "greetings",
+                    symbol,
+                )?;
+            }
             let mut unlock_greeting =
                 extract_c_function_named(&source, "EasyChatWords_UnlockGreeting")?;
             replace_upstream_once(
@@ -3642,6 +3657,19 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                     "Arkeon_SaveInit_SetChecksum(unlockedWords, sizeof(*unlockedWords));",
                     "checksum da página UnlockedEasyChatWords original",
                 )?;
+
+                let greeting_bound_comparisons = init_body
+                    .matches("i < NELEMS(greetingMapping)")
+                    .count();
+                if greeting_bound_comparisons != 1 {
+                    return Err(format!(
+                        "UnlockedEasyChatWords_Init deveria ter uma comparação de limite greetingMapping; encontradas {greeting_bound_comparisons}"
+                    ));
+                }
+                init_body = init_body.replace(
+                    "i < NELEMS(greetingMapping)",
+                    "i < (int)NELEMS(greetingMapping)",
+                );
             }
             _ => {}
         }
