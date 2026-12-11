@@ -4644,7 +4644,18 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                         "SaveDataExtra_Mirror deveria copiar duas chaves com MI_CpuCopy8; encontrado {copy_count}"
                     ));
                 }
-                function = function.replace("MI_CpuCopy8(", "memcpy(");
+                replace_upstream_once(
+                    &mut function,
+                    "MI_CpuCopy8(ret, &primaryKey, sizeof(u32));",
+                    "memcpy(&primaryKey, ret, sizeof(u32));",
+                    "cópia da chave primária preserva a ordem origem/destino",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "MI_CpuCopy8(ret, &backupKey, sizeof(u32));",
+                    "memcpy(&backupKey, ret, sizeof(u32));",
+                    "cópia da chave backup preserva a ordem origem/destino",
+                )?;
                 for (old, new) in [
                     (
                         "SaveCheckFooter_Validate(",
