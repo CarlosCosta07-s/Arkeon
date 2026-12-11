@@ -379,7 +379,7 @@ fn write_overlay_id_symbols(catalog_path: &Path, out_dir: &Path) -> Result<usize
             .map_err(|_| format!("ID de overlay excede u32 na seção {}", section.name))?;
         // parse_catalog_sections valida o nome como identificador C e garante unicidade.
         source.push_str(&format!(
-            "const FSOverlayID SDK_OVERLAY_{}_ID = {}u;\\n",
+            "const FSOverlayID SDK_OVERLAY_{}_ID = {}u;\n",
             section.name, overlay_id
         ));
     }
