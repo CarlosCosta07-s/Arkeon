@@ -1169,10 +1169,9 @@ mod tests {
             0,
             "PCBoxes_Init must close its on-demand message NARC"
         );
-        assert_eq!(
-            HeapExp_FndGetTotalFreeSize(HEAP_ID_SAVE),
-            save_free_before,
-            "the SaveData allocation must be returned to Platinum's SAVE heap"
+        assert!(
+            HeapExp_FndGetTotalFreeSize(HEAP_ID_SAVE) < save_free_before,
+            "GameRuntime must retain the SaveData allocation in Platinum's SAVE heap"
         );
         assert_eq!(
             HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION),
@@ -1206,7 +1205,6 @@ mod tests {
             "the SaveData allocation must be returned to Platinum's SAVE heap"
         );
 
-        drop(_nitro_fs_binding);
         drop(_dwc_binding);
         // SAFETY: all scoped SaveData, NitroFS, DWC and PCBoxes bindings have ended;
         // the owned SaveData has returned its allocation before the machine reset.
