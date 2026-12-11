@@ -63,6 +63,8 @@ printf '%s\n' \
     '/generated/trainer_classes.txt' \
     '/generated/pokemon_sprite_attributes.txt' \
     '/generated/pokemon_contest_types.txt' \
+    '/generated/first_arrival_to_zones.txt' \
+    '/generated/villa_furniture_type.txt' \
     '/generated/goods.txt' \
     '/generated/sphere_types.txt' \
     '/generated/traps.txt' \
@@ -228,6 +230,8 @@ for path in \
     generated/trainer_classes.txt \
     generated/pokemon_sprite_attributes.txt \
     generated/pokemon_contest_types.txt \
+    generated/first_arrival_to_zones.txt \
+    generated/villa_furniture_type.txt \
     generated/goods.txt \
     generated/sphere_types.txt \
     generated/traps.txt \
