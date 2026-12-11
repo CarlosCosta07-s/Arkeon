@@ -253,6 +253,11 @@ fn typed_rust_bridge_rejects_wrong_processor_and_non_contiguous_ids() {
             }
         )
     );
+    assert_eq!(
+        unsafe { FS_LoadOverlay(MI_PROCESSOR_ARM9, 1) },
+        0,
+        "a falha de validação Rust não pode deixar tabela parcialmente instalada"
+    );
     assert_eq!(unsafe { Arkeon_NitroOverlay_LastError() }, ERR_NO_TABLE);
 }
 
