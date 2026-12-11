@@ -1448,10 +1448,12 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Trinta e seis inicializadores originais já foram auditados e ligados ao host.
-/// `WiFiList_Init` (ID 29) e `PCBoxes_Init` (ID 37) continuam retornando
-/// UnsupportedInitializer por dependerem de DWC e da sessão SaveData/MessageLoader.
-/// Esta API não representa ainda SaveTable_Clear nem a criação completa de save novo.
+/// Trinta e sete inicializadores originais já foram auditados e ligados ao host.
+/// `PCBoxes_Init` (ID 37) usa o corpo original compilado na unidade dedicada e
+/// exige heap Platinum, NitroFS e SaveData vinculado à thread chamadora.
+/// `WiFiList_Init` (ID 29) continua sem suporte até que a dependência DWC seja
+/// implementada com o formato e o CRC reais de DWCUserData.
+/// Esta API ainda não executa SaveTable_Clear nem cria um save completo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
@@ -1469,7 +1471,7 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "FieldOverworldState_Init"
         | "Underground_Init" => 4,
         "PalParkTransfer_Init" => 8,
-        "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" => 4,
+        "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" | "PCBoxes_Init" => 4,
         "SystemData_Clear" => 8,
         _ => 1,
     }
@@ -4211,6 +4213,7 @@ mod upstream_save_table_tests {
             (34, "UnlockedEasyChatWords_Init"),
             (35, "Email_Init"),
             (36, "WiFiPlazaQuestion_Init"),
+            (37, "PCBoxes_Init"),
         ];
 
         assert_eq!(UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT, expected.len());
@@ -4228,6 +4231,12 @@ mod upstream_save_table_tests {
                 .find(|entry| entry.data_id == data_id)
                 .expect("entrada SaveTable presente");
             assert_eq!(entry.init_function, init_function);
+            if data_id == 37 {
+                // PCBoxes_Init is exercised by the engine integration fixture,
+                // which binds real host heap/NitroFS/SaveData services around
+                // the original body. It must not run in this isolated harness.
+                continue;
+            }
             let body_size = entry.raw_size as usize;
             assert!(
                 body_size + 16 <= 65_536,
