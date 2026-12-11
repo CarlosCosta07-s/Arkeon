@@ -5087,7 +5087,8 @@ mod application_manager_native_tests {
     static HEAP_LAST_ID: AtomicU32 = AtomicU32::new(0);
 
     pub(crate) fn reset_heap_probe() {
-        reset_heap_probe();
+        HEAP_ALLOCATIONS.store(0, Ordering::Relaxed);
+        HEAP_FREES.store(0, Ordering::Relaxed);
         HEAP_LAST_SIZE.store(0, Ordering::Relaxed);
         HEAP_LAST_ID.store(0, Ordering::Relaxed);
     }
@@ -5134,8 +5135,7 @@ mod application_manager_native_tests {
     #[test]
     fn original_platinum_application_manager_runs_init_main_exit_and_owns_data() {
         let _guard = TEST_LOCK.lock().expect("lock ApplicationManager ABI probe");
-        HEAP_ALLOCATIONS.store(0, Ordering::Relaxed);
-        HEAP_FREES.store(0, Ordering::Relaxed);
+        reset_heap_probe();
 
         let mut callback_counts = [0_u32; 3];
         let mut results = [0_u32; 10];
