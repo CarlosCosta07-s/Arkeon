@@ -4572,16 +4572,15 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                         "SaveData_LoadCheck deveria chamar SaveData_CardLoad duas vezes; encontrado {card_load_count}"
                     ));
                 }
-                function = function.replace(
-                    "SaveData_CardLoad(",
-                    "Arkeon_SaveData_CardLoad(",
-                );
+                function = function.replace("SaveData_CardLoad(", "Arkeon_SaveData_CardLoad(");
                 for (old, new) in [
                     ("(u32)primaryBuffer", "(uintptr_t)primaryBuffer"),
                     ("(u32)backupBuffer", "(uintptr_t)backupBuffer"),
                 ] {
                     if !function.contains(old) {
-                        return Err(format!("cast esperado ausente em SaveData_LoadCheck: {old}"));
+                        return Err(format!(
+                            "cast esperado ausente em SaveData_LoadCheck: {old}"
+                        ));
                     }
                     function = function.replace(old, new);
                 }
