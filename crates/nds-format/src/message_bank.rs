@@ -198,12 +198,13 @@ impl<'a> MessageBank<'a> {
     /// comprimento da entrada; a conversão para texto Unicode pertence à
     /// camada de apresentação e não é feita aqui.
     pub fn decode_entry(&self, entry_index: usize) -> Result<Vec<u16>, MessageBankError> {
-        let entry = self.entries.get(entry_index).ok_or(
-            MessageBankError::EntryIndexOutOfRange {
-                requested: entry_index,
-                entry_count: self.entries.len(),
-            },
-        )?;
+        let entry =
+            self.entries
+                .get(entry_index)
+                .ok_or(MessageBankError::EntryIndexOutOfRange {
+                    requested: entry_index,
+                    entry_count: self.entries.len(),
+                })?;
 
         let mut decoded = Vec::new();
         decoded
@@ -238,7 +239,7 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        MessageBank, MessageBankError, ENTRY_SIZE, HEADER_SIZE, STRING_KEY_INCREMENT,
+        ENTRY_SIZE, HEADER_SIZE, MessageBank, MessageBankError, STRING_KEY_INCREMENT,
         STRING_KEY_START,
     };
 
@@ -319,10 +320,7 @@ mod tests {
         let member = [1_u8, 0, 0, 0, 0, 0, 0, 0];
         assert!(matches!(
             MessageBank::parse(&member),
-            Err(MessageBankError::TruncatedEntryTable {
-                entry_count: 1,
-                ..
-            })
+            Err(MessageBankError::TruncatedEntryTable { entry_count: 1, .. })
         ));
     }
 
