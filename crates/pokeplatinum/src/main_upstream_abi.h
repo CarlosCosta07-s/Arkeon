@@ -57,7 +57,6 @@ _Static_assert(sizeof(NNSSndArcBankInfo) == 0x0C, "NNSSndArcBankInfo ABI");
 
 /* Nitro OS calls made by the original entry/loop. Implementations are pending. */
 void OS_WaitIrq(BOOL clear, OSIrqMask mask);
-s32 OS_GetResetParameter(void);
 
 /* Cartridge-presence and cover/backlight requests used by main.c. */
 BOOL CARD_IsPulledOut(void);
