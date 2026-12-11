@@ -2843,8 +2843,40 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         }
 
         if init_function == "Rankings_Init" {
+            generated_unit.push_str("#include \"charcode_util.h\"\\n");
+            let charcode_source_path = source_dir.join("charcode_util.c");
+            let charcode_source = fs::read_to_string(&charcode_source_path).map_err(|error| {
+                format!(
+                    "não foi possível ler {}: {error}",
+                    charcode_source_path.display()
+                )
+            })?;
+            if charcode_source.len() > 512 * 1024 {
+                return Err(format!(
+                    "fonte {} excede o limite de auditoria",
+                    charcode_source_path.display()
+                ));
+            }
+            println!("cargo:rerun-if-changed={}", charcode_source_path.display());
+            let mut fill_with_eos =
+                extract_c_function_named(&charcode_source, "CharCode_FillWithEOS")?;
+            replace_upstream_once(
+                &mut fill_with_eos,
+                "charcode_t *CharCode_FillWithEOS(",
+                "static charcode_t *Arkeon_RankingsInit_CharCodeFillWithEOS(",
+                "símbolo local CharCode_FillWithEOS de Rankings_Init",
+            )?;
+            generated_unit.push_str(&fill_with_eos);
+            generated_unit.push_str("\\n\\n");
+
             let mut ranking_entry_clear =
                 extract_c_function_named(&source, "RankingEntry_Clear")?;
+            replace_upstream_once(
+                &mut ranking_entry_clear,
+                "CharCode_FillWithEOS(",
+                "Arkeon_RankingsInit_CharCodeFillWithEOS(",
+                "dependência CharCode_FillWithEOS de RankingEntry_Clear",
+            )?;
             replace_upstream_once(
                 &mut ranking_entry_clear,
                 "void RankingEntry_Clear(",
