@@ -121,6 +121,8 @@ printf '%s\n' \
     '/src/daycare_save.c' \
     '/src/pal_pad.c' \
     '/src/savedata_misc.c' \
+    '/src/berry_patches.c' \
+    '/src/persisted_map_features.c' \
     '/src/underground.c' \
     '/src/battle_regulation.c' \
     '/src/unk_020298BC.c' \
@@ -287,6 +289,8 @@ for path in \
     src/daycare_save.c \
     src/pal_pad.c \
     src/savedata_misc.c \
+    src/berry_patches.c \
+    src/persisted_map_features.c \
     src/underground.c \
     src/battle_regulation.c \
     src/unk_020298BC.c \
