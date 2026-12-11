@@ -1110,7 +1110,10 @@ mod tests {
 
                 for data_id in 0..38 {
                     let size = save_data.page_size(data_id).unwrap_or_default();
-                    assert!(size >= 4, "SaveTable page {data_id} must have a measured size");
+                    assert!(
+                        size >= 4,
+                        "SaveTable page {data_id} must have a measured size"
+                    );
                     assert!(
                         save_data.page_mut(data_id).is_some(),
                         "SaveTable page {data_id} must be mapped inside SaveDataBody"
