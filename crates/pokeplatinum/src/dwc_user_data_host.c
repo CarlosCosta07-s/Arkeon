@@ -12,22 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 
-typedef struct ArkeonDwcLoginId {
-    uint32_t id_data;
-    uint32_t user_id_lo32;
-    uint32_t player_id;
-} ArkeonDwcLoginId;
-
-typedef struct DWCUserData {
-    int32_t size;
-    ArkeonDwcLoginId pseudo;
-    ArkeonDwcLoginId authentic;
-    int32_t gs_profile_id;
-    int32_t flag;
-    uint32_t gamecode;
-    int32_t reserved[5];
-    uint32_t crc32;
-} DWCUserData;
+#include "dwc.h"
 
 typedef struct ArkeonDwcHostIdentity {
     uint64_t user_id;
@@ -127,13 +112,13 @@ void DWC_CreateUserData(DWCUserData *user_data, uint32_t gamecode)
     user_data->gamecode = gamecode;
 
     user_id_high = (uint32_t)(sArkeonDwcHostIdentity.user_id >> 32) & UINT32_C(0x7ff);
-    user_data->pseudo.id_data = user_id_high | (UINT32_C(1) << 11);
+    user_data->pseudo.id_data = user_id_high | (DWC_ACC_FRIENDDATA_LOGIN_ID << 11);
     user_data->pseudo.user_id_lo32 = (uint32_t)sArkeonDwcHostIdentity.user_id;
     user_data->pseudo.player_id = sArkeonDwcHostIdentity.player_id;
 
     /* The authentic login ID remains the Nitro-DWC no-data record offline. */
     user_data->authentic.id_data = 0;
-    user_data->flag = 1; /* DWC_ACC_USERDATA_DIRTY */
+    user_data->flag = DWC_ACC_USERDATA_DIRTY;
     user_data->crc32 = Arkeon_Dwc_Crc32(user_data, offsetof(DWCUserData, crc32));
 }
 
@@ -142,7 +127,7 @@ void DWC_ClearDirtyFlag(DWCUserData *user_data)
     if (user_data == NULL) {
         return;
     }
-    user_data->flag &= ~1; /* DWC_ACC_USERDATA_DIRTY */
+    user_data->flag &= ~DWC_ACC_USERDATA_DIRTY;
     user_data->crc32 = Arkeon_Dwc_Crc32(user_data, offsetof(DWCUserData, crc32));
 }
 
