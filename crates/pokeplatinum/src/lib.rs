@@ -2771,10 +2771,10 @@ mod ffi {
     }
 
     #[cfg(test)]
-    pub(super) fn misc_save_block_init_probe(misc_save: *const u8) -> bool {
+    pub(super) fn misc_save_block_init_probe(misc_save: *const u8) -> i32 {
         // SAFETY: o probe C só lê os campos de MiscSaveBlock dentro da página
         // medida pela sizeFunc original do upstream.
-        unsafe { Arkeon_MiscSaveBlock_Init_Probe(misc_save) == 1 }
+        unsafe { Arkeon_MiscSaveBlock_Init_Probe(misc_save) }
     }
 
     #[cfg(test)]
@@ -4243,8 +4243,9 @@ mod upstream_save_table_tests {
                 .expect("executar initFunc original");
 
             if data_id == 10 {
-                assert!(
+                assert_eq!(
                     super::ffi::misc_save_block_init_probe(page.as_ptr()),
+                    0,
                     "MiscSaveBlock_Init deve restaurar os sentinelas originais de berries, nomes, Easy Chat e chaves"
                 );
             }
