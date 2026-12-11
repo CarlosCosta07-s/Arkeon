@@ -5311,7 +5311,6 @@ fn write_upstream_pc_boxes_init_unit(
 "#
     );
 
-
     generated.push_str(&extract_c_function(
         &source,
         "static void PCBoxes_InitInternal(PCBoxes *pcBoxes)",
