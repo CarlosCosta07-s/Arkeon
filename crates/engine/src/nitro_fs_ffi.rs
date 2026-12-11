@@ -741,6 +741,7 @@ pub(crate) mod tests {
             bytes_to_read: i32,
         );
         fn NARC_GetMemberSizeByIndexPair(narc: u32, member: i32) -> u32;
+        fn MessageBank_Get(bank: *const core::ffi::c_void, entry_id: u32, destination: *mut u16);
     }
 
     /// NARC mínimo (cabeçalho + BTAF + BTNF + GMIF) com membros sintéticos.
@@ -950,9 +951,30 @@ pub(crate) mod tests {
                 .expect("MessageBank sintético válido");
         assert_eq!(message.entry_count(), 1);
         assert_eq!(
-            message.decode_entry(0).expect("mensagem decodificada"),
+            message.decode_entry(0).expect("mensagem Rust decodificada"),
             [0x0041, 0xFFFF]
         );
+
+        // Execute the original Platinum C MessageBank_Get against the same
+        // bytes obtained through NitroFS -> original NARC -> ROM-backed member.
+        // The bank is 4-byte aligned, as required by its C u32/u16 fields.
+        #[repr(C, align(4))]
+        struct AlignedMessageBank([u8; 16]);
+        let mut aligned_bank = AlignedMessageBank([0; 16]);
+        aligned_bank.0.copy_from_slice(archive.member(0).expect("membro zero presente"));
+        let mut original_c_message = [0_u16; 2];
+        // SAFETY: the byte array contains one complete validated MessageBank
+        // (4-byte header, one 8-byte entry, two UTF-16 units), and destination
+        // provides the two writable charcode_t values declared by that entry.
+        unsafe {
+            MessageBank_Get(
+                aligned_bank.0.as_ptr().cast(),
+                0,
+                original_c_message.as_mut_ptr(),
+            );
+        }
+        assert_eq!(original_c_message, [0x0041, 0xFFFF]);
+
         assert_eq!(
             super::nitro_fs_api_thread_failure_count(),
             failures,
