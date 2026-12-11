@@ -31,6 +31,7 @@ static inline void MI_CpuFill16(void *destination, u16 value, u32 size)
 void MI_Init(void);
 void MI_StopDma(u32 dma_no);
 void MI_WaitDma(u32 dma_no);
+void MI_CpuCopy8(const void *source, void *destination, u32 size);
 void MI_CpuCopy16(const void *source, void *destination, u32 size);
 void MI_CpuClearFast(void *destination, u32 size);
 void MI_CpuFillFast(void *destination, u32 value, u32 size);
