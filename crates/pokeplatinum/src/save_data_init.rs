@@ -6,8 +6,8 @@
 //! Ok/Corrupt/Error são recusados antes que o inicializador parcial possa
 //! alcançar os caminhos de recuperação ainda não integrados.
 
-use core::ffi::c_void;
 use core::cell::Cell;
+use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::ptr::NonNull;
 use std::fmt::{self, Display, Formatter};
