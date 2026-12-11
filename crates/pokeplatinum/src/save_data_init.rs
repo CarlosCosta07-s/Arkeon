@@ -96,9 +96,8 @@ impl SaveDataInitEmptySession {
         let mut storage = core::ptr::null_mut();
         let mut load_result = -1;
         // SAFETY: as pré-condições NitroSDK/Platinum são exigidas ao chamador.
-        let initialized = unsafe {
-            Arkeon_SaveData_Init_EmptySaveProbe(&mut storage, &mut load_result)
-        };
+        let initialized =
+            unsafe { Arkeon_SaveData_Init_EmptySaveProbe(&mut storage, &mut load_result) };
         // SAFETY: consulta uma constante sem acessar estado da sessão.
         let expected = unsafe { Arkeon_SaveData_Init_EmptySaveProbe_LoadResultEmpty() };
 
