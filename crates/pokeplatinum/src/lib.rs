@@ -4417,7 +4417,11 @@ mod upstream_save_table_tests {
                     "Rankings deve conter 13 estatísticas, dois modos e seis entradas por lista"
                 );
                 for entry in entries {
-                    assert_eq!(&entry[..8], &[0; 8], "seed e recordValue devem começar zerados");
+                    assert_eq!(
+                        &entry[..8],
+                        &[0; 8],
+                        "seed e recordValue devem começar zerados"
+                    );
                     assert_eq!(
                         &entry[8..],
                         &[0xFF; 16],
@@ -4431,7 +4435,10 @@ mod upstream_save_table_tests {
                     "UnlockedEasyChatWords_Init deve desbloquear o greeting inglês original"
                 );
             } else if data_id == 35 {
-                assert_eq!(body_size, 0x40, "Email_SaveSize deve preservar o layout original");
+                assert_eq!(
+                    body_size, 0x40,
+                    "Email_SaveSize deve preservar o layout original"
+                );
                 assert!(
                     page[..0x34].iter().all(|byte| *byte == 0),
                     "Email_Init deve limpar endereço e padding"
