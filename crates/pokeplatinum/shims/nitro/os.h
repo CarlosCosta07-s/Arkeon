@@ -30,6 +30,7 @@ void OS_InitException(void);
 void OS_InitVAlarm(void);
 void OS_InitThread(void);
 void OS_InitReset(void);
+s32 OS_GetResetParameter(void);
 void OSi_WaitVCount0(void);
 void OS_GetLowEntropyData(u32 data[8]);
 
