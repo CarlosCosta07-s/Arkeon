@@ -3377,6 +3377,19 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 "static void Arkeon_BattleFrontier_EasyChatSentenceSetDefaultFrontierFields(",
                 "símbolo local EasyChatSentence_SetDefaultFrontierFields de BattleFrontier_Init",
             )?;
+
+            let signed_bound_count = sentence_defaults
+                .matches("type < NELEMS(defaultFrontierSentenceData)")
+                .count();
+            if signed_bound_count != 2 {
+                return Err(format!(
+                    "EasyChatSentence_SetDefaultFrontierFields deveria comparar o índice duas vezes com NELEMS; encontradas {signed_bound_count}"
+                ));
+            }
+            sentence_defaults = sentence_defaults.replace(
+                "type < NELEMS(defaultFrontierSentenceData)",
+                "type < (int)NELEMS(defaultFrontierSentenceData)",
+            );
             replace_upstream_once(
                 &mut sentence_defaults,
                 "EasyChatSentence_InitWithType(",
