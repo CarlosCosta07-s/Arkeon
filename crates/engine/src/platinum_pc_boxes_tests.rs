@@ -312,9 +312,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
             "SaveData_Clear deve marcar o save como novo"
         );
         assert_eq!(
-            unsafe {
-                Arkeon_SaveData_ClearProbe_IsFullSaveRequired(save_data.as_ptr())
-            },
+            unsafe { Arkeon_SaveData_ClearProbe_IsFullSaveRequired(save_data.as_ptr()) },
             1,
             "SaveData_Clear deve exigir gravação completa"
         );
@@ -325,10 +323,13 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
                 Arkeon_SaveData_ClearProbe_GetPageSize(save_data.as_ptr(), entry.data_id)
             } as usize;
             assert_eq!(page_size, page_info.size as usize);
-            let page_pointer = unsafe {
-                Arkeon_SaveData_ClearProbe_GetPage(save_data.as_ptr(), entry.data_id)
-            };
-            assert!(!page_pointer.is_null(), "página {} precisa existir", entry.data_id);
+            let page_pointer =
+                unsafe { Arkeon_SaveData_ClearProbe_GetPage(save_data.as_ptr(), entry.data_id) };
+            assert!(
+                !page_pointer.is_null(),
+                "página {} precisa existir",
+                entry.data_id
+            );
             let address = page_pointer as usize;
             let base = *first_page_address.get_or_insert(address - page_info.location as usize);
             assert_eq!(
@@ -343,9 +344,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
                 entry.data_id
             );
 
-            let page = unsafe {
-                std::slice::from_raw_parts(page_pointer.cast::<u8>(), page_size)
-            };
+            let page = unsafe { std::slice::from_raw_parts(page_pointer.cast::<u8>(), page_size) };
             if entry.data_id == 29 {
                 assert!(
                     arkeon_pokeplatinum::dwc_user_data::validate_user_data(&page[..64]),
@@ -353,26 +352,22 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
                 );
                 assert!(
                     arkeon_pokeplatinum::dwc_user_data::user_data_matches_identity(
-                        &page[..64], 0x12345_6789ab, 0x1020_3040
+                        &page[..64],
+                        0x12345_6789ab,
+                        0x1020_3040
                     ),
                     "WiFiList_Init deve persistir a identidade pseudo vinculada"
                 );
             } else if entry.data_id == 37 {
                 assert_eq!(
-                    unsafe {
-                        Arkeon_PCBoxes_Init_Validate(
-                            page_pointer,
-                            expected_names.as_ptr(),
-                        )
-                    },
+                    unsafe { Arkeon_PCBoxes_Init_Validate(page_pointer, expected_names.as_ptr(),) },
                     1,
                     "SaveTable_Clear deve executar PCBoxes_Init original dentro do bloco Boxes"
                 );
             }
 
             if matches!(entry.data_id, 27 | 28 | 30 | 31 | 33 | 34 | 35) {
-                let checksum_offset =
-                    entry.raw_size as usize + 4 - (entry.raw_size as usize % 4);
+                let checksum_offset = entry.raw_size as usize + 4 - (entry.raw_size as usize % 4);
                 let expected_checksum = crc16_ccitt_for_test(&page[..checksum_offset]);
                 let stored_checksum = u16::from_le_bytes(
                     page[checksum_offset..checksum_offset + 2]
