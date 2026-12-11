@@ -591,6 +591,62 @@ pub(crate) mod tests {
         image
     }
 
+    /// Creates a valid synthetic save whose MiscSaveBlock does not advertise
+    /// initialized extra-save metadata. Other pages keep their 0x5A marker so
+    /// block restoration remains observable in the native SaveData_LoadCheck test.
+    pub(crate) fn synthetic_save_image_with_uninitialized_misc(coins: u16) -> Vec<u8> {
+        let mut image = synthetic_save_image(coins);
+        let map = build_upstream_save_data_page_map().expect("mapa de SaveTable medido");
+        let layout = save_data_layout();
+        let misc_entry = upstream_save_table_entries()
+            .expect("medir SaveTable original")
+            .into_iter()
+            .find(|entry| entry.size_function == "MiscSaveBlock_SaveSize")
+            .expect("entrada MiscSaveBlock");
+        let misc_page = map
+            .pages
+            .iter()
+            .find(|page| page.page_id == misc_entry.data_id)
+            .copied()
+            .expect("página MiscSaveBlock");
+        let misc_block = map
+            .blocks
+            .iter()
+            .find(|block| block.block_id == misc_page.block_id)
+            .expect("bloco da página MiscSaveBlock");
+        let misc_page_start = usize::try_from(misc_page.location)
+            .expect("offset da página MiscSaveBlock");
+        let misc_page_size = usize::try_from(misc_page.size)
+            .expect("tamanho da página MiscSaveBlock");
+        let block_start = usize::try_from(misc_block.offset)
+            .expect("offset do bloco MiscSaveBlock");
+        let block_size = usize::try_from(misc_block.size)
+            .expect("tamanho do bloco MiscSaveBlock");
+        let sector_size = layout.constants.sector_size;
+        let copy_bases = [
+            layout.constants.primary_sector_start * sector_size,
+            layout.constants.backup_sector_start * sector_size,
+        ];
+
+        for copy_base in copy_bases {
+            let page_start = copy_base + misc_page_start;
+            let page_end = page_start + misc_page_size;
+            image[page_start..page_end].fill(0);
+
+            let block_begin = copy_base + block_start;
+            let block_end = block_begin + block_size;
+            let block_bytes = &mut image[block_begin..block_end];
+            let footer = layout.block_footer;
+            let footer_start = block_bytes.len() - footer.size;
+            let checksum = crc16_ccitt(&block_bytes[..footer_start]);
+            let checksum_start = footer_start + footer.checksum_offset;
+            block_bytes[checksum_start..checksum_start + 2]
+                .copy_from_slice(&checksum.to_le_bytes());
+        }
+
+        image
+    }
+
     fn install_mirrored_extra_save(
         image: &mut Vec<u8>,
         extra_save_id: u16,
