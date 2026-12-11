@@ -3557,15 +3557,14 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         // only forwards the exact page pointer; it does not duplicate or
         // replace the upstream initializer body.
         if init_function == "PCBoxes_Init" {
-            generated_unit.push_str(
-                "extern void Arkeon_PCBoxes_Init_Run(void *storage);\n",
-            );
+            generated_unit.push_str("extern void Arkeon_PCBoxes_Init_Run(void *storage);\n");
             generated_unit.push_str(&format!(
                 "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    Arkeon_PCBoxes_Init_Run(page);\n    return 1;\n}}\n"
             ));
             let unit_path = out_dir.join(format!("save_table_init_{index:02}.c"));
-            fs::write(&unit_path, generated_unit)
-                .map_err(|error| format!("não foi possível gerar {}: {error}", unit_path.display()))?;
+            fs::write(&unit_path, generated_unit).map_err(|error| {
+                format!("não foi possível gerar {}: {error}", unit_path.display())
+            })?;
             println!("cargo:rerun-if-changed={}", unit_path.display());
             supported_init_cases.push((*data_id, index));
             continue;
