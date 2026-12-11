@@ -448,7 +448,7 @@ fn decode_save_image(raw_image: &[u8]) -> Result<ReconstructedSaveData, SaveData
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{SaveDataFileSession, SaveDataFileSessionError};
     use arkeon_pokeplatinum::save_data_file::{load_save_image, stage_save_data_block_image};
     use arkeon_pokeplatinum::{
@@ -524,7 +524,7 @@ mod tests {
         block_bytes[checksum_start..checksum_start + 2].copy_from_slice(&checksum.to_le_bytes());
     }
 
-    fn synthetic_save_image(coins: u16) -> Vec<u8> {
+    pub(crate) fn synthetic_save_image(coins: u16) -> Vec<u8> {
         let map = build_upstream_save_data_page_map().expect("mapa de SaveTable medido");
         let layout = save_data_layout();
         let sector_size = layout.constants.sector_size;
