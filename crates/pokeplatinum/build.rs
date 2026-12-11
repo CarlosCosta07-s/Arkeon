@@ -4534,53 +4534,51 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
             .ok_or_else(|| format!("assinatura SaveData incompleta: {signature}"))?;
         let mut function = extract_c_function_named(&savedata_source, function_name)?;
         match function_name {
-            "SaveData_CalculateFooterChecksum" => {
-                replace_upstream_once(
-                    &mut function,
-                    "SaveData_CalculateFooterChecksum(const SaveData *saveData, void *startAddress, u32 size)",
-                    "SaveData_CalculateFooterChecksum(const SaveData *saveData, size_t startAddress, u32 size)",
-                    "endereço host-width do checksum do footer",
-                )?;
-                replace_upstream_once(
-                    &mut function,
-                    "{\n    return CalcCRC16Checksum(startAddress, size - sizeof(SaveBlockFooter));",
-                    "{\n    (void)saveData;\n    return CalcCRC16Checksum((void *)startAddress, size - sizeof(SaveBlockFooter));",
-                    "parâmetro de contexto e endereço do checksum host",
-                )?;
-            }
+            "SaveData_CalculateFooterChecksum" => replace_upstream_once(
+                &mut function,
+                "{\n    return CalcCRC16Checksum(startAddress, size - sizeof(SaveBlockFooter));",
+                "{\n    (void)saveData;\n    return CalcCRC16Checksum(startAddress, size - sizeof(SaveBlockFooter));",
+                "parâmetro de contexto não utilizado no checksum original",
+            )?,
             "SaveBlockFooter_Ptr" => {
                 replace_upstream_once(
                     &mut function,
                     "SaveBlockFooter_Ptr(SaveData *saveData, u32 bodyAddress, int blockID)",
-                    "SaveBlockFooter_Ptr(SaveData *saveData, size_t bodyAddress, int blockID)",
-                    "ponteiro host-width do footer SaveData",
+                    "SaveBlockFooter_Ptr(SaveData *saveData, void *bodyAddress, int blockID)",
+                    "buffer host ao localizar footer SaveData",
                 )?;
                 replace_upstream_once(
                     &mut function,
                     "u32 footerAddress;",
-                    "size_t footerAddress;",
-                    "endereço host-width do footer SaveData",
+                    "u8 *footerAddress;",
+                    "ponteiro byte a byte do footer SaveData",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "footerAddress = bodyAddress + blockInfo->offset;",
+                    "footerAddress = (u8 *)bodyAddress + blockInfo->offset;",
+                    "aritmética byte a byte para o footer SaveData",
                 )?;
             }
             "SaveBlockFooter_Validate" => {
                 replace_upstream_once(
                     &mut function,
                     "SaveBlockFooter_Validate(SaveData *saveData, u32 bodyAddress, int blockID)",
-                    "SaveBlockFooter_Validate(SaveData *saveData, size_t bodyAddress, int blockID)",
-                    "ponteiro host-width ao validar footer SaveData",
+                    "SaveBlockFooter_Validate(SaveData *saveData, void *bodyAddress, int blockID)",
+                    "buffer host ao validar footer SaveData",
                 )?;
                 replace_upstream_once(
                     &mut function,
                     "u32 startAddress = bodyAddress + blockInfo->offset;",
-                    "size_t startAddress = bodyAddress + blockInfo->offset;",
-                    "endereço host-width do checksum do footer",
+                    "u8 *startAddress = (u8 *)bodyAddress + blockInfo->offset;",
+                    "ponteiro byte a byte para checksum do footer",
                 )?;
             }
             "SaveBlockFooter_CheckInfo" => replace_upstream_once(
                 &mut function,
                 "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, u32 bodyAddress, int blockID)",
-                "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, size_t bodyAddress, int blockID)",
-                "ponteiro host-width ao inspecionar footer",
+                "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, void *bodyAddress, int blockID)",
+                "buffer host ao inspecionar footer",
             )?,
             "SaveData_LoadCheck" => {
                 let card_load_count = function.matches("SaveData_CardLoad(").count();
@@ -4591,8 +4589,8 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 }
                 function = function.replace("SaveData_CardLoad(", "Arkeon_SaveData_CardLoad(");
                 for (old, new) in [
-                    ("(u32)primaryBuffer", "(size_t)primaryBuffer"),
-                    ("(u32)backupBuffer", "(size_t)backupBuffer"),
+                    ("(u32)primaryBuffer", "primaryBuffer"),
+                    ("(u32)backupBuffer", "backupBuffer"),
                 ] {
                     if !function.contains(old) {
                         return Err(format!(
