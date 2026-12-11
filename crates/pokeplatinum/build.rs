@@ -3557,9 +3557,40 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         // only forwards the exact page pointer; it does not duplicate or
         // replace the upstream initializer body.
         if init_function == "PCBoxes_Init" {
-            generated_unit.push_str("extern void Arkeon_PCBoxes_Init_Run(void *storage);\n");
+            // Keep the Platinum initializer behind a thread-local callback.
+            // The pokeplatinum crate can validate its other SaveTable entries
+            // without linking engine-only NitroFS/heap services. The engine
+            // binds the original PCBoxes unit only when those session services
+            // and SaveData are active on the calling thread.
+            generated_unit.push_str(
+                r#"
+typedef void (*ArkeonPCBoxesInitCallback)(void *storage);
+
+#if defined(_MSC_VER)
+#define ARKEON_THREAD_LOCAL __declspec(thread)
+#else
+#define ARKEON_THREAD_LOCAL _Thread_local
+#endif
+
+static ARKEON_THREAD_LOCAL ArkeonPCBoxesInitCallback sArkeonPCBoxesInitCallback;
+
+ArkeonPCBoxesInitCallback Arkeon_SaveTable_BindPCBoxesInitializer(
+    ArkeonPCBoxesInitCallback callback)
+{
+    ArkeonPCBoxesInitCallback previous = sArkeonPCBoxesInitCallback;
+    sArkeonPCBoxesInitCallback = callback;
+    return previous;
+}
+
+void Arkeon_SaveTable_RestorePCBoxesInitializer(
+    ArkeonPCBoxesInitCallback previous)
+{
+    sArkeonPCBoxesInitCallback = previous;
+}
+"#
+            );
             generated_unit.push_str(&format!(
-                "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    Arkeon_PCBoxes_Init_Run(page);\n    return 1;\n}}\n"
+                "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL || sArkeonPCBoxesInitCallback == NULL) return 0;\n    sArkeonPCBoxesInitCallback(page);\n    return 1;\n}}\n"
             ));
             let unit_path = out_dir.join(format!("save_table_init_{index:02}.c"));
             fs::write(&unit_path, generated_unit).map_err(|error| {
