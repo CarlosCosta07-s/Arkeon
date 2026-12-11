@@ -4766,10 +4766,10 @@ mod upstream_save_table_tests {
                         first_slot = Some(slot);
                     }
                 }
-            } else if data_id != 10 {
-                // MiscSaveBlock_Init is checked field-by-field by the original
-                // C probe above: its rival/tablet names, Easy Chat sentence and
-                // extra-save keys intentionally contain non-zero sentinels.
+            } else if !matches!(data_id, 10 | 23) {
+                // These complex initializers are checked field-by-field by dedicated
+                // original-C probes above; their initialized structures include
+                // non-zero defaults and must not be treated as all-zero pages.
                 assert!(
                     page[..body_size].iter().all(|byte| *byte == 0),
                     "{init_function} deve zerar o objeto inicializado"
