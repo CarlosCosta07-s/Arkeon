@@ -6,6 +6,16 @@ Em 03/12/2026, o HEAD observado de Project-Holon/eidos/main era b0038b993a1e2d64
 
 A revisão atual de files.md descreve overlays compilados para o host e um registro gerado no build a partir do inventário de símbolos/funções e das unidades incluídas na compilação. A documentação também especifica diagnóstico explícito para símbolos ausentes, restauração da imagem e BSS por um hook de carga, execução dos inicializadores e residência com substituição de overlays que compartilham RAM. Arkeon usa esses comportamentos como referência, mas adapta os contratos ao layout e aos callsites de Pokémon Platinum com arquitetura, código e formato de manifesto próprios; nenhum código, ferramenta, asset ou estrutura interna do Eidos foi reutilizado.
 
+## ApplicationManager original de Platinum
+
+O build host agora inclui a implementação upstream de `src/overlay_manager.c` da revisão pinada. A declaração host de `ApplicationManagerTemplate` remove apenas o qualificador `const` de `overlayID`, porque o próprio `ApplicationManager_New` copia o struct por atribuição; a mudança não altera a disposição dos campos. O código das funções do manager continua sendo o original C de Platinum.
+
+A fixture chama `ApplicationManager_New`, `ApplicationManager_NewData`, `ApplicationManager_Args`, `ApplicationManager_Data`, `ApplicationManager_FreeData`, cinco passos de `ApplicationManager_Exec` e `ApplicationManager_Free`. Ela confirma duas etapas INIT, duas MAIN, uma EXIT, a passagem LOAD→INIT→MAIN→EXIT, identidade do argumento e liberação de dados. Os callbacks de teste recebem seus contadores por `ApplicationManager_Args`, evitando novas globais C mutáveis.
+
+O template usa `FS_OVERLAY_ID_NONE`. Assim, o teste **não** executa os ramos originais que chamariam `Overlay_LoadByID` e `Overlay_UnloadByID`. Esses símbolos continuam ausentes do runtime host e nenhum template de `game_opening` ou `game_start` foi carregado. Este marco comprova a máquina de estados do manager, não o loader de overlays nem o boot da aplicação.
+
+CI: [#48681680169](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48681680169), Linux, Windows, SDL3/OpenGL e Android arm64 passaram por compilação/testes. O APK gerado continua sendo apenas o shell NativeActivity diagnóstico.
+
 ## Primeiro algoritmo de overlay portado para Rust
 
 O módulo `arkeon_pokeplatinum::size_contest` agora contém quatro helpers matemáticos isoláveis de `src/overlay005/size_contest.c`: `calc_size_factor` combina personalidade e os seis IVs para produzir o fator uniforme de 16 bits; `calc_multiplier_from_size_factor` converte esse fator no multiplicador inteiro aproximado; `calc_millimeter_size` aplica o multiplicador à altura armazenada pela Pokédex; e `millimeters_to_tenth_of_inches` reproduz a conversão arredondada da macro do jogo. A implementação preserva as máscaras de quatro bits dos IVs, os 16 bits inferiores da personalidade, as operações XOR, as 16 faixas, os pontos de transição, a divisão inteira truncada, o produto intermediário sem sinal de 64 bits e o wrap-around u64/u32 usado pelo código C.
