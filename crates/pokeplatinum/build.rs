@@ -4927,6 +4927,7 @@ const int gExtraSaveTableSize = (int)(sizeof(gExtraSaveTable) / sizeof(gExtraSav
     save_data_empty_probe_c.push_str(
         r#"
 #include <stdlib.h>
+#include <stdio.h>
 
 extern BOOL SaveData_CardBackupType(void);
 extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);
@@ -4965,6 +4966,7 @@ int Arkeon_SaveData_LoadStateProbe(
         return 0;
     }
 
+    fprintf(stderr, "[SaveDataProbe] setup SaveData before LoadCheck\n"); fflush(stderr);
     MI_CpuClearFast(saveData, sizeof(*saveData));
     saveData->backupExists = SaveData_CardBackupType();
     saveData->dataExists = FALSE;
@@ -4973,7 +4975,9 @@ int Arkeon_SaveData_LoadStateProbe(
     Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);
     MI_CpuClearFast(saveData->blockCounters, sizeof(saveData->blockCounters));
 
+    fprintf(stderr, "[SaveDataProbe] before original LoadCheck\n"); fflush(stderr);
     result = Arkeon_SaveData_LoadCheck_Original(saveData);
+    fprintf(stderr, "[SaveDataProbe] LoadCheck result=%d\n", result); fflush(stderr);
     if (loadResult != NULL) {
         *loadResult = result;
     }
@@ -4981,10 +4985,17 @@ int Arkeon_SaveData_LoadStateProbe(
         return 0;
     }
 
+    fprintf(stderr, "[SaveDataProbe] before original State_Load\n"); fflush(stderr);
     if (!Arkeon_SaveDataState_Load_Original(saveData)) {
+        fprintf(stderr, "[SaveDataProbe] State_Load returned false\n"); fflush(stderr);
         return 0;
     }
+    fprintf(stderr, "[SaveDataProbe] before original Extra_LoadCheck, misc-init=%u\n",
+        (unsigned)SaveData_MiscSaveBlock_InitFlag(saveData)); fflush(stderr);
     Arkeon_SaveDataExtra_LoadCheck_Original(saveData, frontierResult, videoResult);
+    fprintf(stderr, "[SaveDataProbe] Extra_LoadCheck complete frontier=%d video=%d\n",
+        frontierResult != NULL ? *frontierResult : -999,
+        videoResult != NULL ? *videoResult : -999); fflush(stderr);
     return 1;
 }
 
@@ -5016,12 +5027,16 @@ int Arkeon_SaveData_LoadCheckFooterProbe(void *storage, u32 *values)
         return 0;
     }
 
+    fprintf(stderr, "[SaveDataProbe] footer read primary\n"); fflush(stderr);
     values[0] = Arkeon_SaveData_CardLoad(
         PRIMARY_SECTOR_START * SAVE_SECTOR_SIZE, primaryBuffer, bufferSize
     ) ? 1 : 0;
+    fprintf(stderr, "[SaveDataProbe] footer primary result=%u\n", values[0]); fflush(stderr);
+    fprintf(stderr, "[SaveDataProbe] footer read backup\n"); fflush(stderr);
     values[1] = Arkeon_SaveData_CardLoad(
         BACKUP_SECTOR_START * SAVE_SECTOR_SIZE, backupBuffer, bufferSize
     ) ? 1 : 0;
+    fprintf(stderr, "[SaveDataProbe] footer backup result=%u\n", values[1]); fflush(stderr);
 
     for (sectorIndex = 0; sectorIndex < 2; sectorIndex++) {
         u8 *body = sectorIndex == 0 ? primaryBuffer : backupBuffer;
@@ -7215,6 +7230,7 @@ int Arkeon_SaveData_IsFullSaveRequired(const SaveData *saveData)
 #include <nitro.h>
 #include <savedata.h>
 #include <string.h>
+#include <stdio.h>
 
 "#,
     );
@@ -7244,7 +7260,7 @@ int Arkeon_SaveData_CardBackupTypeProbe(void)
     replace_upstream_once(
         &mut original_card_load,
         "if (!result) {\n        Heap_Free(sSaveDataPtr);\n        sub_0209A74C(HEAP_ID_SAVE);\n    }",
-        "if (!result) {\n        abort(); /* o fatal original abre UI e aguarda VBlank; o probe falha fechado */\n    }",
+        "if (!result) {\n        fprintf(stderr, \"[SaveDataProbe] CARD read failed address=%u size=%u\\n\", address, size);\n        fflush(stderr);\n        abort(); /* o fatal original abre UI e aguarda VBlank; o probe falha fechado */\n    }",
         "tela de erro de leitura fora do probe headless",
     )
     .unwrap_or_else(|error| panic!("{error}"));
