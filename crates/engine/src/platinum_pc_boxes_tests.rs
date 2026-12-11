@@ -83,16 +83,16 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     let main_low = 0x0210_0000;
     let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
     assert_eq!(
-        unsafe {
-            Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32)
-        },
+        unsafe { Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32) },
         1,
         "configure the same Main Arena window used by Platinum"
     );
     let guest_ram =
         SharedMemoryBacking::try_new(capacity + 0x1000, 64).expect("synthetic ARM9 Main RAM");
     assert!(bind_platinum_main_arena_backing(
-        guest_ram.subrange(0x1000, capacity).expect("Main Arena backing")
+        guest_ram
+            .subrange(0x1000, capacity)
+            .expect("Main Arena backing")
     ));
     OS_InitArena();
     assert_eq!(
@@ -104,11 +104,12 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     let (expected_names, bank_entries) = expected_box_names_and_bank_messages();
     let message_bank = synthetic_message_bank_with_entries(&bank_entries);
     let text_bank_id = unsafe { Arkeon_PCBoxes_StorageTextBankId() } as usize;
-    assert_eq!(text_bank_id, 18, "upstream text bank order must remain fixed");
+    assert_eq!(
+        text_bank_id, 18,
+        "upstream text bank order must remain fixed"
+    );
 
-    let narc_members: Vec<Vec<u8>> = (0..=text_bank_id)
-        .map(|_| message_bank.clone())
-        .collect();
+    let narc_members: Vec<Vec<u8>> = (0..=text_bank_id).map(|_| message_bank.clone()).collect();
     let narc_member_refs: Vec<&[u8]> = narc_members.iter().map(Vec::as_slice).collect();
     let message_narc = synthetic_narc(&narc_member_refs);
     let mut reader = Cursor::new(synthetic_rom_with_message_narc(&message_narc));
@@ -143,7 +144,10 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
         // SAFETY: save_data is a zero-initialized object of sizeof(SaveData),
         // aligned to at least 8 bytes, and stays alive until this guard drops.
         let _save_binding = unsafe { SaveDataThreadBinding::bind(save_data) };
-        assert_eq!(unsafe { Arkeon_SaveData_IsFullSaveRequired(save_data.as_ptr()) }, 0);
+        assert_eq!(
+            unsafe { Arkeon_SaveData_IsFullSaveRequired(save_data.as_ptr()) },
+            0
+        );
 
         // SAFETY: pc_boxes points to a zeroed, aligned host allocation of the
         // original PCBoxes size. NitroFS and HEAP_ID_SYSTEM are active above;
