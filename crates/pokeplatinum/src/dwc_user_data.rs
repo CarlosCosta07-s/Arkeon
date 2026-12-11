@@ -30,6 +30,21 @@ unsafe extern "C" {
 
 static PROCESS_IDENTITY: OnceLock<(u64, u32)> = OnceLock::new();
 
+fn crc32_iso_hdlc(data: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
 /// Falha ao preparar uma identidade pseudo local para o registro offline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DwcUserDataError {
@@ -110,8 +125,10 @@ pub fn validate_user_data(storage: &[u8]) -> bool {
     if storage.len() < 64 {
         return false;
     }
+    let stored_crc = u32::from_le_bytes(storage[60..64].try_into().expect("CRC32 presente"));
+    let rust_crc_matches = crc32_iso_hdlc(&storage[..60]) == stored_crc;
     // SAFETY: the length check guarantees a complete 64-byte record.
-    unsafe { DWC_CheckUserData(storage.as_ptr().cast()) != 0 }
+    rust_crc_matches && unsafe { DWC_CheckUserData(storage.as_ptr().cast()) != 0 }
 }
 
 /// Confere os campos pseudo-ID do registro offline sem tratá-lo como identidade autenticada.
@@ -162,6 +179,11 @@ mod tests {
             .expect("identidade local válida");
         drop(inner);
         drop(outer);
+    }
+
+    #[test]
+    fn crc32_matches_nitro_sdk_iso_hdlc_check_vector() {
+        assert_eq!(super::crc32_iso_hdlc(b"123456789"), 0xcbf4_3926);
     }
 
     #[test]
