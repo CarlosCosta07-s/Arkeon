@@ -481,5 +481,4 @@ mod tests {
 
         unsafe { BrightnessController_ResetAllControllers() };
     }
-
 }
