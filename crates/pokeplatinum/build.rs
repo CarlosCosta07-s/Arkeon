@@ -6043,6 +6043,11 @@ void Arkeon_SaveData_ResetThread(void)
     sSaveDataPtr = NULL;
 }
 
+int Arkeon_SaveData_IsThreadBound(void)
+{
+    return sSaveDataPtr != NULL ? 1 : 0;
+}
+
 "#,
     );
     card_backup_probe.push_str(&original_full_save_required);
@@ -6055,12 +6060,17 @@ void Arkeon_SaveData_ResetThread(void)
     SaveData saveData = {0};
     SaveData *previous = Arkeon_SaveData_BindThread(&saveData);
     int wasClear = SaveData_FullSaveRequired(&saveData) == FALSE;
+    int wasBound = Arkeon_SaveData_IsThreadBound();
 
     SaveData_SetFullSaveRequired();
     int wasSet = SaveData_FullSaveRequired(&saveData) == TRUE;
 
+    Arkeon_SaveData_ResetThread();
+    int wasReset = !Arkeon_SaveData_IsThreadBound();
+
     Arkeon_SaveData_RestoreThread(previous);
-    return wasClear && wasSet ? 1 : 0;
+    int wasRestored = Arkeon_SaveData_IsThreadBound() == (previous != NULL);
+    return wasClear && wasBound && wasSet && wasReset && wasRestored ? 1 : 0;
 }
 
 "#,
