@@ -367,6 +367,14 @@ pub(crate) fn pxi_read_rtc_datetime_via_fifo() -> Option<arkeon_ds_services::Rtc
 /// O pedido passa pela fila ARM9→ARM7, o responder ARM7 processa o pacote e
 /// a resposta percorre a fila ARM7→ARM9 até o callback desta sessão.
 pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
+    pxi_pm_utility_via_fifo(0x0F, 3)
+}
+
+/// Executa um utilitário Nitro PM (comando 0x61) pela FIFO PXI e devolve a
+/// palavra de resposta do responder ARM7 (`0x6100 | resultado`).
+///
+/// Pacote de duas palavras: FIRST | 0x6100 | utilitário e LAST | parâmetro.
+pub(crate) fn pxi_pm_utility_via_fifo(utility: u32, parameter: u32) -> Option<u32> {
     let binding = active_binding()?;
     if binding.domain != GuestMemoryDomain::Arm9
         || !binding
@@ -391,14 +399,21 @@ pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
 
     LAST_PM_RESPONSE.with(|last| last.set(None));
 
-    // Nitro PM packet: FIRST | command 0x610F (get backlight).
-    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0200_610F, 0) != PXI_FIFO_SUCCESS {
+    // Nitro PM packet: FIRST | command 0x6100 | utility.
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0200_6100 | (utility & 0xFF), 0)
+        != PXI_FIFO_SUCCESS
+    {
         return None;
     }
     service_bound_arm7_fifo_step();
 
-    // Nitro PM packet: LAST | utility 3 (return both backlight bits).
-    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0101_0003, 0) != PXI_FIFO_SUCCESS {
+    // Nitro PM packet: LAST | parameter.
+    if pxi_send_word_by_fifo(
+        PXI_FIFO_TAG_PM.into(),
+        0x0101_0000 | (parameter & 0xFFFF),
+        0,
+    ) != PXI_FIFO_SUCCESS
+    {
         return None;
     }
     service_bound_arm7_fifo_step();

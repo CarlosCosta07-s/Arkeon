@@ -15,6 +15,9 @@ static CARD_CACHE_MINIMUM: AtomicU32 = AtomicU32::new(0);
 static CARD_CACHE_MAXIMUM: AtomicU32 = AtomicU32::new(0);
 static CRC16_TABLE: AtomicPtr<u16> = AtomicPtr::new(core::ptr::null_mut());
 static RESET_PARAMETER: AtomicU32 = AtomicU32::new(0);
+/// Verdadeiro entre OS_ResetSystem e o OS_InitReset do boot seguinte: o
+/// parâmetro sobrevive ao reinício, como a área de reset da RAM do DS.
+static SOFT_RESET_PARAMETER_VALID: AtomicBool = AtomicBool::new(false);
 static OS_INIT_MISSING_STAGES: AtomicU32 = AtomicU32::new(0);
 
 // Snapshot atômico: buttons[0..11], lid[12], touch[13], x[14..21], y[22..29].
@@ -734,7 +737,15 @@ pub extern "C" fn osi_wait_vcount0() {}
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_InitReset")]
 pub extern "C" fn os_init_reset() {
-    RESET_PARAMETER.store(0, Ordering::Release);
+    if !SOFT_RESET_PARAMETER_VALID.swap(false, Ordering::AcqRel) {
+        RESET_PARAMETER.store(0, Ordering::Release);
+    }
+}
+
+/// OS_ResetSystem: guarda o parâmetro para o OS_InitReset do boot seguinte.
+pub(crate) fn set_soft_reset_parameter(parameter: u32) {
+    RESET_PARAMETER.store(parameter, Ordering::Release);
+    SOFT_RESET_PARAMETER_VALID.store(true, Ordering::Release);
 }
 
 /// Limpa os contadores host ao construir uma sessão nova.
@@ -745,7 +756,10 @@ pub fn reset_platinum_boot_api_state_for_session() {
     PM_INITIALIZED.store(false, Ordering::Release);
     CARD_CACHE_MINIMUM.store(0, Ordering::Release);
     CARD_CACHE_MAXIMUM.store(0, Ordering::Release);
-    RESET_PARAMETER.store(0, Ordering::Release);
+    if !SOFT_RESET_PARAMETER_VALID.load(Ordering::Acquire) {
+        RESET_PARAMETER.store(0, Ordering::Release);
+    }
+    crate::platinum_power_ffi::reset_platinum_power_state_for_session();
     OS_INIT_MISSING_STAGES.store(0, Ordering::Release);
     HOST_INPUT_STATE.store(0, Ordering::Release);
     TOUCH_INITIALIZED.store(false, Ordering::Release);
