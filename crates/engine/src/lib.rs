@@ -1866,8 +1866,13 @@ impl Error for GameRuntimeError {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
     use std::num::NonZeroU64;
+    use std::sync::Arc;
 
+    use crate::data_vfs::DataVfs;
+    use crate::nitro_fs_archive_registry::FsArchiveTokenRegistry;
+    use crate::nitro_fs_runtime::NitroFsRuntime;
     use crate::os_irq_ffi;
     use arkeon_ds_services::{IrqMask, PlatinumAudioError};
 
@@ -1920,6 +1925,40 @@ mod tests {
             .transition_to(EnginePhase::LoadingGameData)
             .expect("preparação de dados");
         runtime
+    }
+
+    #[test]
+    fn attaching_platinum_nitro_fs_installs_the_cartridges_arm9_overlay_table() {
+        let _guard = os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let reader: crate::platinum_system_session::PlatinumCartridgeReader = Box::new(
+            Cursor::new(crate::nitro_fs_runtime::tests::synthetic_rom_with_arm9_overlay()),
+        );
+        let nitro_fs: crate::platinum_system_session::PlatinumNitroFsRuntime =
+            NitroFsRuntime::new_owned(
+                reader,
+                Arc::new(FsArchiveTokenRegistry::new()),
+                DataVfs::empty(),
+            )
+            .expect("NitroFS possuído com tabela y9");
+
+        let mut runtime = runtime_in_loading_phase();
+        runtime
+            .attach_platinum_nitro_fs(nitro_fs)
+            .expect("anexar NitroFS deve instalar o y9 antes de publicar a sessão");
+
+        assert_eq!(
+            runtime
+                .platinum_nitro_fs()
+                .expect("NitroFS anexado")
+                .arm9_overlay_table()
+                .len(),
+            1
+        );
+
+        arkeon_pokeplatinum::nitro_overlay::reset_arm9_overlay_table();
     }
 
     fn synthetic_reconstructed_player_save(coins: u16) -> ReconstructedSaveData {
