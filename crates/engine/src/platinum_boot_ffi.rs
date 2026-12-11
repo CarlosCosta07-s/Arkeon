@@ -1176,7 +1176,10 @@ mod tests {
 
         assert_eq!(pm_force_to_power_off(), 0);
         assert_eq!(
-            with_active_session_mut(|active| active.pxi_receive_service().pm_arm7_state().powered_off),
+            with_active_session_mut(|active| active
+                .pxi_receive_service()
+                .pm_arm7_state()
+                .powered_off),
             Some(true)
         );
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
