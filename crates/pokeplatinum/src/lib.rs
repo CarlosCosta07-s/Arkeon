@@ -22,6 +22,9 @@ pub mod size_contest;
 #[cfg(test)]
 #[allow(unsafe_code)]
 mod string_tests;
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod savedata_session_tests;
 pub mod system_abi;
 pub mod vars_flags;
 
