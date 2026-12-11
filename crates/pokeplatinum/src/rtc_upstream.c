@@ -93,6 +93,27 @@ s64 GetTimestamp(void)
     return RTC_ConvertDateTimeToSecond(&sRTCState.date, &sRTCState.time);
 }
 
+/* Deterministic RTC state for native SaveData initialization fixtures. */
+void Arkeon_Pokeplatinum_SeedRtcUnitGlobalsForTest(
+    u32 year,
+    u32 month,
+    u32 day,
+    u32 week,
+    u32 hour,
+    u32 minute,
+    u32 second)
+{
+    memset(&sRTCState, 0, sizeof(sRTCState));
+    sRTCState.valid = TRUE;
+    sRTCState.date.year = (u8)year;
+    sRTCState.date.month = (u8)month;
+    sRTCState.date.day = (u8)day;
+    sRTCState.date.week = (u8)week;
+    sRTCState.time.hour = (u8)hour;
+    sRTCState.time.minute = (u8)minute;
+    sRTCState.time.second = (u8)second;
+}
+
 /* Power-on (BSS) state of this unit; used only by the engine machine reset. */
 void Arkeon_Pokeplatinum_ResetRtcUnitGlobals(void)
 {
