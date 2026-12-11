@@ -928,7 +928,8 @@ mod tests {
                     "original footer validation failed: diagnostics={footer_diagnostics:?}"
                 );
                 assert_eq!(
-                    footer_diagnostics[base + 4], 0,
+                    footer_diagnostics[base + 4],
+                    0,
                     "original footer CRC mismatch: diagnostics={footer_diagnostics:?}"
                 );
             }
