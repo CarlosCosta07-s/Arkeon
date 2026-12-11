@@ -134,6 +134,11 @@ printf '%s\n' \
     '/src/game_records.c' \
     '/src/ball_seal_info.c' \
     '/src/chatot_cry.c' \
+    '/src/battle_tower_save.c' \
+    '/src/battle_factory_save.c' \
+    '/src/battle_hall_save.c' \
+    '/src/battle_castle_save.c' \
+    '/src/battle_arcade_save.c' \
     '/src/battle_frontier_save.c' \
     '/src/ribbon_save_data.c' \
     '/src/special_encounter.c' \
@@ -302,6 +307,11 @@ for path in \
     src/game_records.c \
     src/ball_seal_info.c \
     src/chatot_cry.c \
+    src/battle_tower_save.c \
+    src/battle_factory_save.c \
+    src/battle_hall_save.c \
+    src/battle_castle_save.c \
+    src/battle_arcade_save.c \
     src/battle_frontier_save.c \
     src/ribbon_save_data.c \
     src/special_encounter.c \
