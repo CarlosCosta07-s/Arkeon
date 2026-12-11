@@ -13,6 +13,7 @@ use arkeon_ds_services::platinum_heap_ffi::{
     Arkeon_InitializePlatinumHeapSystem, HeapExp_FndGetTotalFreeSize,
 };
 use arkeon_ds_services::shared_memory::SharedMemoryBacking;
+use arkeon_pokeplatinum::pc_boxes_session::PcBoxesInitThreadBinding;
 use arkeon_pokeplatinum::savedata_session::SaveDataThreadBinding;
 use arkeon_pokeplatinum::{
     initialize_supported_upstream_save_table_entry, upstream_save_table_entries,
@@ -31,6 +32,7 @@ unsafe extern "C" {
 
     fn Arkeon_PCBoxes_Init_SizeOf() -> u32;
     fn Arkeon_PCBoxes_Init_AlignOf() -> u32;
+    fn Arkeon_PCBoxes_Init_Run(storage: *mut core::ffi::c_void);
     fn Arkeon_PCBoxes_StorageTextBankId() -> u32;
     fn Arkeon_PCBoxes_Init_Validate(
         storage: *const core::ffi::c_void,
@@ -161,6 +163,11 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
         // SAFETY: save_data is a zero-initialized object of sizeof(SaveData),
         // aligned to at least 8 bytes, and stays alive until this guard drops.
         let _save_binding = unsafe { SaveDataThreadBinding::bind(save_data) };
+        // SAFETY: this is the original Platinum wrapper in the same process;
+        // NitroFS, HEAP_ID_SYSTEM and bound SaveData remain active for the
+        // callback's entire lifetime.
+        let _pc_boxes_binding =
+            unsafe { PcBoxesInitThreadBinding::bind(Arkeon_PCBoxes_Init_Run) };
         assert_eq!(
             unsafe { Arkeon_SaveData_IsFullSaveRequired(save_data.as_ptr()) },
             0
