@@ -1202,6 +1202,7 @@ mod tests {
 
         assert_eq!(load_result.0, load_result.1);
         assert_eq!(nitro_fs_api_thread_failure_count(), fs_failures_before);
+        drop(_nitro_fs_binding);
         assert_eq!(
             nitro_fs.files().open_file_count(),
             0,
@@ -1222,7 +1223,6 @@ mod tests {
             "reading an erased backup must not create or persist a .sav file"
         );
 
-        drop(_nitro_fs_binding);
         drop(_dwc_binding);
         // SAFETY: all scoped SaveData, NitroFS, DWC and PCBoxes bindings have ended;
         // no original game code is active before resetting the process globals.
