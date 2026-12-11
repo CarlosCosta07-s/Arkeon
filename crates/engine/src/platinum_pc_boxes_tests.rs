@@ -14,6 +14,7 @@ use arkeon_ds_services::platinum_heap_ffi::{
 };
 use arkeon_ds_services::shared_memory::SharedMemoryBacking;
 use arkeon_pokeplatinum::savedata_session::SaveDataThreadBinding;
+use arkeon_pokeplatinum::{initialize_supported_upstream_save_table_entry, upstream_save_table_entries};
 
 use crate::nitro_fs_ffi::tests::{
     synthetic_message_bank_with_entries, synthetic_narc, synthetic_rom_with_message_narc,
@@ -29,7 +30,6 @@ unsafe extern "C" {
     fn Arkeon_PCBoxes_Init_SizeOf() -> u32;
     fn Arkeon_PCBoxes_Init_AlignOf() -> u32;
     fn Arkeon_PCBoxes_StorageTextBankId() -> u32;
-    fn Arkeon_PCBoxes_Init_Run(storage: *mut core::ffi::c_void);
     fn Arkeon_PCBoxes_Init_Validate(
         storage: *const core::ffi::c_void,
         expected_names: *const [u16; 20],
@@ -134,8 +134,26 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     let pc_boxes_size = unsafe { Arkeon_PCBoxes_Init_SizeOf() } as usize;
     let pc_boxes_align = unsafe { Arkeon_PCBoxes_Init_AlignOf() } as usize;
     assert!(pc_boxes_align <= core::mem::align_of::<u64>());
-    let mut pc_boxes_storage = aligned_u64_storage(pc_boxes_size);
-    let pc_boxes = pc_boxes_storage.as_mut_ptr().cast::<core::ffi::c_void>();
+    let save_table_entries = upstream_save_table_entries().expect("38 sizeFunc originais");
+    let pc_boxes_entry = save_table_entries
+        .iter()
+        .find(|entry| entry.data_id == 37)
+        .expect("entrada PCBoxes da gSaveTable");
+    assert_eq!(pc_boxes_entry.raw_size as usize, pc_boxes_size);
+
+    let pc_boxes_page_len = pc_boxes_size + 16;
+    let mut pc_boxes_storage = aligned_u64_storage(pc_boxes_page_len);
+    // SAFETY: the Vec<u64> owns this allocation; its u64 alignment is at
+    // least the measured C alignment, and the byte slice stays within it.
+    let pc_boxes_bytes = unsafe {
+        std::slice::from_raw_parts_mut(
+            pc_boxes_storage.as_mut_ptr().cast::<u8>(),
+            pc_boxes_storage.len() * core::mem::size_of::<u64>(),
+        )
+    };
+    pc_boxes_bytes[..pc_boxes_size].fill(0);
+    pc_boxes_bytes[pc_boxes_size..pc_boxes_page_len].fill(0xA5);
+    let pc_boxes = pc_boxes_bytes.as_mut_ptr().cast::<core::ffi::c_void>();
     let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_SYSTEM);
 
     {
@@ -150,7 +168,11 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
         // SAFETY: pc_boxes points to a zeroed, aligned host allocation of the
         // original PCBoxes size. NitroFS and HEAP_ID_SYSTEM are active above;
         // the bound SaveData remains alive for the entire original call.
-        unsafe { Arkeon_PCBoxes_Init_Run(pc_boxes) };
+        initialize_supported_upstream_save_table_entry(
+            37,
+            &mut pc_boxes_bytes[..pc_boxes_page_len],
+        )
+        .expect("despachar PCBoxes_Init original pela gSaveTable");
 
         assert_eq!(
             unsafe { Arkeon_SaveData_IsFullSaveRequired(save_data.as_ptr()) },
@@ -161,6 +183,12 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
             unsafe { Arkeon_PCBoxes_Init_Validate(pc_boxes, expected_names.as_ptr()) },
             1,
             "all 540 BoxPokemon, 18 names, wallpapers and current-box state must match the original initializers"
+        );
+        assert!(
+            pc_boxes_bytes[pc_boxes_size..pc_boxes_page_len]
+                .iter()
+                .all(|byte| *byte == 0xA5),
+            "PCBoxes_Init must not write beyond its measured SaveTable page"
         );
     }
 
