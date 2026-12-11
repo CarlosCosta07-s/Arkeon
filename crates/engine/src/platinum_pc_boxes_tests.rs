@@ -2,7 +2,6 @@
 //! O NARC e as mensagens são sintéticos; a rotina PCBoxes_Init é a original de
 //! pret/pokeplatinum e os 540 BoxPokemon são validados contra BoxPokemon_Init.
 
-
 use std::io::Cursor;
 use std::ptr::NonNull;
 
