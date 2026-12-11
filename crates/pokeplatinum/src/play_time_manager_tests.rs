@@ -37,9 +37,7 @@ pub extern "C" fn Timer_TicksToSeconds(ticks: u64) -> u64 {
 
 #[test]
 fn original_play_time_manager_tracks_elapsed_seconds_and_can_be_stopped() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
 
     let mut play_time = PlatinumPlayTime::default();
     TIMER_TIMESTAMP.store(100, Ordering::Release);
@@ -91,9 +89,7 @@ fn original_play_time_manager_tracks_elapsed_seconds_and_can_be_stopped() {
 
 #[test]
 fn original_play_time_increment_saturates_at_platinum_limit() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
 
     let mut play_time = PlatinumPlayTime {
         hours: 999,
