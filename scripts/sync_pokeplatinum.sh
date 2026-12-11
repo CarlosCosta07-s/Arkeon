@@ -48,6 +48,14 @@ printf '%s\n' \
     '/src/text.c' \
     '/res/fonts/pl_font.order' \
     '/res/text/greetings.json' \
+    '/res/text/species_name.json' \
+    '/res/text/move_names_uppercase.json' \
+    '/res/text/pokemon_type_names.json' \
+    '/res/text/ability_names_uppercase.json' \
+    '/res/text/people_words.json' \
+    '/res/text/lifestyle_words.json' \
+    '/res/text/tough_words.json' \
+    '/res/text/union_words.json' \
     '/res/text/union_room_sentences.json' \
     '/res/text/feelings.json' \
     '/res/text/loss_sentences.json' \
@@ -264,6 +272,14 @@ for path in \
     generated/badges.txt \
     generated/text_banks.txt \
     res/text/greetings.json \
+    res/text/species_name.json \
+    res/text/move_names_uppercase.json \
+    res/text/pokemon_type_names.json \
+    res/text/ability_names_uppercase.json \
+    res/text/people_words.json \
+    res/text/lifestyle_words.json \
+    res/text/tough_words.json \
+    res/text/union_words.json \
     res/text/union_room_sentences.json \
     res/text/feelings.json \
     res/text/loss_sentences.json \
