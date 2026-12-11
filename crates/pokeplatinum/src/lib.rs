@@ -4410,7 +4410,10 @@ mod upstream_save_table_tests {
                 const RANKING_ENTRIES_PER_LIST: usize = 6;
                 const RANKING_ENTRY_SIZE: usize = 24;
                 let (entries, remainder) = page[..body_size].as_chunks::<RANKING_ENTRY_SIZE>();
-                assert!(remainder.is_empty(), "tamanho de Rankings deve ser múltiplo de 24");
+                assert!(
+                    remainder.is_empty(),
+                    "tamanho de Rankings deve ser múltiplo de 24"
+                );
                 assert_eq!(
                     entries.len(),
                     RANKING_STATS * RANKING_MODES * RANKING_ENTRIES_PER_LIST,
