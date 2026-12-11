@@ -992,7 +992,6 @@ mod tests {
     #[test]
     fn original_savedata_init_classifies_an_erased_backup_and_builds_a_new_game() {
         use crate::platinum_machine_reset::reset_platinum_machine_globals;
-        use crate::platinum_card_ffi::CARD_BACKUP_TYPE_FLASH_4MBITS;
 
         const BOX_COUNT: usize = 18;
         const BOX_NAME_LENGTH: usize = 20;
@@ -1102,7 +1101,7 @@ mod tests {
             Arkeon_Underground_Init_SetVBlankCounter(0x42);
         }
 
-        let (mut initialized_save, load_result) = runtime
+        let load_result = runtime
             .with_platinum_save_bindings(|| {
                 // The original SaveTable_Clear dispatches PCBoxes_Init through
                 // this thread-local callback while NitroFS and Platinum heaps
