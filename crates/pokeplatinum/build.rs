@@ -6075,6 +6075,38 @@ int Arkeon_SaveData_IsThreadBound(void)
 
 "#,
     );
+    card_backup_probe.push_str(
+        r#"u32 Arkeon_SaveData_SizeOf(void)
+{
+    return (u32)sizeof(SaveData);
+}
+
+u32 Arkeon_SaveData_AlignOf(void)
+{
+    return (u32)_Alignof(SaveData);
+}
+
+int Arkeon_SaveData_InitializeProbe(void *storage, u32 capacity)
+{
+    if (storage == NULL || capacity < sizeof(SaveData)
+        || ((uintptr_t)storage % _Alignof(SaveData)) != 0) {
+        return 0;
+    }
+    memset(storage, 0, sizeof(SaveData));
+    return 1;
+}
+
+int Arkeon_SaveData_SetFullSaveRequiredProbe(SaveData *saveData)
+{
+    if (saveData == NULL || sSaveDataPtr != saveData) {
+        return 0;
+    }
+    SaveData_SetFullSaveRequired();
+    return SaveData_FullSaveRequired(saveData) == TRUE ? 1 : 0;
+}
+
+"#,
+    );
     card_backup_probe.push_str(&original_card_backup_type);
     card_backup_probe.push_str(
         r#"
