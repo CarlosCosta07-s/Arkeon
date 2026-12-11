@@ -4656,7 +4656,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     replace_upstream_once(
         &mut original_save_data_init,
         "SaveData_Clear(saveData);",
-        "if (!Arkeon_SaveData_ClearProbe_RunOriginal(saveData)) {\n        Arkeon_SaveData_RestoreThread(previousThreadSaveData);\n        Heap_Free(saveData);\n        return NULL;\n    }",
+        "if (!Arkeon_SaveData_ClearProbe_RunOriginal(saveData)) {\n        Arkeon_SaveData_RestoreThread(previousThreadSaveData);\n        sArkeonSaveDataInitProbePointer = NULL;\n        Heap_Free(saveData);\n        return NULL;\n    }",
         "dispatch ao SaveData_Clear/SaveTable_Clear originais com falha recuperável do harness",
     )?;
     replace_upstream_once(
