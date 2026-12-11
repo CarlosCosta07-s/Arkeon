@@ -940,8 +940,8 @@ mod tests {
         bind_platinum_boot_api, card_is_pulled_out, ctrdg_init, ctrdg_is_existed_at_init,
         ctrdg_is_pulled_out, md5_digest, mix_entropy_word, os_get_lock_id, os_get_low_entropy_data,
         os_get_reset_parameter, os_release_lock_id, platinum_boot_api_failure_count,
-        platinum_pm_backlight_state, pm_get_backlight, pm_init, pm_is_initialized, pm_set_backlight,
-        reset_platinum_boot_api_state_for_session, with_active_session_mut,
+        platinum_pm_backlight_state, pm_get_backlight, pm_init, pm_is_initialized,
+        pm_set_backlight, reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
