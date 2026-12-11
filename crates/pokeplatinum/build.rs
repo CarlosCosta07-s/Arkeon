@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 27] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 34] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "Underground_Init",
@@ -120,6 +120,13 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 27] = [
     "Daycare_Init",
     "RecordMixedRNG_Init",
     "GameRecords_Init",
+    "TVBroadcast_Init",
+    "Rankings_Init",
+    "WiFiHistory_Init",
+    "MysteryGift_Init",
+    "LinkContestRecords_Init",
+    "UnlockedEasyChatWords_Init",
+    "Email_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
@@ -2800,8 +2807,149 @@ fn write_upstream_save_table_size_probe(
             generated_unit.push_str("RecordMixedRNG *sRNGCollection;\n\n");
         }
 
+
+        if matches!(
+            init_function.as_str(),
+            "TVBroadcast_Init"
+                | "Rankings_Init"
+                | "WiFiHistory_Init"
+                | "MysteryGift_Init"
+                | "LinkContestRecords_Init"
+                | "UnlockedEasyChatWords_Init"
+                | "Email_Init"
+        ) {
+            generated_unit.push_str(
+                r#"
+static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
+{
+    u8 *bytes = (u8 *)page;
+    size_t checksumSize = rawSize + 4 - (rawSize % 4);
+    u16 crc = 0xFFFF;
+    size_t i;
+    int bit;
+
+    for (i = 0; i < checksumSize; i++) {
+        crc ^= (u16)bytes[i] << 8;
+        for (bit = 0; bit < 8; bit++) {
+            crc = (crc & 0x8000) ? (u16)((crc << 1) ^ 0x1021) : (u16)(crc << 1);
+        }
+    }
+
+    bytes[checksumSize] = (u8)(crc & 0xFF);
+    bytes[checksumSize + 1] = (u8)(crc >> 8);
+}
+"#,
+            );
+        }
+
+        if init_function == "Rankings_Init" {
+            let mut ranking_entry_clear =
+                extract_c_function_named(&source, "RankingEntry_Clear")?;
+            replace_upstream_once(
+                &mut ranking_entry_clear,
+                "void RankingEntry_Clear(",
+                "static void Arkeon_RankingsInit_RankingEntryClear(",
+                "símbolo local RankingEntry_Clear de Rankings_Init",
+            )?;
+            replace_upstream_once(
+                &mut ranking_entry_clear,
+                "    SaveData_SetChecksum(SAVE_TABLE_ENTRY_RANKINGS);",
+                "    /* Rankings_Init grava o checksum uma vez após limpar todas as entradas. */",
+                "adiar checksum individual de RankingEntry_Clear",
+            )?;
+            generated_unit.push_str(&ranking_entry_clear);
+            generated_unit.push_str("\n\n");
+        }
+
+        if init_function == "UnlockedEasyChatWords_Init" {
+            generated_unit.push_str(
+                "#include \"constants/versions.h\"\n\
+                 #include \"res/text/bank/greetings.h\"\n\
+                 #define GAME_LANGUAGE LANGUAGE_ENGLISH\n",
+            );
+            let mut unlock_greeting =
+                extract_c_function_named(&source, "EasyChatWords_UnlockGreeting")?;
+            replace_upstream_once(
+                &mut unlock_greeting,
+                "void EasyChatWords_UnlockGreeting(",
+                "static void Arkeon_UnlockedEasyChatWords_UnlockGreeting(",
+                "símbolo local EasyChatWords_UnlockGreeting de init",
+            )?;
+            replace_upstream_once(
+                &mut unlock_greeting,
+                "    SaveData_SetChecksum(SAVE_TABLE_ENTRY_UNLOCKED_EASY_CHAT_WORDS);",
+                "    /* O checksum é gravado após o mapeamento de saudação. */",
+                "adiar checksum de EasyChatWords_UnlockGreeting",
+            )?;
+            generated_unit.push_str(&unlock_greeting);
+            generated_unit.push_str("\n\n");
+        }
+
         generated_unit.push('\n');
         let mut init_body = extract_c_function_named(&source, init_function)?;
+
+        match init_function.as_str() {
+            "TVBroadcast_Init" => replace_upstream_once(
+                &mut init_body,
+                "SaveData_SetChecksum(SAVE_TABLE_ENTRY_TV_BROADCAST);",
+                "Arkeon_SaveInit_SetChecksum(broadcast, sizeof(*broadcast));",
+                "checksum da página TVBroadcast original",
+            )?,
+            "WiFiHistory_Init" => replace_upstream_once(
+                &mut init_body,
+                "SaveData_SetChecksum(SAVE_TABLE_ENTRY_WIFI_HISTORY);",
+                "Arkeon_SaveInit_SetChecksum(wiFiHistory, sizeof(*wiFiHistory));",
+                "checksum da página WiFiHistory original",
+            )?,
+            "MysteryGift_Init" => replace_upstream_once(
+                &mut init_body,
+                "SaveData_SetChecksum(SAVE_TABLE_ENTRY_MYSTERY_GIFT);",
+                "Arkeon_SaveInit_SetChecksum(mysteryGift, sizeof(*mysteryGift));",
+                "checksum da página MysteryGift original",
+            )?,
+            "LinkContestRecords_Init" => replace_upstream_once(
+                &mut init_body,
+                "SaveData_SetChecksum(SAVE_TABLE_ENTRY_LINK_CONTEST_RECORDS);",
+                "Arkeon_SaveInit_SetChecksum(linkContestRecords, sizeof(*linkContestRecords));",
+                "checksum da página LinkContestRecords original",
+            )?,
+            "Email_Init" => replace_upstream_once(
+                &mut init_body,
+                "SaveData_SetChecksum(SAVE_TABLE_ENTRY_EMAIL);",
+                "Arkeon_SaveInit_SetChecksum(param0, sizeof(*param0));",
+                "checksum da página Email original",
+            )?,
+            "Rankings_Init" => {
+                replace_upstream_once(
+                    &mut init_body,
+                    "RankingEntry_Clear(",
+                    "Arkeon_RankingsInit_RankingEntryClear(",
+                    "RankingEntry_Clear original de Rankings_Init",
+                )?;
+                replace_upstream_once(
+                    &mut init_body,
+                    "SaveData_SetChecksum(SAVE_TABLE_ENTRY_RANKINGS);",
+                    "Arkeon_SaveInit_SetChecksum(rankings, sizeof(*rankings));",
+                    "checksum da página Rankings original",
+                )?;
+            }
+            "UnlockedEasyChatWords_Init" => {
+                replace_upstream_once(
+                    &mut init_body,
+                    "EasyChatWords_UnlockGreeting(",
+                    "Arkeon_UnlockedEasyChatWords_UnlockGreeting(",
+                    "EasyChatWords_UnlockGreeting original de UnlockedEasyChatWords_Init",
+                )?;
+                replace_upstream_once(
+                    &mut init_body,
+                    "SaveData_SetChecksum(SAVE_TABLE_ENTRY_UNLOCKED_EASY_CHAT_WORDS);",
+                    "Arkeon_SaveInit_SetChecksum(unlockedWords, sizeof(*unlockedWords));",
+                    "checksum da página UnlockedEasyChatWords original",
+                )?;
+            }
+            _ => {}
+        }
+
         if init_function == "PalParkTransfer_Init" {
             replace_upstream_once(
                 &mut init_body,
