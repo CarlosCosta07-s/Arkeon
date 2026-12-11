@@ -97,6 +97,15 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sArkeonSaveDataClearTable",
         UnitGlobalReset::NeverWrittenInitializedData,
     ),
+    // Estado do probe que executa o corpo original SaveData_Init; ambos são BSS.
+    (
+        "sArkeonSaveDataInitProbeLoadResult",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sArkeonSaveDataInitProbePointer",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // narc.c: tabela NarcID -> caminho ROM. Array de ponteiros (seção de
     // dados relocada), apenas indexado para leitura pelo código original.
     ("sNarcPaths", UnitGlobalReset::NeverWrittenInitializedData),
@@ -163,6 +172,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+    fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
     fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
@@ -188,6 +198,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+        Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
         crate::pc_boxes_session::reset_current_thread();
