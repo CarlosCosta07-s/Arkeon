@@ -6009,8 +6009,8 @@ fn main() {
         extract_c_function_named(&savedata_source, "SaveData_SetFullSaveRequired").unwrap_or_else(
             |error| panic!("SaveData_SetFullSaveRequired original não pôde ser extraída: {error}"),
         );
-    let mut card_backup_probe = String::from(
-        r#"/* Funções originais SaveData da revisão pret/pokeplatinum fixada. */
+    let mut save_data_thread_binding = String::from(
+        r#"/* Binding host thread-local para as funções originais de SaveData. */
 #include <nitro.h>
 #include <savedata.h>
 #include <string.h>
@@ -6021,8 +6021,8 @@ fn main() {
 #define ARKEON_SAVE_DATA_THREAD_LOCAL _Thread_local
 #endif
 
-/* Host binding: one SaveData context per calling game thread. The original
- * SetFullSaveRequired body below is preserved and reads this same pointer.
+/* O objeto de binding fica separado do probe CARD para que reset/RAII não
+ * puxem para o link de teste as rotinas de cartão e seus serviços externos.
  */
 static ARKEON_SAVE_DATA_THREAD_LOCAL SaveData *sSaveDataPtr = NULL;
 
@@ -6050,11 +6050,11 @@ int Arkeon_SaveData_IsThreadBound(void)
 
 "#,
     );
-    card_backup_probe.push_str(&original_full_save_required);
-    card_backup_probe.push_str("\n\n");
-    card_backup_probe.push_str(&original_set_full_save_required);
-    card_backup_probe.push_str("\n\n");
-    card_backup_probe.push_str(
+    save_data_thread_binding.push_str(&original_full_save_required);
+    save_data_thread_binding.push_str("\n\n");
+    save_data_thread_binding.push_str(&original_set_full_save_required);
+    save_data_thread_binding.push_str("\n\n");
+    save_data_thread_binding.push_str(
         r#"int Arkeon_SaveData_FullSaveRequiredSessionProbe(void)
 {
     SaveData saveData = {0};
@@ -6073,10 +6073,7 @@ int Arkeon_SaveData_IsThreadBound(void)
     return wasClear && wasBound && wasSet && wasReset && wasRestored ? 1 : 0;
 }
 
-"#,
-    );
-    card_backup_probe.push_str(
-        r#"u32 Arkeon_SaveData_SizeOf(void)
+u32 Arkeon_SaveData_SizeOf(void)
 {
     return (u32)sizeof(SaveData);
 }
@@ -6104,6 +6101,20 @@ int Arkeon_SaveData_SetFullSaveRequiredProbe(SaveData *saveData)
     SaveData_SetFullSaveRequired();
     return SaveData_FullSaveRequired(saveData) == TRUE ? 1 : 0;
 }
+
+"#,
+    );
+    fs::write(
+        out_dir.join("savedata_thread_binding.c"),
+        save_data_thread_binding,
+    )
+    .expect("gerar binding host thread-local da flag SaveData");
+
+    let mut card_backup_probe = String::from(
+        r#"/* Funções originais de backup CARD da revisão pret/pokeplatinum fixada. */
+#include <nitro.h>
+#include <savedata.h>
+#include <string.h>
 
 "#,
     );
@@ -6296,6 +6307,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/nitro_fs_host_layout_probe.c")
         .file(out_dir.join("save_table_init_dispatch.c"))
         .file(out_dir.join("savedata_card_backup_type_probe.c"))
+        .file(out_dir.join("savedata_thread_binding.c"))
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)
