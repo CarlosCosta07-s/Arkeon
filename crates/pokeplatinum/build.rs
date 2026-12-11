@@ -4898,12 +4898,12 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         ("play_time_manager.c", "play_time_manager_upstream.c"),
     ] {
         let reset_wrapper = if source == "play_time_manager.c" {
-            "void Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals(void) {\\n    sStarted = FALSE;\\n    sDummy = 0;\\n    sLastTimestamp = 0;\\n    sCurrentTimestamp = 0;\\n    sPlayTime = NULL;\\n}\\n"
+            "void Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals(void) {\n    sStarted = FALSE;\n    sDummy = 0;\n    sLastTimestamp = 0;\n    sCurrentTimestamp = 0;\n    sPlayTime = NULL;\n}\n"
         } else {
             ""
         };
         let wrapper_source = format!(
-            "/* Original pret source with Nitro scalar types predeclared. */\\n#include <nitro.h>\\n#include \"{source}\"\\n{reset_wrapper}"
+            "/* Original pret source with Nitro scalar types predeclared. */\n#include <nitro.h>\n#include \"{source}\"\n{reset_wrapper}"
         );
         let wrapper_path = out_dir.join(wrapper);
         fs::write(&wrapper_path, wrapper_source).unwrap_or_else(|error| {
