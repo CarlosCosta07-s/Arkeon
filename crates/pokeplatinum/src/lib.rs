@@ -4221,9 +4221,16 @@ mod upstream_save_table_tests {
                 data_id,
                 5 | 6 | 10 | 14 | 15 | 23 | 27 | 28 | 30 | 31 | 33 | 34 | 35
             ) {
-                // SaveTable_Clear zera a página inteira, incluindo alinhamento e
-                // a palavra reservada para o checksum, antes da initFunc.
-                page.fill(0);
+                // Os initFuncs sem checksum recebem a página zerada apenas
+                // até rawSize. Os sete initFuncs com checksum também recebem
+                // a palavra alinhada reservada ao CRC16, sem tocar no canário.
+                let clear_size = if matches!(data_id, 27 | 28 | 30 | 31 | 33 | 34 | 35) {
+                    let checksum_offset = body_size + 4 - (body_size % 4);
+                    checksum_offset + 4
+                } else {
+                    body_size
+                };
+                page[..clear_size].fill(0);
             }
 
             if data_id == 25 {
@@ -4801,18 +4808,18 @@ mod upstream_save_table_tests {
     #[test]
     fn unsupported_and_invalid_save_initializers_fail_without_mutating_a_page() {
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
-        let misc_save_size = entries
+        let wifi_list_size = entries
             .iter()
-            .find(|entry| entry.data_id == 10)
-            .expect("MiscSaveBlock presente")
+            .find(|entry| entry.data_id == 29)
+            .expect("WiFiList presente")
             .raw_size as usize;
-        let mut page = vec![0xA5; misc_save_size];
+        let mut page = vec![0xA5; wifi_list_size];
 
         assert!(matches!(
-            initialize_supported_upstream_save_table_entry(10, &mut page),
+            initialize_supported_upstream_save_table_entry(29, &mut page),
             Err(UpstreamSaveTableInitError::UnsupportedInitializer {
-                data_id: 10,
-                init_function: "MiscSaveBlock_Init"
+                data_id: 29,
+                init_function: "WiFiList_Init"
             })
         ));
         assert!(page.iter().all(|byte| *byte == 0xA5));
