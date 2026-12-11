@@ -923,4 +923,25 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [ ] Conectar o host Android ao `GameRuntime` persistente, ao carregamento da ROM local e ao futuro fluxo real de `NitroMain`.
 
 **Limite:** este APK abre somente o shell de janela/host. Não executa o jogo, não carrega ROM e não comprova renderização ou áudio de Pokémon Platinum.
+### Subetapa 1.51 — ApplicationManager original de Platinum no host (11/12/2026)
+
+- [x] Adicionar `src/overlay_manager.c` da revisão Platinum fixada ao sparse checkout e compilar o código original em `arkeon-pokeplatinum`.
+- [x] Adaptar somente a declaração host de `ApplicationManagerTemplate.overlayID`: o header upstream qualifica o membro como `const`, embora `ApplicationManager_New` atribua o struct inteiro. A remoção do qualificador mantém os offsets e o tamanho da estrutura; o sentinel `FS_OVERLAY_ID_NONE` é tipado como `FSOverlayID`.
+- [x] Criar fixture C que executa as funções originais `ApplicationManager_New/Free`, `NewData/Data/FreeData`, `Args` e `Exec`.
+- [x] Verificar cinco chamadas de `Exec` com retorno `[0,0,0,0,1]`, duas chamadas de INIT, duas de MAIN, uma de EXIT, identidade dos argumentos, posse dos dados e liberação.
+- [x] Manter o template de teste em `FS_OVERLAY_ID_NONE` e os contadores no bloco de argumentos; não introduzir globais C mutáveis no processo.
+- [x] Validar Linux, Windows, SDL3/OpenGL e Android arm64 no CI [#48681680169](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48681680169).
+
+**Limite:** este marco valida a máquina de estados do `ApplicationManager` e a alocação associada, não o carregamento de overlays. A fixture não chama `Overlay_LoadByID` nem `Overlay_UnloadByID`; ambos continuam sem implementação host. O manager ainda não está conectado ao `NitroMain` ativo nem ao `GameRuntime` persistente. A auditoria de primeiro objeto registra 40 referências alcançáveis sem definição no workspace, incluindo o loader de overlays, `SaveData_Init` e os templates iniciais.
+
+### Próximo bloqueio — IDs e código executável dos overlays
+
+- [x] Confirmar na documentação NitroSDK que `FS_OVERLAY_ID(name)` deriva do símbolo `SDK_OVERLAY_<name>_ID`, gerado por `makerom`, e não da posição da seção no LSF.
+- [x] Preservar no `OverlaySourceCatalog` os 122 nomes de seção e 662 entradas de objeto da revisão Platinum fixada.
+- [ ] Obter os IDs numéricos reais do artefato de link da revisão correspondente (`main_defs.sbin`/mapa gerado), ou de outra evidência verificável equivalente; não preencher o mapa por `lsf_order`.
+- [ ] Compilar os grupos nativos necessários ao primeiro app (inicialmente `game_opening` e/ou `game_start`) com namespaces/trampolines por overlay e auditoria de símbolos.
+- [ ] Implementar `Overlay_LoadByID`/`Overlay_UnloadByID` sobre módulos host compilados, incluindo residência, reset de dados, inicializadores/destrutores e ownership por sessão.
+- [ ] Só ligar `NitroMain` depois de resolver também `SaveData_Init`, áudio e os serviços da aplicação inicial, e provar o primeiro frame real.
+
+**Limite:** o staging atual do Arkeon trata payloads e BSS como dados guest; ele não os torna código host executável. O inventário LSF não fornece sozinho os FSOverlayIDs nem os símbolos host. Sem esses artefatos e sem os módulos compilados, `ApplicationManager` não consegue executar os templates de abertura/início.
 
