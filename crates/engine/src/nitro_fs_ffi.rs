@@ -856,7 +856,7 @@ pub(crate) mod tests {
         // Entradas de diretório: raiz e subdiretório msgdata.
         fnt.extend_from_slice(&root_subtable.to_le_bytes());
         fnt.extend_from_slice(&0_u16.to_le_bytes());
-        fnt.extend_from_slice(&2_u16.to_le_bytes());
+        fnt.extend_from_slice(&0_u16.to_le_bytes());
         fnt.extend_from_slice(&message_subtable.to_le_bytes());
         fnt.extend_from_slice(&0_u16.to_le_bytes());
         fnt.extend_from_slice(&0xF000_u16.to_le_bytes());
