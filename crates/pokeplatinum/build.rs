@@ -4899,7 +4899,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     for (source, wrapper) in [
         ("play_time.c", "play_time_upstream.c"),
         ("play_time_manager.c", "play_time_manager_upstream.c"),
-        ("brightness_controller.c", "brightness_controller_upstream.c"),
+        (
+            "brightness_controller.c",
+            "brightness_controller_upstream.c",
+        ),
     ] {
         let reset_wrapper = match source {
             "play_time_manager.c" => {
