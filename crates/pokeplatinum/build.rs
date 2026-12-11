@@ -4377,7 +4377,9 @@ fn main() {
         &upstream_source_dir.join("chatot_cry.c"),
         &out_dir,
     )
-    .unwrap_or_else(|error| panic!("getters SaveData de jogador/Chatot não puderam ser extraídos: {error}"));
+    .unwrap_or_else(|error| {
+        panic!("getters SaveData de jogador/Chatot não puderam ser extraídos: {error}")
+    });
 
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
