@@ -11,6 +11,7 @@ mod cartridge_assessment;
 mod compression;
 mod huffman;
 mod module_params;
+mod message_bank;
 mod narc;
 mod ncgr;
 mod nclr;
@@ -52,6 +53,7 @@ pub use compression::{
 pub use huffman::{
     NintendoHuffmanError, NintendoHuffmanFormat, NintendoHuffmanOutput, decompress_nintendo_huffman,
 };
+pub use message_bank::{MessageBank, MessageBankError};
 pub use module_params::{
     MAX_NDS_ARM9_COPY_SECTIONS, NDS_ARM9_MODULE_MARKER_OFFSET, NDS_ARM9_MODULE_PARAMS_SIZE,
     NdsArm9CopySection, NdsArm9MemoryFootprint, NdsArm9MemoryFootprintError, NdsArm9ModuleParams,
