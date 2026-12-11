@@ -4541,6 +4541,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         "static int SaveCheckInfo_CompareCounters(",
         "static int SaveCheckInfo_CompareSectors(",
         "static void SaveData_SetBlockCheckInfo(",
+        "BOOL SaveData_MiscSaveBlock_InitFlag(",
         "static BOOL SaveCheckFooter_Validate(",
         "static void SaveDataExtra_SaveKey(",
         "static void SaveDataExtra_SetSaveKey(",
@@ -4784,6 +4785,83 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         save_data_empty_probe_c.push_str(&function);
         save_data_empty_probe_c.push_str("\n\n");
     }
+
+    // O host não compila savedata_misc.c inteiro: essa unidade também depende
+    // de berry patches, easy chat e persisted map features. Extraímos somente
+    // os três acessores usados por SaveDataExtra_LoadCheck/Mirror e fornecemos
+    // o adapter SaveData_MiscSaveBlock sobre os metadados reais do SaveData.
+    let savedata_misc_source_path = upstream_source_dir.join("savedata_misc.c");
+    let savedata_misc_source = fs::read_to_string(&savedata_misc_source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", savedata_misc_source_path.display()))?;
+    if savedata_misc_source.len() > 512 * 1024 {
+        return Err("savedata_misc.c excede o limite de extração do SaveData".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", savedata_misc_source_path.display());
+    for function_name in [
+        "MiscSaveBlock_InitFlag",
+        "MiscSaveBlock_ExtraSaveKey",
+        "MiscSaveBlock_SetExtraSaveKey",
+    ] {
+        save_data_empty_probe_c.push_str(&extract_c_function_named(&savedata_misc_source, function_name)?);
+        save_data_empty_probe_c.push_str("\\n\\n");
+    }
+
+    save_data_empty_probe_c.push_str(
+        r#"
+MiscSaveBlock *SaveData_MiscSaveBlock(SaveData *saveData)
+{
+    if (saveData == NULL || saveData->pageInfo[SAVE_TABLE_ENTRY_MISC].location
+        > sizeof(saveData->body.data)
+        || saveData->pageInfo[SAVE_TABLE_ENTRY_MISC].size
+        > sizeof(saveData->body.data) - saveData->pageInfo[SAVE_TABLE_ENTRY_MISC].location) {
+        return NULL;
+    }
+    return (MiscSaveBlock *)&saveData->body.data[
+        saveData->pageInfo[SAVE_TABLE_ENTRY_MISC].location
+    ];
+}
+
+extern size_t Arkeon_ExtraSaveTable_RawSize_00(void);
+extern size_t Arkeon_ExtraSaveTable_RawSize_01(void);
+extern size_t Arkeon_ExtraSaveTable_RawSize_02(void);
+
+static int Arkeon_ExtraSaveTable_Size_00(void)
+{
+    return (int)Arkeon_ExtraSaveTable_RawSize_00();
+}
+
+static int Arkeon_ExtraSaveTable_Size_01(void)
+{
+    return (int)Arkeon_ExtraSaveTable_RawSize_01();
+}
+
+static int Arkeon_ExtraSaveTable_Size_02(void)
+{
+    return (int)Arkeon_ExtraSaveTable_RawSize_02();
+}
+
+/* Read-only mirror metadata generated from the pinned upstream gExtraSaveTable.
+ * initFunc is intentionally NULL: SaveDataExtra_Mirror only consumes dataID,
+ * sector and sizeFunc; it never runs an extra-save initializer while loading.
+ */
+const SaveTableEntry gExtraSaveTable[] = {
+    { EXTRA_SAVE_TABLE_ENTRY_HALL_OF_FAME, SAVE_PAGE_MAX,
+      (SaveEntrySizeFunc)Arkeon_ExtraSaveTable_Size_00, NULL },
+    { EXTRA_SAVE_TABLE_ENTRY_FRONTIER, SAVE_PAGE_MAX + 3,
+      (SaveEntrySizeFunc)Arkeon_ExtraSaveTable_Size_01, NULL },
+    { EXTRA_SAVE_TABLE_ENTRY_MY_RECORDINGS, SAVE_PAGE_MAX + 4,
+      (SaveEntrySizeFunc)Arkeon_ExtraSaveTable_Size_02, NULL },
+    { EXTRA_SAVE_TABLE_ENTRY_DL_RECORDINGS_0, SAVE_PAGE_MAX + 6,
+      (SaveEntrySizeFunc)Arkeon_ExtraSaveTable_Size_02, NULL },
+    { EXTRA_SAVE_TABLE_ENTRY_DL_RECORDINGS_1, SAVE_PAGE_MAX + 8,
+      (SaveEntrySizeFunc)Arkeon_ExtraSaveTable_Size_02, NULL },
+    { EXTRA_SAVE_TABLE_ENTRY_DL_RECORDINGS_2, SAVE_PAGE_MAX + 10,
+      (SaveEntrySizeFunc)Arkeon_ExtraSaveTable_Size_02, NULL },
+};
+const int gExtraSaveTableSize = (int)(sizeof(gExtraSaveTable) / sizeof(gExtraSaveTable[0]));
+
+"#,
+    );
 
     let mut original_save_data_init = extract_c_function_named(&savedata_source, "SaveData_Init")?;
     original_save_data_init = original_save_data_init.replace("\r\n", "\n");
