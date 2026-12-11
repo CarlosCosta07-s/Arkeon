@@ -4970,11 +4970,11 @@ mod application_manager_native_tests {
         OVERLAY_LOAD_CALLS.store(0, Ordering::Relaxed);
         OVERLAY_UNLOAD_CALLS.store(0, Ordering::Relaxed);
 
-        let mut expected_args = 0xA5A5_1234_u32;
+        let mut callback_counts = [0_u32; 3];
         let mut results = [0_u32; 10];
         let status = unsafe {
             Arkeon_ApplicationManager_RunLifecycleProbe(
-                (&mut expected_args as *mut u32).cast(),
+                callback_counts.as_mut_ptr().cast(),
                 results.as_mut_ptr(),
             )
         };
@@ -4982,6 +4982,7 @@ mod application_manager_native_tests {
         assert_eq!(status, 0, "a fixture C deve concluir sem erros");
         assert_eq!(&results[..5], &[0, 0, 0, 0, 1]);
         assert_eq!(&results[5..8], &[2, 2, 1]);
+        assert_eq!(callback_counts, [2, 2, 1]);
         assert_eq!(
             results[8], 1,
             "ApplicationManager_Args preserva o argumento"
