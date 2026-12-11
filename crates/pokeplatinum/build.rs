@@ -2967,6 +2967,179 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             }
         }
 
+        if init_function == "BattleFrontier_Init" {
+            generated_unit.push_str(
+                "#include \"battle_tower_save.h\"\n\
+                 #include \"battle_factory_save.h\"\n\
+                 #include \"battle_hall_save.h\"\n\
+                 #include \"battle_castle_save.h\"\n\
+                 #include \"battle_arcade_save.h\"\n\
+                 #include \"easy_chat_sentence.h\"\n\
+                 #include \"easy_chat_words.h\"\n\
+                 #include \"applications/easy_chat/defs.h\"\n\
+                 #include \"generated/text_banks.h\"\n\
+                 #include \"res/text/bank/feelings.h\"\n\
+                 #include \"res/text/bank/loss_sentences.h\"\n\
+                 #include \"res/text/bank/pre_battle_sentences.h\"\n\
+                 #include \"res/text/bank/trainer_words.h\"\n\
+                 #include \"res/text/bank/win_sentences.h\"\n",
+            );
+
+            let easy_chat_words_path = source_dir.join("easy_chat_words.c");
+            let easy_chat_words_source = fs::read_to_string(&easy_chat_words_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", easy_chat_words_path.display())
+            })?;
+            if easy_chat_words_source.len() > 512 * 1024 {
+                return Err(format!(
+                    "fonte {} excede o limite de auditoria",
+                    easy_chat_words_path.display()
+                ));
+            }
+            println!("cargo:rerun-if-changed={}", easy_chat_words_path.display());
+
+            for declaration in ["sTextBankEntryCounts", "sTextBanks"] {
+                generated_unit.push_str(&extract_c_line_range(
+                    &easy_chat_words_source,
+                    &format!("static const u16 {declaration}[] = {{"),
+                    "};",
+                )?);
+                generated_unit.push_str("\n\n");
+            }
+
+            let mut easy_chat_word =
+                extract_c_function_named(&easy_chat_words_source, "EasyChatWord_FromBankAndEntry")?;
+            replace_upstream_once(
+                &mut easy_chat_word,
+                "u16 EasyChatWord_FromBankAndEntry(",
+                "static u16 Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(",
+                "símbolo local EasyChatWord_FromBankAndEntry de BattleFrontier_Init",
+            )?;
+            generated_unit.push_str(&easy_chat_word);
+            generated_unit.push_str("\n\n");
+
+            let easy_chat_sentence_path = source_dir.join("easy_chat_sentence.c");
+            let easy_chat_sentence_source = fs::read_to_string(&easy_chat_sentence_path).map_err(|error| {
+                format!("não foi possível ler {}: {error}", easy_chat_sentence_path.display())
+            })?;
+            if easy_chat_sentence_source.len() > 512 * 1024 {
+                return Err(format!(
+                    "fonte {} excede o limite de auditoria",
+                    easy_chat_sentence_path.display()
+                ));
+            }
+            println!("cargo:rerun-if-changed={}", easy_chat_sentence_path.display());
+
+            let mut sentence_init =
+                extract_c_function_named(&easy_chat_sentence_source, "EasyChatSentence_InitWithType")?;
+            replace_upstream_once(
+                &mut sentence_init,
+                "void EasyChatSentence_InitWithType(",
+                "static void Arkeon_BattleFrontier_EasyChatSentenceInitWithType(",
+                "símbolo local EasyChatSentence_InitWithType de BattleFrontier_Init",
+            )?;
+            generated_unit.push_str(&sentence_init);
+            generated_unit.push_str("\n\n");
+
+            let mut sentence_defaults = extract_c_function_named(
+                &easy_chat_sentence_source,
+                "EasyChatSentence_SetDefaultFrontierFields",
+            )?;
+            replace_upstream_once(
+                &mut sentence_defaults,
+                "void EasyChatSentence_SetDefaultFrontierFields(",
+                "static void Arkeon_BattleFrontier_EasyChatSentenceSetDefaultFrontierFields(",
+                "símbolo local EasyChatSentence_SetDefaultFrontierFields de BattleFrontier_Init",
+            )?;
+            replace_upstream_once(
+                &mut sentence_defaults,
+                "EasyChatSentence_InitWithType(",
+                "Arkeon_BattleFrontier_EasyChatSentenceInitWithType(",
+                "dependência EasyChatSentence_InitWithType de defaults Frontier",
+            )?;
+            replace_upstream_once(
+                &mut sentence_defaults,
+                "EasyChatWord_FromBankAndEntry(",
+                "Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(",
+                "dependência EasyChatWord_FromBankAndEntry de defaults Frontier",
+            )?;
+            generated_unit.push_str(&sentence_defaults);
+            generated_unit.push_str("\n\n");
+
+            for (source_name, helper_name, original_signature, local_signature) in [
+                (
+                    "battle_tower_save.c",
+                    "WifiBattleTowerRecord_Init",
+                    "void WifiBattleTowerRecord_Init(",
+                    "static void Arkeon_BattleFrontier_WifiBattleTowerRecordInit(",
+                ),
+                (
+                    "battle_tower_save.c",
+                    "FrontierEasyChatMessages_Init",
+                    "void FrontierEasyChatMessages_Init(",
+                    "static void Arkeon_BattleFrontier_FrontierEasyChatMessagesInit(",
+                ),
+                (
+                    "battle_tower_save.c",
+                    "WifiBattleTowerDownloadData_Init",
+                    "void WifiBattleTowerDownloadData_Init(",
+                    "static void Arkeon_BattleFrontier_WifiBattleTowerDownloadDataInit(",
+                ),
+                (
+                    "battle_factory_save.c",
+                    "BattleFactoryStreakFlags_Init",
+                    "void BattleFactoryStreakFlags_Init(",
+                    "static void Arkeon_BattleFrontier_BattleFactoryStreakFlagsInit(",
+                ),
+                (
+                    "battle_hall_save.c",
+                    "BattleHallStreakFlags_Init",
+                    "void BattleHallStreakFlags_Init(",
+                    "static void Arkeon_BattleFrontier_BattleHallStreakFlagsInit(",
+                ),
+                (
+                    "battle_castle_save.c",
+                    "BattleCastlePersistentSave_Init",
+                    "void BattleCastlePersistentSave_Init(",
+                    "static void Arkeon_BattleFrontier_BattleCastlePersistentSaveInit(",
+                ),
+                (
+                    "battle_arcade_save.c",
+                    "BattleArcadeStreakFlags_Init",
+                    "void BattleArcadeStreakFlags_Init(",
+                    "static void Arkeon_BattleFrontier_BattleArcadeStreakFlagsInit(",
+                ),
+            ] {
+                let helper_path = source_dir.join(source_name);
+                let helper_source = fs::read_to_string(&helper_path).map_err(|error| {
+                    format!("não foi possível ler {}: {error}", helper_path.display())
+                })?;
+                if helper_source.len() > 512 * 1024 {
+                    return Err(format!(
+                        "fonte {} excede o limite de auditoria",
+                        helper_path.display()
+                    ));
+                }
+                println!("cargo:rerun-if-changed={}", helper_path.display());
+                let mut helper = extract_c_function_named(&helper_source, helper_name)?;
+                replace_upstream_once(
+                    &mut helper,
+                    original_signature,
+                    local_signature,
+                    "helper autossuficiente de BattleFrontier_Init",
+                )?;
+                if helper_name == "FrontierEasyChatMessages_Init" {
+                    replace_upstream_once(
+                        &mut helper,
+                        "EasyChatSentence_SetDefaultFrontierFields(",
+                        "Arkeon_BattleFrontier_EasyChatSentenceSetDefaultFrontierFields(",
+                        "dependência de frases do Battle Frontier",
+                    )?;
+                }
+                generated_unit.push_str(&helper);
+                generated_unit.push_str("\n\n");
+            }
+        }
+
         if init_function == "UnlockedEasyChatWords_Init" {
             generated_unit.push_str(
                 "#include \"constants/versions.h\"\n\
@@ -2995,6 +3168,45 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         let mut init_body = extract_c_function_named(&source, init_function)?;
 
         match init_function.as_str() {
+            "BattleFrontier_Init" => {
+                for (original, local) in [
+                    (
+                        "WifiBattleTowerRecord_Init(",
+                        "Arkeon_BattleFrontier_WifiBattleTowerRecordInit(",
+                    ),
+                    (
+                        "FrontierEasyChatMessages_Init(",
+                        "Arkeon_BattleFrontier_FrontierEasyChatMessagesInit(",
+                    ),
+                    (
+                        "WifiBattleTowerDownloadData_Init(",
+                        "Arkeon_BattleFrontier_WifiBattleTowerDownloadDataInit(",
+                    ),
+                    (
+                        "BattleFactoryStreakFlags_Init(",
+                        "Arkeon_BattleFrontier_BattleFactoryStreakFlagsInit(",
+                    ),
+                    (
+                        "BattleHallStreakFlags_Init(",
+                        "Arkeon_BattleFrontier_BattleHallStreakFlagsInit(",
+                    ),
+                    (
+                        "BattleCastlePersistentSave_Init(",
+                        "Arkeon_BattleFrontier_BattleCastlePersistentSaveInit(",
+                    ),
+                    (
+                        "BattleArcadeStreakFlags_Init(",
+                        "Arkeon_BattleFrontier_BattleArcadeStreakFlagsInit(",
+                    ),
+                ] {
+                    replace_upstream_once(
+                        &mut init_body,
+                        original,
+                        local,
+                        "chamada original de sub-inicializador Battle Frontier",
+                    )?;
+                }
+            }
             "MiscSaveBlock_Init" => {
                 replace_upstream_once(
                     &mut init_body,
@@ -3134,6 +3346,81 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "BattleFrontier_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_BattleFrontier_Init_Probe(const BattleFrontierSave *frontier)
+{
+    BattleFrontierSave expected;
+    const EasyChatSentence *sentences;
+    static const u16 expectedTypes[4] = {
+        EASY_CHAT_SENTENCE_TYPE_PRE_BATTLE,
+        EASY_CHAT_SENTENCE_TYPE_WIN,
+        EASY_CHAT_SENTENCE_TYPE_LOSS,
+        EASY_CHAT_SENTENCE_TYPE_WIN
+    };
+    static const u16 expectedIDs[4] = {
+        PreBattleSentences_Text_PleaseBlank,
+        WinSentences_Text_IWinBlank,
+        LossSentences_Text_YouWinBlank,
+        WinSentences_Text_BlankYay
+    };
+    const u16 expectedWords[4] = {
+        Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(
+            TEXT_BANK_TRAINER_WORDS, TrainerWords_Text_ComeOn
+        ),
+        Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(
+            TEXT_BANK_TRAINER_WORDS, TrainerWords_Text_Easy
+        ),
+        Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(
+            TEXT_BANK_FEELINGS, Feelings_Text_Regret
+        ),
+        Arkeon_BattleFrontier_EasyChatWordFromBankAndEntry(
+            TEXT_BANK_TRAINER_WORDS, TrainerWords_Text_No1
+        )
+    };
+    int i;
+
+    if (frontier == NULL) return 0;
+    if (frontier->unk_950.wifiBattleTowerRecord.rank != 1) return 0;
+
+    sentences = frontier->unk_950.easyChatMessages.sentences;
+    for (i = 0; i < 4; i++) {
+        if (sentences[i].type != expectedTypes[i]
+            || sentences[i].id != expectedIDs[i]
+            || sentences[i].words[0] != expectedWords[i]
+            || sentences[i].words[1] != WORD_NONE) return 0;
+    }
+
+    MI_CpuClear8(&expected, sizeof(expected));
+    Arkeon_BattleFrontier_WifiBattleTowerRecordInit(
+        &expected.unk_950.wifiBattleTowerRecord
+    );
+    Arkeon_BattleFrontier_FrontierEasyChatMessagesInit(
+        &expected.unk_950.easyChatMessages
+    );
+    Arkeon_BattleFrontier_WifiBattleTowerDownloadDataInit(
+        &expected.unk_950.wifiBattleTowerDownloadData
+    );
+    Arkeon_BattleFrontier_BattleFactoryStreakFlagsInit(
+        &expected.factory.streakFlags
+    );
+    Arkeon_BattleFrontier_BattleHallStreakFlagsInit(
+        &expected.hall.streakFlags
+    );
+    Arkeon_BattleFrontier_BattleCastlePersistentSaveInit(
+        &expected.castle.persistentSave
+    );
+    Arkeon_BattleFrontier_BattleArcadeStreakFlagsInit(
+        &expected.arcade.streakFlags
+    );
+
+    return memcmp(frontier, &expected, sizeof(expected)) == 0;
+}
+"#,
+            );
+        }
+
         if init_function == "MiscSaveBlock_Init" {
             generated_unit.push_str(
                 r#"
