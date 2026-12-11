@@ -71,6 +71,22 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sSaveComplete",
         UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
     ),
+    // Tabelas de aplicação declaradas const no game_start.c original.
+    // Seus ponteiros de função recebem relocação no carregamento do processo,
+    // mas o código do jogo somente lê os templates; não são BSS nem estado
+    // transitório e precisam permanecer intactos durante reset de máquina.
+    (
+        "gGameStartLoadSaveAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gGameStartNewSaveAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gGameStartRowanIntroAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
     // Tabela de entradas da SaveTable: somente leitura na prática.
     ("gSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
     // narc.c: tabela NarcID -> caminho ROM. Array de ponteiros (seção de
