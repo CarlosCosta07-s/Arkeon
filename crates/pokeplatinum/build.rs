@@ -4613,8 +4613,50 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         save_data_empty_probe_c.push_str("\n\n");
     }
 
+    let mut original_save_data_init =
+        extract_c_function_named(&savedata_source, "SaveData_Init")?;
+    original_save_data_init = original_save_data_init.replace("\r\n", "\n");
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "SaveData *SaveData_Init(void)\n{",
+        "static SaveData *Arkeon_SaveData_Init_OriginalBody(void)\n{\n    SaveData *previousThreadSaveData;",
+        "entrypoint original SaveData_Init isolado para host",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "sSaveDataPtr = saveData;",
+        "sArkeonSaveDataInitProbePointer = saveData;\n    previousThreadSaveData = Arkeon_SaveData_BindThread(saveData);",
+        "binding thread-local do SaveData durante o inicializador original",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "SavePageInfo_Init(saveData->pageInfo);\n    SaveBlockInfo_Init(saveData->blockInfo, saveData->pageInfo);",
+        "Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);",
+        "ponte para o layout medido pelas funções originais SavePageInfo_Init/SaveBlockInfo_Init",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "int loadResult = SaveData_LoadCheck(saveData);",
+        "int loadResult = Arkeon_SaveData_LoadCheck_Original(saveData);\n    sArkeonSaveDataInitProbeLoadResult = loadResult;",
+        "observação do resultado original de SaveData_LoadCheck",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "SaveData_Clear(saveData);",
+        "if (!Arkeon_SaveData_ClearProbe_RunOriginal(saveData)) abort();",
+        "dispatch ao SaveData_Clear/SaveTable_Clear originais com validação do harness",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_init,
+        "    return saveData;",
+        "    Arkeon_SaveData_RestoreThread(previousThreadSaveData);\n    return saveData;",
+        "restauração do binding de SaveData após o corpo original",
+    )?;
+
     save_data_empty_probe_c.push_str(
         r#"
+#include <stdlib.h>
+
 extern BOOL SaveData_CardBackupType(void);
 extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);
 extern SaveData *Arkeon_SaveData_BindThread(SaveData *saveData);
@@ -4622,48 +4664,55 @@ extern void Arkeon_SaveData_RestoreThread(SaveData *previous);
 extern void Arkeon_SaveTable_InitializeSaveDataMetadata(SaveData *saveData);
 extern int Arkeon_SaveData_ClearProbe_RunOriginal(void *storage);
 
+static SaveData *sArkeonSaveDataInitProbePointer;
+static int sArkeonSaveDataInitProbeLoadResult = -1;
+
+/* Os caminhos Ok/Corrupt exigem SaveDataState_Load e os extras reais.
+ * A fixture abaixo cobre exclusivamente o cartão apagado; falhar fechado
+ * evita mascarar uma chamada acidental a um caminho ainda não integrado.
+ */
+static BOOL SaveDataState_Load(SaveData *saveData)
+{
+    (void)saveData;
+    abort();
+}
+
+static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int *videoResult)
+{
+    (void)saveData;
+    (void)frontierResult;
+    (void)videoResult;
+    abort();
+}
+
+"#,
+    );
+    save_data_empty_probe_c.push_str(&original_save_data_init);
+    save_data_empty_probe_c.push_str(
+        r#"
+
 int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
 {
     SaveData *saveData;
-    SaveData *previous;
-    int result;
-    int clearResult;
 
     if (resultStorage == NULL) {
         return 0;
     }
     *resultStorage = NULL;
+    sArkeonSaveDataInitProbePointer = NULL;
+    sArkeonSaveDataInitProbeLoadResult = -1;
 
-    saveData = (SaveData *)Heap_Alloc(HEAP_ID_SAVE, sizeof(SaveData));
+    saveData = Arkeon_SaveData_Init_OriginalBody();
     if (saveData == NULL) {
         return 0;
     }
-
-    MI_CpuClearFast(saveData, sizeof(SaveData));
-    previous = Arkeon_SaveData_BindThread(saveData);
-
-    saveData->backupExists = SaveData_CardBackupType();
-    saveData->dataExists = FALSE;
-    saveData->isNewGameData = TRUE;
-    saveData->fullSaveRequired = TRUE;
-
-    Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);
-    MI_CpuClearFast(saveData->blockCounters, sizeof(saveData->blockCounters));
-
-    result = Arkeon_SaveData_LoadCheck_Original(saveData);
     if (loadResult != NULL) {
-        *loadResult = result;
+        *loadResult = sArkeonSaveDataInitProbeLoadResult;
     }
-    if (result != LOAD_RESULT_EMPTY) {
-        Arkeon_SaveData_RestoreThread(previous);
-        Heap_Free(saveData);
-        return 0;
-    }
-
-    saveData->loadCheckStatus = 0;
-    clearResult = Arkeon_SaveData_ClearProbe_RunOriginal(saveData);
-    Arkeon_SaveData_RestoreThread(previous);
-    if (clearResult != 1) {
+    if (sArkeonSaveDataInitProbeLoadResult != LOAD_RESULT_EMPTY) {
+        if (sArkeonSaveDataInitProbePointer == saveData) {
+            sArkeonSaveDataInitProbePointer = NULL;
+        }
         Heap_Free(saveData);
         return 0;
     }
@@ -4675,6 +4724,9 @@ int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
 void Arkeon_SaveData_Init_EmptySaveProbe_Free(void *storage)
 {
     if (storage != NULL) {
+        if (sArkeonSaveDataInitProbePointer == (SaveData *)storage) {
+            sArkeonSaveDataInitProbePointer = NULL;
+        }
         Heap_Free(storage);
     }
 }
