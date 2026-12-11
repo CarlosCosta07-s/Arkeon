@@ -774,6 +774,8 @@ mod tests {
         fn Arkeon_SaveData_LoadStateProbe(
             storage: *mut std::ffi::c_void,
             load_result: *mut i32,
+            frontier_result: *mut i32,
+            video_result: *mut i32,
         ) -> i32;
         fn Arkeon_SaveData_LoadStateProbe_LoadResultOk() -> i32;
         fn Arkeon_SaveData_LoadCheckFooterProbe(
@@ -893,9 +895,11 @@ mod tests {
 
         let storage_size = unsafe { Arkeon_SaveData_ClearProbe_SizeOf() };
         let mut storage = vec![0_u64; storage_size.div_ceil(std::mem::size_of::<u64>())];
-        let (loaded, observed_result, footer_diagnostics) = runtime
+        let (loaded, observed_result, frontier_result, video_result, footer_diagnostics) = runtime
             .with_platinum_save_bindings(|| {
                 let mut load_result = -1;
+                let mut frontier_result = -1;
+                let mut video_result = -1;
                 let mut footer_diagnostics = [0_u32; 22];
                 // SAFETY: the fixture owns the exact SaveData-sized aligned
                 // storage, initialized Platinum heap, guest lock pool and CARD.
@@ -910,9 +914,17 @@ mod tests {
                     Arkeon_SaveData_LoadStateProbe(
                         storage.as_mut_ptr().cast::<std::ffi::c_void>(),
                         &mut load_result,
+                        &mut frontier_result,
+                        &mut video_result,
                     )
                 };
-                (loaded, load_result, footer_diagnostics)
+                (
+                    loaded,
+                    load_result,
+                    frontier_result,
+                    video_result,
+                    footer_diagnostics,
+                )
             })
             .expect("run original SaveData_LoadCheck/SaveDataState_Load with CARD bound");
         assert_eq!(
@@ -942,6 +954,16 @@ mod tests {
         assert_eq!(
             loaded, 1,
             "the original SaveDataState_Load must read and validate both blocks"
+        );
+        assert_eq!(
+            frontier_result,
+            unsafe { Arkeon_SaveData_LoadStateProbe_LoadResultOk() },
+            "the original Extra_LoadCheck must accept a MiscSaveBlock without initialized extras"
+        );
+        assert_eq!(
+            video_result,
+            unsafe { Arkeon_SaveData_LoadStateProbe_LoadResultOk() },
+            "the original Extra_LoadCheck must leave video-save status healthy when no extras exist"
         );
 
         let storage_ptr = storage.as_mut_ptr().cast::<std::ffi::c_void>();
