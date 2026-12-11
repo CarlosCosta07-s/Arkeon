@@ -6038,6 +6038,11 @@ void Arkeon_SaveData_RestoreThread(SaveData *previous)
     sSaveDataPtr = previous;
 }
 
+void Arkeon_SaveData_ResetThread(void)
+{
+    sSaveDataPtr = NULL;
+}
+
 "#,
     );
     card_backup_probe.push_str(&original_full_save_required);
