@@ -4507,6 +4507,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
     let mut save_data_empty_probe_c = String::from(
         "/* Host orchestration for Platinum's original empty-save branch. */\n\\
          #include <nitro.h>\n\\
+         #include <stddef.h>\n\\
          #include <stdint.h>\n\\
          #include <string.h>\n\\
          #include \"savedata.h\"\n\\
@@ -4514,7 +4515,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
          #include \"math_util.h\"\n",
     );
     save_data_empty_probe_c.push_str(
-        "extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);\n\\n",
+        "extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);\n\n",
     );
     for signature in [
         "static void SaveData_CheckInfoInit(",
