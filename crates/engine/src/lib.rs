@@ -574,19 +574,23 @@ impl GameRuntime {
         Ok(())
     }
 
-    /// Retira SaveData apenas depois que o runtime alcança Stopped.
-    pub fn take_platinum_save_data(
-        &mut self,
-    ) -> Result<Option<SaveDataInitEmptySession>, GameRuntimeError> {
+    /// Libera o SaveData possuído pelo runtime depois que a sessão chega a Stopped.
+    ///
+    /// A alocação é devolvida ao heap SAVE nesta chamada; o ponteiro cru nunca
+    /// escapa para o chamador e não pode sobreviver ao reset das heaps Platinum.
+    pub fn release_platinum_save_data(&mut self) -> Result<bool, GameRuntimeError> {
         let actual = self.phase();
         if actual != EnginePhase::Stopped {
             return Err(GameRuntimeError::PlatinumSaveDataDetachBeforeStop { actual });
         }
-        Ok(self
+        let save_data = self
             .platinum_save_data
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
-            .take())
+            .take();
+        let was_attached = save_data.is_some();
+        drop(save_data);
+        Ok(was_attached)
     }
 
     /// Executa uma closure com SaveData_Ptr vinculado à thread chamadora.
