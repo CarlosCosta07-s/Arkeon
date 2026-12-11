@@ -977,6 +977,22 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 **Limite:** a sequência `SaveData_Clear` está testada, mas o chamador `SaveData_Init` ainda não foi integrado. O teste não substitui a detecção do tipo de backup, a leitura/validação CARD e a escolha das cópias Normal/Boxes.
 
+### Subetapa 1.57 — SaveData_Init original para backup apagado e ownership no GameRuntime (11/12/2026)
+
+- [x] Extrair o corpo original de `SaveData_Init` da revisão Platinum fixada e adaptar somente o binding de `sSaveDataPtr`, a publicação dos metadados e a ponte para `SaveData_Clear`.
+- [x] Executar um preflight com o `SaveData_LoadCheck` original sobre uma alocação descartável; permitir a execução completa somente para `LOAD_RESULT_EMPTY` e recusar os outros resultados antes dos stubs de recuperação.
+- [x] Criar `SaveDataInitEmptySession` como owner da alocação do heap SAVE, com acesso de página delimitado e binding TLS restaurável.
+- [x] Fazer o `GameRuntime` reter o objeto sob `Mutex`, restaurar o binding ao chamar C e liberar o SaveData antes de resetar os heaps.
+- [x] Adicionar `GameRuntime::initialize_platinum_empty_save`: exigir InitSystem/InitRTC, NitroFS, ARM9/OS lock pool, CARD e OS tick; vincular identidade Nitro-DWC pseudo local e callback original PCBoxes; inicializar RNG/Underground e executar as 38 initFunc originais.
+- [x] Cobrir os gates de pré-condição da nova orquestração e testar a permanência do owner no heap até `Stopped`, seguida da liberação.
+- [x] Linux, Windows e SDL3/OpenGL da execução [#48889337922](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48889337922) passaram para a versão que integra SaveData_Init/owner; Android arm64 ainda estava em cross-compilação nessa verificação.
+- [ ] Testar o método de orquestração de ponta a ponta com `InitSystem`, RTC, NitroFS e CARD pertencentes ao mesmo GameRuntime; os testes atuais validam a fixture de inicialização e, separadamente, os gates da API.
+- [ ] Implementar `SaveDataState_Load` e `SaveDataExtra_LoadCheck` originais para resultados `Ok`/`Corrupt` e fechar os erros de leitura sem tela/modal headless.
+- [ ] Executar a gravação inicial completa exigida por `fullSaveRequired` e validar leitura de volta; depois testar um save real fornecido pelo usuário sem colocá-lo no repositório.
+- [ ] Ligar o objeto SaveData retido ao `FieldSystem`/ApplicationManager e à primeira cena/overlay antes de avançar para NitroMain.
+
+**Limite:** a execução original de `SaveData_Init` está comprovada para backup apagado em harness host; o novo método de alto nível ainda não foi exercitado com todos os serviços da sessão real. Saves existentes continuam recusados antes dos stubs; não há gravação inicial completa, FieldSystem, tela de título ou gameplay.
+
 ### Subetapa 1.54 — PCBoxes_Init original no dispatcher SaveTable (11/12/2026)
 
 - [x] Promover o ID 37 (`PCBoxes_Init`) ao conjunto suportado sem duplicar ou reescrever seu corpo: o dispatcher encaminha para a unidade C original por callback.
