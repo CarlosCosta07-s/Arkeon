@@ -3506,12 +3506,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                 "Greetings_Text_Hallo",
                 "Greetings_Text_Hola",
             ] {
-                append_text_message_define(
-                    &mut generated_unit,
-                    source_dir,
-                    "greetings",
-                    symbol,
-                )?;
+                append_text_message_define(&mut generated_unit, source_dir, "greetings", symbol)?;
             }
             let mut unlock_greeting =
                 extract_c_function_named(&source, "EasyChatWords_UnlockGreeting")?;
@@ -3658,9 +3653,8 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                     "checksum da página UnlockedEasyChatWords original",
                 )?;
 
-                let greeting_bound_comparisons = init_body
-                    .matches("i < NELEMS(greetingMapping)")
-                    .count();
+                let greeting_bound_comparisons =
+                    init_body.matches("i < NELEMS(greetingMapping)").count();
                 if greeting_bound_comparisons != 1 {
                     return Err(format!(
                         "UnlockedEasyChatWords_Init deveria ter uma comparação de limite greetingMapping; encontradas {greeting_bound_comparisons}"
