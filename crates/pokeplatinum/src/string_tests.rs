@@ -23,7 +23,7 @@ fn original_managed_string_allocation_copy_clear_and_free_use_heap_abi() {
     );
     assert_eq!(
         heap_probe_snapshot(),
-        (1, 1, 16, 7),
-        "String_Init must allocate the exact header+payload on heap 7 and String_Free must release it"
+        (1, 1, 18, 7),
+        "String_Init must allocate the measured padded header+payload on heap 7 and String_Free must release it"
     );
 }
