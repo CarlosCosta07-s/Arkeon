@@ -3823,42 +3823,42 @@ int Arkeon_BattleFrontier_Init_Probe(const BattleFrontierSave *frontier)
 int Arkeon_MiscSaveBlock_Init_Probe(const MiscSaveBlock *miscSave)
 {
     int i;
-    if (miscSave == NULL) return 0;
+    if (miscSave == NULL) return 1;
 
     for (i = 0; i < MAX_BERRY_PATCHES; i++) {
         if (miscSave->berryPatches[i].growthStage != BERRY_GROWTH_STAGE_NONE
-            || miscSave->berryPatches[i].berryID != 0) return 0;
+            || miscSave->berryPatches[i].berryID != 0) return 2;
     }
 
-    if (miscSave->persistedMapFeatures.id != 0) return 0;
+    if (miscSave->persistedMapFeatures.id != 0) return 3;
     for (i = 0; i < PERSISTED_MAP_FEATURES_BUFFER_SIZE; i++) {
-        if (miscSave->persistedMapFeatures.buffer[i] != 0) return 0;
+        if (miscSave->persistedMapFeatures.buffer[i] != 0) return 4;
     }
 
     for (i = 0; i < TRAINER_NAME_LEN + 1; i++) {
-        if (miscSave->rivalName[i] != CHAR_EOS) return 0;
+        if (miscSave->rivalName[i] != CHAR_EOS) return 5;
     }
     for (i = 0; i < TABLET_NAME_LEN + 1; i++) {
-        if (miscSave->tabletName[i] != CHAR_EOS) return 0;
+        if (miscSave->tabletName[i] != CHAR_EOS) return 6;
     }
 
-    if (miscSave->introMsg.type != EASY_CHAT_SENTENCE_TYPE_UNION_ROOM
-        || miscSave->introMsg.id != UnionRoomSentences_Text_BlankHello
-        || miscSave->introMsg.words[0] != Arkeon_MiscSaveBlock_EasyChatWordFromBankAndEntry(
-            TEXT_BANK_GREETINGS, Greetings_Text_Regards
-        )
-        || miscSave->introMsg.words[1] != WORD_NONE) return 0;
+    if (miscSave->introMsg.type != EASY_CHAT_SENTENCE_TYPE_UNION_ROOM) return 7;
+    if (miscSave->introMsg.id != UnionRoomSentences_Text_BlankHello) return 8;
+    if (miscSave->introMsg.words[0] != Arkeon_MiscSaveBlock_EasyChatWordFromBankAndEntry(
+        TEXT_BANK_GREETINGS, Greetings_Text_Regards
+    )) return 9;
+    if (miscSave->introMsg.words[1] != WORD_NONE) return 10;
 
     for (i = 0; i < EXTRA_SAVE_TABLE_ENTRY_MAX - 1; i++) {
         if (miscSave->extraKey.keys[i] != EXTRA_SAVE_TABLE_ENTRY_NONE
             || miscSave->extraKey.oldKeys[i] != EXTRA_SAVE_TABLE_ENTRY_NONE
-            || miscSave->extraKey.keyFlags[i] != 0) return 0;
+            || miscSave->extraKey.keyFlags[i] != 0) return 11;
     }
     for (i = 0; i < (int)sizeof(miscSave->extraKey.padding); i++) {
-        if (miscSave->extraKey.padding[i] != 0) return 0;
+        if (miscSave->extraKey.padding[i] != 0) return 12;
     }
 
-    return 1;
+    return 0;
 }
 "#,
             );
