@@ -738,6 +738,53 @@ pub extern "C" fn pm_set_backlight(target: i32, state: i32) -> u32 {
     }
 }
 
+/// Backend de comunicação offline do Arkeon.
+///
+/// O port não cria CommManager, CommSystem, CommServerClient ou CommTool. Com
+/// esses singletons ausentes, os contratos originais de Platinum consideram o
+/// reset de comunicação concluído, retornam reset type zero e não indicam Wi-Fi.
+/// CommSys_Update mantém o retorno TRUE esperado pelo loop principal; não há
+/// filas, tarefas ou pacotes de rede a processar nesta configuração.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_CheckResetFinished")]
+pub extern "C" fn comm_manager_check_reset_finished() -> i32 {
+    1
+}
+
+/// Informa que o encerramento terminou quando não existe CommManager.
+///
+/// No código original, CommSys_StartShutdown só altera o estado quando há um
+/// CommunicationSystem ativo; neste backend offline não há sessão a encerrar.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_ExitOrReset")]
+pub extern "C" fn comm_manager_exit_or_reset() -> i32 {
+    1
+}
+
+/// Tipo de reset da comunicação; sem CommManager o upstream retorna zero.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_GetResetType")]
+pub extern "C" fn comm_manager_get_reset_type() -> u8 {
+    0
+}
+
+/// O backend host atual não implementa Wi-Fi nem multiplayer sem fio.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_IsConnectedToWifi")]
+pub extern "C" fn comm_manager_is_connected_to_wifi() -> i32 {
+    0
+}
+
+/// Avança a atualização do frame no modo offline.
+///
+/// O upstream retorna TRUE mesmo com sCommunicationSystem nulo; os helpers
+/// CommServerClient/CommTool também são inativos quando seus singletons faltam.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommSys_Update")]
+pub extern "C" fn comm_sys_update() -> i32 {
+    1
+}
+
 /// Executa a sequência OS_Init e não mascara falhas das etapas dependentes de ARM7.
 ///
 /// Bits pendentes: bit 1 CTRDG, bit 2 CARD, bit 3 PM. O bit 0 (Reset) é limpo
@@ -937,9 +984,11 @@ pub unsafe extern "C" fn tp_get_calibrated_point(
 #[cfg(test)]
 mod tests {
     use super::{
-        bind_platinum_boot_api, card_is_pulled_out, ctrdg_init, ctrdg_is_existed_at_init,
-        ctrdg_is_pulled_out, md5_digest, mix_entropy_word, os_get_lock_id, os_get_low_entropy_data,
-        os_get_reset_parameter, os_release_lock_id, platinum_boot_api_failure_count,
+        bind_platinum_boot_api, card_is_pulled_out, comm_manager_check_reset_finished,
+        comm_manager_exit_or_reset, comm_manager_get_reset_type, comm_manager_is_connected_to_wifi,
+        comm_sys_update, ctrdg_init, ctrdg_is_existed_at_init, ctrdg_is_pulled_out, md5_digest,
+        mix_entropy_word, os_get_lock_id, os_get_low_entropy_data, os_get_reset_parameter,
+        os_release_lock_id, platinum_boot_api_failure_count,
         platinum_pm_backlight_state, pm_get_backlight, pm_init, pm_is_initialized,
         pm_set_backlight, reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
@@ -1090,6 +1139,15 @@ mod tests {
         assert_eq!(pm_set_backlight(2, 1), 0);
         assert_eq!(platinum_pm_backlight_state(), Some((true, true)));
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn offline_communication_services_report_quiescent_state() {
+        assert_eq!(comm_manager_check_reset_finished(), 1);
+        assert_eq!(comm_manager_exit_or_reset(), 1);
+        assert_eq!(comm_manager_get_reset_type(), 0);
+        assert_eq!(comm_manager_is_connected_to_wifi(), 0);
+        assert_eq!(comm_sys_update(), 1);
     }
 
     #[test]
