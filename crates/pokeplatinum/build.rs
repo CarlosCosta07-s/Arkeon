@@ -4676,7 +4676,7 @@ extern void Arkeon_SaveTable_InitializeSaveDataMetadata(SaveData *saveData);
 extern int Arkeon_SaveData_ClearProbe_RunOriginal(void *storage);
 
 static SaveData *sArkeonSaveDataInitProbePointer;
-static int sArkeonSaveDataInitProbeLoadResult = -1;
+static int sArkeonSaveDataInitProbeLoadResult;
 
 /* Os caminhos Ok/Corrupt exigem SaveDataState_Load e os extras reais.
  * A fixture abaixo cobre exclusivamente o cartão apagado; falhar fechado
@@ -4740,6 +4740,12 @@ void Arkeon_SaveData_Init_EmptySaveProbe_Free(void *storage)
         }
         Heap_Free(storage);
     }
+}
+
+void Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals(void)
+{
+    sArkeonSaveDataInitProbePointer = NULL;
+    sArkeonSaveDataInitProbeLoadResult = 0;
 }
 
 int Arkeon_SaveData_Init_EmptySaveProbe_IsBackupExists(const void *storage)
