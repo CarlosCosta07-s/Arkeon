@@ -4317,6 +4317,176 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
         .ok_or_else(|| "tipo SaveTableEntry incompleto no header upstream".to_owned())?;
     let save_table_entry_type = &save_table_types_header[entry_type_start..entry_type_end];
 
+    if supported_init_cases.len() != expected_count {
+        return Err(format!(
+            "SaveTable_Clear exige todos os initFunc originais: {}/{} disponíveis",
+            supported_init_cases.len(),
+            expected_count
+        ));
+    }
+
+    let mut save_data_clear_c = String::from(
+        "/* Harness de integração para SaveData_Clear/SaveTable_Clear originais. */\n\\
+         #include <nitro.h>\n\\
+         #include <stddef.h>\n\\
+         #include <stdint.h>\n\\
+         #include <string.h>\n\\
+         #include \"savedata.h\"\n\\
+         ",
+    );
+    save_data_clear_c.push_str(save_table_entry_type);
+    save_data_clear_c.push_str("\\n\\n");
+
+    for (index, _) in metadata.iter().enumerate() {
+        save_data_clear_c.push_str(&format!(
+            "extern int Arkeon_SaveInitEntry_{index:02}(void *page);\\n"
+        ));
+    }
+    save_data_clear_c.push_str("\\nstatic int sArkeonSaveDataClearFailed;\\n");
+    for (index, _) in metadata.iter().enumerate() {
+        save_data_clear_c.push_str(&format!(
+            "static void Arkeon_SaveDataClear_Init_{index:02}(void *page)\\n{{\\n    if (Arkeon_SaveInitEntry_{index:02}(page) != 1) sArkeonSaveDataClearFailed = 1;\\n}}\\n"
+        ));
+    }
+
+    save_data_clear_c.push_str("\\nstatic const SaveTableEntry sArkeonSaveDataClearTable[SAVE_TABLE_ENTRY_MAX] = {{\\n");
+    for (data_id, block_id, _, _) in &metadata {
+        let index = *data_id as usize;
+        save_data_clear_c.push_str(&format!(
+            "    {{ {data_id}, {block_id}, NULL, Arkeon_SaveDataClear_Init_{index:02} }},\\n"
+        ));
+    }
+    save_data_clear_c.push_str("};\\n\\n");
+
+    let mut original_save_table_clear =
+        extract_c_function_named(&savedata_source, "SaveTable_Clear")?;
+    replace_upstream_once(
+        &mut original_save_table_clear,
+        "static void SaveTable_Clear(",
+        "static void Arkeon_SaveDataClear_SaveTableClear(",
+        "símbolo local SaveTable_Clear original",
+    )?;
+    replace_upstream_once(
+        &mut original_save_table_clear,
+        "gSaveTableSize",
+        "SAVE_TABLE_ENTRY_MAX",
+        "tamanho da gSaveTable local do harness",
+    )?;
+    replace_upstream_once(
+        &mut original_save_table_clear,
+        "gSaveTable",
+        "sArkeonSaveDataClearTable",
+        "tabela de inicializadores original do harness",
+    )?;
+    save_data_clear_c.push_str(&original_save_table_clear);
+    save_data_clear_c.push_str("\\n\\n");
+
+    let mut original_save_data_clear =
+        extract_c_function_named(&savedata_source, "SaveData_Clear")?;
+    replace_upstream_once(
+        &mut original_save_data_clear,
+        "void SaveData_Clear(",
+        "static void Arkeon_SaveDataClear_RunOriginal(",
+        "símbolo local SaveData_Clear original",
+    )?;
+    replace_upstream_once(
+        &mut original_save_data_clear,
+        "SaveTable_Clear(",
+        "Arkeon_SaveDataClear_SaveTableClear(",
+        "chamada original SaveTable_Clear de SaveData_Clear",
+    )?;
+    save_data_clear_c.push_str(&original_save_data_clear);
+    save_data_clear_c.push_str("\\n\\n");
+
+    save_data_clear_c.push_str(
+        r#"
+size_t Arkeon_SaveData_ClearProbe_SizeOf(void)
+{
+    return sizeof(SaveData);
+}
+
+size_t Arkeon_SaveData_ClearProbe_BodyCapacity(void)
+{
+    return sizeof(((SaveData *)0)->body.data);
+}
+
+int Arkeon_SaveData_ClearProbe_Run(
+    void *storage,
+    size_t capacity,
+    const uint32_t *page_values,
+    const uint32_t *block_values)
+{
+    SaveData *saveData = (SaveData *)storage;
+    size_t page_cursor = 0;
+    size_t block_cursor = 0;
+    int i;
+
+    if (saveData == NULL || capacity < sizeof(*saveData)
+        || page_values == NULL || block_values == NULL) {
+        return 0;
+    }
+
+    memset(saveData, 0, sizeof(*saveData));
+    for (i = 0; i < SAVE_TABLE_ENTRY_MAX; i++) {
+        saveData->pageInfo[i].pageID = (int32_t)page_values[page_cursor++];
+        saveData->pageInfo[i].size = page_values[page_cursor++];
+        saveData->pageInfo[i].location = page_values[page_cursor++];
+        saveData->pageInfo[i].checksum = (u16)page_values[page_cursor++];
+        saveData->pageInfo[i].blockID = (u16)page_values[page_cursor++];
+    }
+    for (i = 0; i < SAVE_BLOCK_ID_MAX; i++) {
+        saveData->blockInfo[i].saveBlockID = (u8)block_values[block_cursor++];
+        saveData->blockInfo[i].sectorStartPos = (u8)block_values[block_cursor++];
+        saveData->blockInfo[i].sectorsInUse = (u8)block_values[block_cursor++];
+        saveData->blockInfo[i].offset = block_values[block_cursor++];
+        saveData->blockInfo[i].size = block_values[block_cursor++];
+    }
+
+    sArkeonSaveDataClearFailed = 0;
+    Arkeon_SaveDataClear_RunOriginal(saveData);
+
+    return sArkeonSaveDataClearFailed == 0
+        && saveData->isNewGameData == TRUE
+        && saveData->fullSaveRequired == TRUE;
+}
+
+void *Arkeon_SaveData_ClearProbe_GetPage(void *storage, uint32_t data_id)
+{
+    SaveData *saveData = (SaveData *)storage;
+    if (saveData == NULL || data_id >= SAVE_TABLE_ENTRY_MAX) {
+        return NULL;
+    }
+    return &saveData->body.data[saveData->pageInfo[data_id].location];
+}
+
+uint32_t Arkeon_SaveData_ClearProbe_GetPageSize(
+    const void *storage,
+    uint32_t data_id)
+{
+    const SaveData *saveData = (const SaveData *)storage;
+    if (saveData == NULL || data_id >= SAVE_TABLE_ENTRY_MAX) {
+        return 0;
+    }
+    return saveData->pageInfo[data_id].size;
+}
+
+int Arkeon_SaveData_ClearProbe_IsNewGameData(const void *storage)
+{
+    const SaveData *saveData = (const SaveData *)storage;
+    return saveData != NULL && saveData->isNewGameData == TRUE ? 1 : 0;
+}
+
+int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
+{
+    const SaveData *saveData = (const SaveData *)storage;
+    return saveData != NULL && saveData->fullSaveRequired == TRUE ? 1 : 0;
+}
+"#,
+    );
+
+    fs::write(out_dir.join("savedata_clear_probe.c"), save_data_clear_c)
+        .map_err(|error| format!("não foi possível gerar harness SaveData_Clear: {error}"))?;
+
     let mut layout_c = String::from(
         "/* Harness C: executa SavePageInfo_Init e SaveBlockInfo_Init originais. */\n\
          #include <nitro.h>\n\
@@ -6552,6 +6722,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(string_upstream_unit)
         .file(pc_boxes_init_unit)
         .file("src/dwc_user_data_host.c")
+        .file(out_dir.join("savedata_clear_probe.c"))
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
