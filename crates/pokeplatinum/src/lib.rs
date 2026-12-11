@@ -4320,12 +4320,24 @@ mod upstream_save_table_tests {
 
                 const FRIEND_ENTRIES_OFFSET: usize = 0x1C0;
                 const FRIEND_ENTRY_SIZE: usize = 0x38;
+                assert!(
+                    page[64..FRIEND_ENTRIES_OFFSET].iter().all(|byte| *byte == 0),
+                    "WiFiList_Init deve zerar os 32 registros DWCFriendData"
+                );
                 for friend_index in 0..32 {
                     let start = FRIEND_ENTRIES_OFFSET + friend_index * FRIEND_ENTRY_SIZE;
                     let entry = &page[start..start + FRIEND_ENTRY_SIZE];
                     assert_eq!(&entry[0..2], &[0xFF, 0xFF]);
                     assert_eq!(&entry[0x10..0x12], &[0xFF, 0xFF]);
                     assert_eq!(entry[0x2E], 2);
+                    for (byte_offset, byte) in entry.iter().enumerate() {
+                        if !matches!(byte_offset, 0 | 1 | 16 | 17 | 0x2E) {
+                            assert_eq!(
+                                *byte, 0,
+                                "WiFiList_Init deve zerar os campos não sentinela da entrada {friend_index}"
+                            );
+                        }
+                    }
                 }
                 assert!(
                     page[body_size..].iter().all(|byte| *byte == 0xA5),
@@ -4908,7 +4920,7 @@ mod upstream_save_table_tests {
                         first_slot = Some(slot);
                     }
                 }
-            } else if !matches!(data_id, 10 | 23) {
+            } else if !matches!(data_id, 10 | 23 | 29) {
                 // These complex initializers are checked field-by-field by dedicated
                 // original-C probes above; their initialized structures include
                 // non-zero defaults and must not be treated as all-zero pages.
