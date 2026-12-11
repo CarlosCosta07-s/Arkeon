@@ -214,8 +214,10 @@ impl SaveDataInitEmptySession {
 
 impl Drop for SaveDataInitEmptySession {
     fn drop(&mut self) {
-        // SAFETY: o dono é !Send/!Sync e a guarda with_binding não pode sobreviver
-        // ao empréstimo mutável de self. O heap Platinum deve seguir inicializado.
+        // SAFETY: o owner só é acessível exclusivamente, sob o mutex do runtime;
+        // a guard de TLS não pode sobreviver ao empréstimo mutável de self. A
+        // implementação do heap serializa Heap_Free com Heap_Alloc via mutex,
+        // e o heap Platinum deve permanecer inicializado até este Drop.
         unsafe { Arkeon_SaveData_Init_EmptySaveProbe_Free(self.storage.as_ptr()) };
     }
 }
