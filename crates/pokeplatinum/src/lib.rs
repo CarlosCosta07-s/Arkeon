@@ -2649,6 +2649,8 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_BattleFrontier_Init_Probe(frontier: *const u8) -> i32;
         #[cfg(test)]
+        fn Arkeon_UnlockedEasyChatWords_Init_Probe(unlocked_words: *const u8) -> i32;
+        #[cfg(test)]
         fn Arkeon_SystemDataClear_Probe(system_data: *const u8) -> i32;
         #[cfg(test)]
         fn Arkeon_SpecialEncounter_Init_Probe(
@@ -2782,6 +2784,13 @@ mod ffi {
         // SAFETY: o probe C lê os campos BattleFrontierSave dentro da página
         // cujo tamanho é obtido da sizeFunc original.
         unsafe { Arkeon_BattleFrontier_Init_Probe(frontier) == 1 }
+    }
+
+    #[cfg(test)]
+    pub(super) fn unlocked_easy_chat_words_init_probe(unlocked_words: *const u8) -> bool {
+        // SAFETY: o probe C lê os dois u32 de UnlockedEasyChatWords, dentro da
+        // página cujo tamanho vem da sizeFunc original, e compara o default inglês.
+        unsafe { Arkeon_UnlockedEasyChatWords_Init_Probe(unlocked_words) == 1 }
     }
 
     #[cfg(test)]
@@ -4395,6 +4404,47 @@ mod upstream_save_table_tests {
                     &[0, 0, 0, 0xFF],
                     "Pokedex_Init deve marcar os quatro slots Deoxys na matriz seen"
                 );
+            } else if data_id == 28 {
+                const RANKING_STATS: usize = 13;
+                const RANKING_MODES: usize = 2;
+                const RANKING_ENTRIES_PER_LIST: usize = 6;
+                const RANKING_ENTRY_SIZE: usize = 24;
+                let entries = page[..body_size].chunks_exact(RANKING_ENTRY_SIZE);
+                assert_eq!(body_size % RANKING_ENTRY_SIZE, 0);
+                assert_eq!(
+                    entries.len(),
+                    RANKING_STATS * RANKING_MODES * RANKING_ENTRIES_PER_LIST,
+                    "Rankings deve conter 13 estatísticas, dois modos e seis entradas por lista"
+                );
+                for entry in entries {
+                    assert_eq!(&entry[..8], &[0; 8], "seed e recordValue devem começar zerados");
+                    assert_eq!(
+                        &entry[8..],
+                        &[0xFF; 16],
+                        "RankingEntry_Clear deve preencher o nome completo com CHAR_EOS"
+                    );
+                }
+            } else if data_id == 34 {
+                assert_eq!(body_size, 8, "UnlockedEasyChatWords contém dois u32");
+                assert!(
+                    super::ffi::unlocked_easy_chat_words_init_probe(page.as_ptr()),
+                    "UnlockedEasyChatWords_Init deve desbloquear o greeting inglês original"
+                );
+            } else if data_id == 35 {
+                assert_eq!(body_size, 0x40, "Email_SaveSize deve preservar o layout original");
+                assert!(
+                    page[..0x34].iter().all(|byte| *byte == 0),
+                    "Email_Init deve limpar endereço e padding"
+                );
+                assert_eq!(
+                    &page[0x34..0x38],
+                    &1_u32.to_le_bytes(),
+                    "Email_Init deve marcar o campo unk_34 como inicializado"
+                );
+                assert!(
+                    page[0x38..body_size].iter().all(|byte| *byte == 0),
+                    "os campos restantes do Email devem começar zerados"
+                );
             } else if data_id == 20 {
                 assert!(
                     body_size >= 8,
@@ -4778,9 +4828,17 @@ mod upstream_save_table_tests {
             if data_id == 22 || data_id == 26 {
                 assert_eq!(body_size % 4, 0, "{init_function} usa limpeza por palavra");
             }
+            let canary_start = if matches!(data_id, 27 | 28 | 30 | 31 | 33 | 34 | 35) {
+                // SaveData_SetChecksum writes into the four-byte checksum word
+                // reserved after the raw page body. The guard starts after it.
+                let checksum_offset = body_size + 4 - (body_size % 4);
+                checksum_offset + 4
+            } else {
+                body_size
+            };
             assert!(
-                page[body_size..].iter().all(|byte| *byte == 0xA5),
-                "{init_function} escreveu além do tamanho medido"
+                page[canary_start..].iter().all(|byte| *byte == 0xA5),
+                "{init_function} escreveu além da página e da palavra de checksum reservada"
             );
         }
     }

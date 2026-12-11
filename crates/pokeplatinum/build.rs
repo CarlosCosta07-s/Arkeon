@@ -3742,6 +3742,20 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         generated_unit.push_str(&format!(
             "\nint Arkeon_SaveInitEntry_{index:02}(void *page)\n{{\n    if (page == NULL) return 0;\n    {init_function}(page);\n    return 1;\n}}\n"
         ));
+        if init_function == "UnlockedEasyChatWords_Init" {
+            generated_unit.push_str(
+                r#"
+int Arkeon_UnlockedEasyChatWords_Init_Probe(
+    const UnlockedEasyChatWords *unlockedWords
+)
+{
+    if (unlockedWords == NULL) return 0;
+    return unlockedWords->unlockedGreetingBits == (1u << Greetings_Text_Hello)
+        && unlockedWords->unlockedToughWordBits == 0;
+}
+"#,
+            );
+        }
         if init_function == "BattleFrontier_Init" {
             generated_unit.push_str(
                 r#"
