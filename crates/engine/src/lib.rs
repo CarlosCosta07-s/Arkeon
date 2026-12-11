@@ -961,6 +961,7 @@ impl GameRuntime {
         self.platinum_rtc_initialized
     }
 
+    /// Executa InitRTC original uma única vez depois do InitSystem e do vínculo PXI.
     pub fn initialize_platinum_rtc(
         &mut self,
     ) -> Result<crate::platinum_rtc_ffi::PlatinumRtcInitReport, GameRuntimeError> {
