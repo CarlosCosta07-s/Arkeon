@@ -14,7 +14,9 @@ use arkeon_ds_services::platinum_heap_ffi::{
 };
 use arkeon_ds_services::shared_memory::SharedMemoryBacking;
 use arkeon_pokeplatinum::savedata_session::SaveDataThreadBinding;
-use arkeon_pokeplatinum::{initialize_supported_upstream_save_table_entry, upstream_save_table_entries};
+use arkeon_pokeplatinum::{
+    initialize_supported_upstream_save_table_entry, upstream_save_table_entries,
+};
 
 use crate::nitro_fs_ffi::tests::{
     synthetic_message_bank_with_entries, synthetic_narc, synthetic_rom_with_message_narc,
@@ -153,7 +155,6 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
     };
     pc_boxes_bytes[..pc_boxes_size].fill(0);
     pc_boxes_bytes[pc_boxes_size..pc_boxes_page_len].fill(0xA5);
-    let pc_boxes = pc_boxes_bytes.as_mut_ptr().cast::<core::ffi::c_void>();
     let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_SYSTEM);
 
     {
@@ -173,6 +174,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
             &mut pc_boxes_bytes[..pc_boxes_page_len],
         )
         .expect("despachar PCBoxes_Init original pela gSaveTable");
+        let pc_boxes = pc_boxes_bytes.as_ptr().cast::<core::ffi::c_void>();
 
         assert_eq!(
             unsafe { Arkeon_SaveData_IsFullSaveRequired(save_data.as_ptr()) },
