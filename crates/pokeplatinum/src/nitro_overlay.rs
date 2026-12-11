@@ -25,10 +25,7 @@ struct FsOverlayInfoHeader {
 }
 
 unsafe extern "C" {
-    fn Arkeon_NitroOverlay_InstallTable(
-        entries: *const FsOverlayInfoHeader,
-        count: u32,
-    ) -> i32;
+    fn Arkeon_NitroOverlay_InstallTable(entries: *const FsOverlayInfoHeader, count: u32) -> i32;
     fn Arkeon_NitroOverlay_Reset();
 }
 
@@ -69,9 +66,8 @@ impl Display for OverlayTableInstallError {
                 formatter,
                 "a tabela y9 está fora de ordem no índice {index}: ID encontrado {actual}"
             ),
-            Self::CountOverflow => formatter.write_str(
-                "a quantidade de registros y9 não cabe no contador u32 do loader",
-            ),
+            Self::CountOverflow => formatter
+                .write_str("a quantidade de registros y9 não cabe no contador u32 do loader"),
             Self::AllocationFailed(count) => write!(
                 formatter,
                 "não foi possível reservar a conversão ABI de {count} registros y9"
@@ -91,9 +87,7 @@ impl Error for OverlayTableInstallError {}
 /// NdsOverlayTable já validou limites FAT, intervalos RAM, duplicidade de IDs
 /// e tamanho dos registros. O contrato C adicionalmente exige IDs contíguos e
 /// em ordem, pois FS_LoadOverlayInfo indexa a tabela diretamente pelo ID.
-pub fn install_arm9_overlay_table(
-    table: &NdsOverlayTable,
-) -> Result<(), OverlayTableInstallError> {
+pub fn install_arm9_overlay_table(table: &NdsOverlayTable) -> Result<(), OverlayTableInstallError> {
     if table.processor() != OverlayProcessor::Arm9 {
         return Err(OverlayTableInstallError::WrongProcessor(table.processor()));
     }
@@ -135,9 +129,7 @@ pub fn install_arm9_overlay_table(
     // SAFETY: FsOverlayInfoHeader tem representação C de oito palavras (32
     // bytes). O buffer permanece vivo e imutável pela duração síncrona da
     // chamada; o loader C valida e copia todos os registros antes de retornar.
-    let status = unsafe {
-        Arkeon_NitroOverlay_InstallTable(wire_entries.as_ptr(), count_u32)
-    };
+    let status = unsafe { Arkeon_NitroOverlay_InstallTable(wire_entries.as_ptr(), count_u32) };
     if status != 0 {
         return Err(OverlayTableInstallError::RegistryRejected(status));
     }
