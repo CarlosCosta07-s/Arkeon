@@ -6214,6 +6214,11 @@ int Arkeon_SaveData_SetFullSaveRequiredProbe(SaveData *saveData)
     return SaveData_FullSaveRequired(saveData) == TRUE ? 1 : 0;
 }
 
+int Arkeon_SaveData_IsFullSaveRequired(const SaveData *saveData)
+{
+    return saveData != NULL && SaveData_FullSaveRequired(saveData) == TRUE ? 1 : 0;
+}
+
 "#,
     );
     fs::write(
