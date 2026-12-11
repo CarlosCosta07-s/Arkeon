@@ -107,6 +107,7 @@ printf '%s\n' \
     '/src/game_options.c' \
     '/src/trainer_info.c' \
     '/src/play_time.c' \
+    '/src/play_time_manager.c' \
     '/src/game_version.c' \
     '/src/charcode_util.c' \
     '/src/easy_chat_sentence.c' \
@@ -273,6 +274,7 @@ for path in \
     src/game_options.c \
     src/trainer_info.c \
     src/play_time.c \
+    src/play_time_manager.c \
     src/game_version.c \
     src/charcode_util.c \
     src/easy_chat_sentence.c \
@@ -318,6 +320,8 @@ for path in \
     include/save_player.h \
     include/game_options.h \
     include/play_time.h \
+    include/play_time_manager.h \
+    include/timer.h \
     include/savedata.h \
     include/constants/tv_broadcast.h \
     include/struct_defs/tv.h \
