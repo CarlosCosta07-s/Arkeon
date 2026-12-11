@@ -738,6 +738,26 @@ pub extern "C" fn pm_set_backlight(target: i32, state: i32) -> u32 {
     }
 }
 
+/// NitroSDK PM_ForceToPowerOff: envia o utilitário de desligamento ao responder
+/// ARM7 e registra o pedido no estado PM da sessão. O processo host não é
+/// encerrado; o estado pode ser observado pelo ciclo de vida do aplicativo.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PM_ForceToPowerOff")]
+pub extern "C" fn pm_force_to_power_off() -> u32 {
+    if !PM_INITIALIZED.load(Ordering::Acquire) {
+        record_failure();
+        return 1;
+    }
+
+    match crate::pxi_ffi::pxi_pm_utility_command_via_fifo(0x0E, 0) {
+        Some(0x6100) => 0,
+        _ => {
+            record_failure();
+            1
+        }
+    }
+}
+
 /// Backend de comunicação offline do Arkeon.
 ///
 /// O port não cria CommManager, CommSystem, CommServerClient ou CommTool. Com
@@ -989,7 +1009,7 @@ mod tests {
         comm_sys_update, ctrdg_init, ctrdg_is_existed_at_init, ctrdg_is_pulled_out, md5_digest,
         mix_entropy_word, os_get_lock_id, os_get_low_entropy_data, os_get_reset_parameter,
         os_release_lock_id, platinum_boot_api_failure_count, platinum_pm_backlight_state,
-        pm_get_backlight, pm_init, pm_is_initialized, pm_set_backlight,
+        pm_force_to_power_off, pm_get_backlight, pm_init, pm_is_initialized, pm_set_backlight,
         reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -1138,6 +1158,27 @@ mod tests {
 
         assert_eq!(pm_set_backlight(2, 1), 0);
         assert_eq!(platinum_pm_backlight_state(), Some((true, true)));
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn pm_force_power_off_records_the_request_in_the_session_device() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+        pm_init();
+        assert!(pm_is_initialized());
+
+        assert_eq!(pm_force_to_power_off(), 0);
+        assert_eq!(
+            with_active_session_mut(|active| active.pm_arm7_state().powered_off),
+            Some(true)
+        );
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
     }
 
