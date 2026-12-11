@@ -4398,7 +4398,7 @@ int Arkeon_MailboxInit_Probe(const Mailbox *mailbox)
         "chamada original SaveTable_Clear de SaveData_Clear",
     )?;
     save_data_clear_c.push_str(&original_save_data_clear);
-    save_data_clear_c.push_str("\\n\\n");
+    save_data_clear_c.push_str("\n\n");
 
     save_data_clear_c.push_str(
         r#"
