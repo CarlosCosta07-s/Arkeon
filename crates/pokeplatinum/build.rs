@@ -4666,12 +4666,16 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 )?;
             }
             "SaveDataExtra_LoadCheck" => {
-                replace_upstream_once(
-                    &mut function,
+                let mirror_call_count = function.matches("SaveDataExtra_Mirror(").count();
+                if mirror_call_count != 2 {
+                    return Err(format!(
+                        "SaveDataExtra_LoadCheck deveria chamar SaveDataExtra_Mirror duas vezes; encontrado {mirror_call_count}"
+                    ));
+                }
+                function = function.replace(
                     "SaveDataExtra_Mirror(",
                     "Arkeon_SaveDataExtra_Mirror_Original(",
-                    "SaveDataExtra_LoadCheck usa o espelhamento original host",
-                )?;
+                );
                 replace_upstream_once(
                     &mut function,
                     "static void SaveDataExtra_LoadCheck(",
