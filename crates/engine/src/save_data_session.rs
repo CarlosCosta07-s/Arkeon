@@ -614,14 +614,13 @@ pub(crate) mod tests {
             .iter()
             .find(|block| block.block_id == misc_page.block_id)
             .expect("bloco da página MiscSaveBlock");
-        let misc_page_start = usize::try_from(misc_page.location)
-            .expect("offset da página MiscSaveBlock");
-        let misc_page_size = usize::try_from(misc_page.size)
-            .expect("tamanho da página MiscSaveBlock");
-        let block_start = usize::try_from(misc_block.offset)
-            .expect("offset do bloco MiscSaveBlock");
-        let block_size = usize::try_from(misc_block.size)
-            .expect("tamanho do bloco MiscSaveBlock");
+        let misc_page_start =
+            usize::try_from(misc_page.location).expect("offset da página MiscSaveBlock");
+        let misc_page_size =
+            usize::try_from(misc_page.size).expect("tamanho da página MiscSaveBlock");
+        let block_start =
+            usize::try_from(misc_block.offset).expect("offset do bloco MiscSaveBlock");
+        let block_size = usize::try_from(misc_block.size).expect("tamanho do bloco MiscSaveBlock");
         let sector_size = layout.constants.sector_size;
         let copy_bases = [
             layout.constants.primary_sector_start * sector_size,
