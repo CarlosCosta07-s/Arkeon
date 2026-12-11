@@ -30,6 +30,7 @@ void OS_InitException(void);
 void OS_InitVAlarm(void);
 void OS_InitThread(void);
 void OS_InitReset(void);
+s32 OS_GetResetParameter(void);
 void OSi_WaitVCount0(void);
 void OS_GetLowEntropyData(u32 data[8]);
 
@@ -41,5 +42,12 @@ u32 OS_DisableIrq(void);
 void OS_SetIrqFunction(OSIrqMask mask, OSIrqFunction function);
 void OS_SetIrqCheckFlag(OSIrqMask mask);
 void *OS_AllocFromMainArenaLo(u32 size, u32 alignment);
+
+/*
+ * NitroSDK ABI: the parameter is preserved across the software restart.
+ * The host-side reset behavior is implemented separately by Arkeon; this
+ * declaration only allows original Platinum translation units to compile.
+ */
+void OS_ResetSystem(s32 parameter);
 
 #endif

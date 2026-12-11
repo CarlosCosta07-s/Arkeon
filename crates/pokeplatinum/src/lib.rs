@@ -10,6 +10,12 @@ pub use arkeon_ds_sdk_compat as nitro_memory_services;
 
 pub mod machine_reset;
 pub mod overlay_catalog;
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod overlay_id_tests;
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod play_time_manager_tests;
 pub mod pokedex_height;
 #[cfg(test)]
 mod rng_tests;

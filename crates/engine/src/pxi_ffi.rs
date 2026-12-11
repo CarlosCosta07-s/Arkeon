@@ -362,11 +362,11 @@ pub(crate) fn pxi_read_rtc_datetime_via_fifo() -> Option<arkeon_ds_services::Rtc
     (date_time.weekday == weekday).then_some(date_time)
 }
 
-/// Executa uma consulta Nitro PM de duas palavras pela FIFO PXI bidirecional.
+/// Envia um utilitário Nitro PM de duas palavras pela FIFO PXI bidirecional.
 ///
-/// O pedido passa pela fila ARM9→ARM7, o responder ARM7 processa o pacote e
-/// a resposta percorre a fila ARM7→ARM9 até o callback desta sessão.
-pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
+/// O ARM9 envia o comando 0x61 e o parâmetro; o responder ARM7 atualiza seu
+/// estado por sessão e devolve 0x61xx pela callback ARM9.
+pub(crate) fn pxi_pm_utility_command_via_fifo(number: u8, parameter: u16) -> Option<u32> {
     let binding = active_binding()?;
     if binding.domain != GuestMemoryDomain::Arm9
         || !binding
@@ -391,14 +391,16 @@ pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
 
     LAST_PM_RESPONSE.with(|last| last.set(None));
 
-    // Nitro PM packet: FIRST | command 0x610F (get backlight).
-    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0200_610F, 0) != PXI_FIFO_SUCCESS {
+    // Nitro PM packet: FIRST | command 0x6100 | utility number.
+    let command_word = 0x0200_6100 | u32::from(number);
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), command_word, 0) != PXI_FIFO_SUCCESS {
         return None;
     }
     service_bound_arm7_fifo_step();
 
-    // Nitro PM packet: LAST | utility 3 (return both backlight bits).
-    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), 0x0101_0003, 0) != PXI_FIFO_SUCCESS {
+    // Nitro PM packet: LAST | 16-bit utility parameter.
+    let parameter_word = 0x0101_0000 | u32::from(parameter);
+    if pxi_send_word_by_fifo(PXI_FIFO_TAG_PM.into(), parameter_word, 0) != PXI_FIFO_SUCCESS {
         return None;
     }
     service_bound_arm7_fifo_step();
@@ -412,6 +414,11 @@ pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
     }
 
     LAST_PM_RESPONSE.with(Cell::get)
+}
+
+/// Consulta o estado das duas luzes pelo utilitário PM 0x0F, parâmetro 3.
+pub(crate) fn pxi_probe_pm_backlight_via_fifo() -> Option<u32> {
+    pxi_pm_utility_command_via_fifo(0x0F, 3)
 }
 
 pub(crate) fn service_bound_arm7_fifo_step() {

@@ -364,6 +364,110 @@ fn parse_catalog_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
     Ok(sections)
 }
 
+/// Extrai apenas o getter original de backup, sem puxar o grande objeto savedata.c.
+fn write_upstream_savedata_backup_exists(
+    savedata_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let savedata_source = fs::read_to_string(savedata_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            savedata_source_path.display()
+        )
+    })?;
+    let function = extract_c_function(
+        &savedata_source,
+        "BOOL SaveData_BackupExists(const SaveData *saveData)",
+    )?;
+
+    let mut generated = String::from(
+        "/* Função literal extraída de pret/pokeplatinum/src/savedata.c. */\n\
+         #include <nitro.h>\n\
+         #include \"savedata.h\"\n\n",
+    );
+    generated.push_str(&function);
+    generated.push('\n');
+
+    let output_path = out_dir.join("savedata_backup_exists_upstream.c");
+    fs::write(&output_path, generated)
+        .map_err(|error| format!("não foi possível gravar {}: {error}", output_path.display()))?;
+    Ok(())
+}
+
+/// Extrai os dois getters de SaveData que não dependem de inicializar o save.
+fn write_upstream_save_data_getters(
+    save_player_source_path: &Path,
+    chatot_cry_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let save_player_source = fs::read_to_string(save_player_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            save_player_source_path.display()
+        )
+    })?;
+    let chatot_cry_source = fs::read_to_string(chatot_cry_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            chatot_cry_source_path.display()
+        )
+    })?;
+    let get_options = extract_c_function(
+        &save_player_source,
+        "Options *SaveData_GetOptions(SaveData *saveData)",
+    )?;
+    let get_chatot_cry = extract_c_function(
+        &chatot_cry_source,
+        "ChatotCry *SaveData_GetChatotCry(SaveData *saveData)",
+    )?;
+
+    let mut generated = String::from(
+        r#"/* Getters literais extraídos de pret/pokeplatinum. */
+#include <nitro.h>
+#include "savedata.h"
+#include "save_player.h"
+#include "chatot_cry.h"
+
+"#,
+    );
+    generated.push_str(&get_options);
+    generated.push('\n');
+    generated.push('\n');
+    generated.push_str(&get_chatot_cry);
+    generated.push('\n');
+
+    let output_path = out_dir.join("save_data_getters_upstream.c");
+    fs::write(&output_path, generated)
+        .map_err(|error| format!("não foi possível gravar {}: {error}", output_path.display()))?;
+    Ok(())
+}
+
+/// Materializa os símbolos SDK_OVERLAY_*_ID segundo a sequência Overlay do LSF.
+fn write_overlay_id_symbols(catalog_path: &Path, out_dir: &Path) -> Result<usize, String> {
+    let catalog_text = fs::read_to_string(catalog_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", catalog_path.display()))?;
+    let sections = parse_catalog_sections(&catalog_text)?;
+
+    let mut source = String::from(
+        "/* Gerado de overlay_sources.tsv: IDs NitroSDK na ordem AddOverlay/LSF. */\n\
+         #include <nitro/types.h>\n\n",
+    );
+    for (index, section) in sections.iter().enumerate() {
+        let overlay_id = u32::try_from(index)
+            .map_err(|_| format!("ID de overlay excede u32 na seção {}", section.name))?;
+        // parse_catalog_sections valida o nome como identificador C e garante unicidade.
+        source.push_str(&format!(
+            "const u32 SDK_OVERLAY_{}_ID = {}u;\n",
+            section.name, overlay_id
+        ));
+    }
+
+    let output_path = out_dir.join("overlay_id_symbols.c");
+    fs::write(&output_path, source)
+        .map_err(|error| format!("não foi possível gravar {}: {error}", output_path.display()))?;
+    Ok(sections.len())
+}
+
 fn parse_sbin_names(path: &Path) -> Result<BTreeSet<String>, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
@@ -4119,6 +4223,9 @@ fn main() {
         upstream_root.join("generated/move_battle_effects.txt"),
         upstream_source_dir.join("vars_flags.c"),
         upstream_source_dir.join("system_vars.c"),
+        upstream_source_dir.join("play_time.c"),
+        upstream_source_dir.join("play_time_manager.c"),
+        upstream_source_dir.join("brightness_controller.c"),
         upstream_include_dir.join("vars_flags.h"),
         upstream_include_dir.join("system_vars.h"),
         upstream_include_dir.join("constants/savedata/vars_flags.h"),
@@ -4163,6 +4270,10 @@ fn main() {
         upstream_include_dir.join("save_player.h"),
         upstream_include_dir.join("game_options.h"),
         upstream_include_dir.join("play_time.h"),
+        upstream_include_dir.join("play_time_manager.h"),
+        upstream_include_dir.join("brightness_controller.h"),
+        upstream_include_dir.join("constants/graphics.h"),
+        upstream_include_dir.join("timer.h"),
         upstream_include_dir.join("savedata.h"),
         upstream_include_dir.join("savedata_misc.h"),
         upstream_include_dir.join("constants/tv_broadcast.h"),
@@ -4249,6 +4360,26 @@ fn main() {
     let vars_flags_header_path = upstream_include_dir.join("vars_flags.h");
     let out_dir =
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"));
+
+    let overlay_id_symbol_count = write_overlay_id_symbols(&catalog_path, &out_dir)
+        .unwrap_or_else(|error| panic!("símbolos SDK de overlay não puderam ser gerados: {error}"));
+    println!(
+        "cargo:warning=símbolos de overlay NitroSDK gerados do LSF: {overlay_id_symbol_count}"
+    );
+
+    write_upstream_savedata_backup_exists(&upstream_source_dir.join("savedata.c"), &out_dir)
+        .unwrap_or_else(|error| {
+            panic!("getter SaveData_BackupExists não pôde ser extraído: {error}")
+        });
+
+    write_upstream_save_data_getters(
+        &upstream_source_dir.join("save_player.c"),
+        &upstream_source_dir.join("chatot_cry.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| {
+        panic!("getters SaveData de jogador/Chatot não puderam ser extraídos: {error}")
+    });
 
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
@@ -4886,6 +5017,35 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}")
     });
 
+    // The upstream PlayTime headers use Nitro scalar aliases before the
+    // source's own <nitro.h> include. The original DS build preloads these
+    // declarations; provide that same prerequisite explicitly for the host.
+    for (source, wrapper) in [
+        ("play_time.c", "play_time_upstream.c"),
+        ("play_time_manager.c", "play_time_manager_upstream.c"),
+        (
+            "brightness_controller.c",
+            "brightness_controller_upstream.c",
+        ),
+    ] {
+        let reset_wrapper = match source {
+            "play_time_manager.c" => {
+                "void Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals(void) {\n    sStarted = FALSE;\n    sDummy = 0;\n    sLastTimestamp = 0;\n    sCurrentTimestamp = 0;\n    sPlayTime = NULL;\n}\n"
+            }
+            "brightness_controller.c" => {
+                "void Arkeon_Pokeplatinum_ResetBrightnessControllerGlobals(void) {\n    BrightnessController_ResetAllControllers();\n}\n"
+            }
+            _ => "",
+        };
+        let wrapper_source = format!(
+            "/* Original pret source with Nitro scalar types predeclared. */\n#include <nitro.h>\n#include \"{source}\"\n{reset_wrapper}"
+        );
+        let wrapper_path = out_dir.join(wrapper);
+        fs::write(&wrapper_path, wrapper_source).unwrap_or_else(|error| {
+            panic!("wrapper host para {source} não pôde ser criado: {error}")
+        });
+    }
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
@@ -4901,6 +5061,15 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/narc_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
+        // Original PlayTime manager: its Timer_* calls resolve to the host
+        // Timer 3 ABI exported by arkeon-engine, while its state remains in
+        // the native C unit exactly as in Platinum.
+        .file(out_dir.join("play_time_upstream.c"))
+        .file(out_dir.join("play_time_manager_upstream.c"))
+        .file(out_dir.join("brightness_controller_upstream.c"))
+        .file(out_dir.join("overlay_id_symbols.c"))
+        .file(out_dir.join("savedata_backup_exists_upstream.c"))
+        .file(out_dir.join("save_data_getters_upstream.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")

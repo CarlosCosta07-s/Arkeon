@@ -435,6 +435,18 @@ pub fn card_is_initialized() -> bool {
     CARD_INITIALIZED.load(Ordering::Acquire)
 }
 
+/// Nitro CARD_IsPulledOut: a mounted host cartridge remains present for the
+/// lifetime of the validated CARD/NitroFS session.
+///
+/// The host does not expose a physically removable DS slot. If CARD_Init could
+/// not bind the selected cartridge and ARM7 peer, Platinum sees the cartridge
+/// as absent; later file I/O failures are reported by NitroFS itself.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CARD_IsPulledOut")]
+pub extern "C" fn card_is_pulled_out() -> i32 {
+    i32::from(!CARD_INITIALIZED.load(Ordering::Acquire))
+}
+
 /// Mantém a política de flush de cache do cartão solicitada por Platinum.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_SetCacheFlushThreshold")]
@@ -609,6 +621,16 @@ pub extern "C" fn ctrdg_is_existed_at_init() -> i32 {
     .map_or(0, i32::from)
 }
 
+/// Nitro CTRDG_IsPulledOut: the host has no Slot-2/GBA cartridge connector.
+/// Because the Arkeon platform does not model a removable Slot-2 device, this
+/// condition is always false (distinct from CTRDG_IsExistedAtInit, which is
+/// false because no Slot-2 cartridge was present at process initialization).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CTRDG_IsPulledOut")]
+pub extern "C" fn ctrdg_is_pulled_out() -> i32 {
+    0
+}
+
 /// PM_Init valida o peer ARM7 e o estado inicial de backlight do device PM.
 ///
 /// A consulta usa o mesmo comando de utilitário Nitro (get backlight), cujo
@@ -664,10 +686,10 @@ pub fn platinum_pm_backlight_state() -> Option<(bool, bool)> {
 pub unsafe extern "C" fn pm_get_backlight(
     top: *mut core::ffi::c_int,
     bottom: *mut core::ffi::c_int,
-) {
+) -> u32 {
     let Some((top_on, bottom_on)) = platinum_pm_backlight_state() else {
         record_failure();
-        return;
+        return 1;
     };
 
     // SAFETY: o contrato C exige que os ponteiros não nulos sejam saídas válidas.
@@ -679,6 +701,108 @@ pub unsafe extern "C" fn pm_get_backlight(
             bottom.write(core::ffi::c_int::from(bottom_on));
         }
     }
+    0
+}
+
+/// NitroSDK PM_SetBackLight: aplica um comando de luz pelo responder ARM7 PXI.
+///
+/// Target e state usam os enums Nitro declarados em nitro/pm.h:
+/// TOP/BOTTOM/ALL = 0/1/2 e OFF/ON = 0/1.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PM_SetBackLight")]
+pub extern "C" fn pm_set_backlight(target: i32, state: i32) -> u32 {
+    if !PM_INITIALIZED.load(Ordering::Acquire) {
+        record_failure();
+        return 1;
+    }
+
+    let utility = match (target, state) {
+        (0, 0) => 7, // top off
+        (0, 1) => 6, // top on
+        (1, 0) => 5, // bottom off
+        (1, 1) => 4, // bottom on
+        (2, 0) => 9, // both off
+        (2, 1) => 8, // both on
+        _ => {
+            record_failure();
+            return 1;
+        }
+    };
+
+    match crate::pxi_ffi::pxi_pm_utility_command_via_fifo(utility, 0) {
+        Some(0x6100) => 0,
+        _ => {
+            record_failure();
+            1
+        }
+    }
+}
+
+/// NitroSDK PM_ForceToPowerOff: envia o utilitário de desligamento ao responder
+/// ARM7 e registra o pedido no estado PM da sessão. O processo host não é
+/// encerrado; o estado pode ser observado pelo ciclo de vida do aplicativo.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "PM_ForceToPowerOff")]
+pub extern "C" fn pm_force_to_power_off() -> u32 {
+    if !PM_INITIALIZED.load(Ordering::Acquire) {
+        record_failure();
+        return 1;
+    }
+
+    match crate::pxi_ffi::pxi_pm_utility_command_via_fifo(0x0E, 0) {
+        Some(0x6100) => 0,
+        _ => {
+            record_failure();
+            1
+        }
+    }
+}
+
+/// Backend de comunicação offline do Arkeon.
+///
+/// O port não cria CommManager, CommSystem, CommServerClient ou CommTool. Com
+/// esses singletons ausentes, os contratos originais de Platinum consideram o
+/// reset de comunicação concluído, retornam reset type zero e não indicam Wi-Fi.
+/// CommSys_Update mantém o retorno TRUE esperado pelo loop principal; não há
+/// filas, tarefas ou pacotes de rede a processar nesta configuração.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_CheckResetFinished")]
+pub extern "C" fn comm_manager_check_reset_finished() -> i32 {
+    1
+}
+
+/// Informa que o encerramento terminou quando não existe CommManager.
+///
+/// No código original, CommSys_StartShutdown só altera o estado quando há um
+/// CommunicationSystem ativo; neste backend offline não há sessão a encerrar.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_ExitOrReset")]
+pub extern "C" fn comm_manager_exit_or_reset() -> i32 {
+    1
+}
+
+/// Tipo de reset da comunicação; sem CommManager o upstream retorna zero.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_GetResetType")]
+pub extern "C" fn comm_manager_get_reset_type() -> u8 {
+    0
+}
+
+/// O backend host atual não implementa Wi-Fi nem multiplayer sem fio.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommManager_IsConnectedToWifi")]
+pub extern "C" fn comm_manager_is_connected_to_wifi() -> i32 {
+    0
+}
+
+/// Avança a atualização do frame no modo offline.
+///
+/// O upstream retorna TRUE mesmo com sCommunicationSystem nulo; os helpers
+/// CommServerClient/CommTool também são inativos quando seus singletons faltam.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CommSys_Update")]
+pub extern "C" fn comm_sys_update() -> i32 {
+    1
 }
 
 /// Executa a sequência OS_Init e não mascara falhas das etapas dependentes de ARM7.
@@ -735,6 +859,14 @@ pub extern "C" fn osi_wait_vcount0() {}
 #[unsafe(export_name = "OS_InitReset")]
 pub extern "C" fn os_init_reset() {
     RESET_PARAMETER.store(0, Ordering::Release);
+}
+
+/// NitroSDK OS_GetResetParameter: returns the reset cause retained by the host
+/// boot state. A new host session starts with RESET_CLEAN (zero).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_GetResetParameter")]
+pub extern "C" fn os_get_reset_parameter() -> i32 {
+    RESET_PARAMETER.load(Ordering::Acquire) as i32
 }
 
 /// Limpa os contadores host ao construir uma sessão nova.
@@ -872,10 +1004,13 @@ pub unsafe extern "C" fn tp_get_calibrated_point(
 #[cfg(test)]
 mod tests {
     use super::{
-        bind_platinum_boot_api, ctrdg_init, ctrdg_is_existed_at_init, md5_digest, mix_entropy_word,
-        os_get_lock_id, os_get_low_entropy_data, os_release_lock_id,
-        platinum_boot_api_failure_count, pm_get_backlight, pm_init, pm_is_initialized,
-        with_active_session_mut,
+        bind_platinum_boot_api, card_is_pulled_out, comm_manager_check_reset_finished,
+        comm_manager_exit_or_reset, comm_manager_get_reset_type, comm_manager_is_connected_to_wifi,
+        comm_sys_update, ctrdg_init, ctrdg_is_existed_at_init, ctrdg_is_pulled_out, md5_digest,
+        mix_entropy_word, os_get_lock_id, os_get_low_entropy_data, os_get_reset_parameter,
+        os_release_lock_id, platinum_boot_api_failure_count, platinum_pm_backlight_state,
+        pm_force_to_power_off, pm_get_backlight, pm_init, pm_is_initialized, pm_set_backlight,
+        reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
@@ -963,6 +1098,23 @@ mod tests {
     }
 
     #[test]
+    fn host_cartridge_presence_matches_the_mounted_media_contract() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        reset_platinum_boot_api_state_for_session();
+
+        // Until CARD_Init validates the selected ROM and its ARM7 peer, the
+        // game must treat the primary cartridge as absent.
+        assert_eq!(card_is_pulled_out(), 1);
+
+        // The host platform has no Slot-2/GBA connector.
+        assert_eq!(ctrdg_is_pulled_out(), 0);
+        assert_eq!(platinum_boot_api_failure_count(), 0);
+        assert_eq!(os_get_reset_parameter(), 0);
+    }
+
+    #[test]
     fn pm_init_validates_the_arm7_backlight_utility_protocol() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
@@ -979,9 +1131,67 @@ mod tests {
         let mut top = -1;
         let mut bottom = -1;
         // SAFETY: both pointers reference valid writable PMBackLightSwitch outputs.
-        unsafe { pm_get_backlight(&mut top, &mut bottom) };
+        let result = unsafe { pm_get_backlight(&mut top, &mut bottom) };
+        assert_eq!(result, 0);
         assert_eq!((top, bottom), (1, 1));
         assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn pm_set_backlight_updates_the_arm7_session_device_over_pxi() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+        pm_init();
+        assert!(pm_is_initialized());
+
+        assert_eq!(pm_set_backlight(0, 0), 0);
+        assert_eq!(platinum_pm_backlight_state(), Some((false, true)));
+
+        assert_eq!(pm_set_backlight(1, 0), 0);
+        assert_eq!(platinum_pm_backlight_state(), Some((false, false)));
+
+        assert_eq!(pm_set_backlight(2, 1), 0);
+        assert_eq!(platinum_pm_backlight_state(), Some((true, true)));
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn pm_force_power_off_records_the_request_in_the_session_device() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+
+        let failures_before = platinum_boot_api_failure_count();
+        let _boot_binding = bind_platinum_boot_api(&mut session);
+        pm_init();
+        assert!(pm_is_initialized());
+
+        assert_eq!(pm_force_to_power_off(), 0);
+        assert_eq!(
+            with_active_session_mut(|active| active
+                .pxi_receive_service()
+                .pm_arm7_state()
+                .powered_off),
+            Some(true)
+        );
+        assert_eq!(platinum_boot_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn offline_communication_services_report_quiescent_state() {
+        assert_eq!(comm_manager_check_reset_finished(), 1);
+        assert_eq!(comm_manager_exit_or_reset(), 1);
+        assert_eq!(comm_manager_get_reset_type(), 0);
+        assert_eq!(comm_manager_is_connected_to_wifi(), 0);
+        assert_eq!(comm_sys_update(), 1);
     }
 
     #[test]

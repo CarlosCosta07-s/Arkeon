@@ -90,3 +90,48 @@ O shim Nitro agora inclui `<arkeon/ds_address.h>`, que declara `Arkeon_DsPtr` co
 O novo contrato é uma pré-condição para compilar as unidades de Platinum após a tradução auditada dos casts de endereço. Não é ainda essa tradução: nenhuma unidade original recebeu reescrita automática nesta etapa, e a simples declaração no header não torna um cast literal seguro. O preflight ainda exige `src/main.c`, `src/system.c`, `include/main.h` e `include/system.h`; o build atual não declara que esses arquivos foram compilados, ligados ou executados.
 
 A fixture C de `arkeon-ffi-probe` valida escrita na mesma sessão. A CI do commit desta atualização gráfica/de shim ainda está em execução; somente o commit com todos os jobs verdes pode ser tratado como validado. Depois da validação, o próximo trabalho deve ser a tradução sistemática e auditável dos callsites de ponteiro usados pelas unidades do boot, seguida do inventário e da implementação dos símbolos reais de `system.c`. Não avançar para `NitroMain` enquanto o contrato de ponteiros persistentes, MMIO e run-token não estiver fechado.
+
+## Auditoria reproduzível da closure de NitroMain (11/12/2026)
+
+A CI do PR [#1](https://github.com/CarlosCosta07-s/Arkeon/pull/1), execução [48691951768](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48691951768), executou `scripts/audit_nitromain_symbols.sh` depois da compilação do objeto `main_upstream.o`. Nesta revisão, o inventário separa referências presentes no objeto das funções realmente alcançáveis pelas relocações diretas a partir de `NitroMain`.
+
+### Resultado medido
+
+| Medida | Resultado |
+|---|---:|
+| Referências indefinidas diretas em `main_upstream.o` | 65 |
+| Resolvidas por outros membros de `arkeon-pokeplatinum` | 19 |
+| Externas à biblioteca Platinum | 46 |
+| Símbolos encontrados como exports em outros crates do workspace | 6 |
+| Símbolos sem definição encontrada nos arquivos estáticos/rlibs do workspace | 40 |
+| Funções internas alcançáveis no primeiro objeto | 13 |
+| Referências externas alcançáveis por relocações diretas | 64 |
+| Referências alcançáveis sem definição encontrada no workspace | 39 |
+
+Os seis exports do workspace encontrados pelo relatório são `CARD_TryWaitBackupAsync`, `OS_WaitIrq`, `PAD_DetectFold`, `PM_GetBackLight`, `SysTaskManager_ExecuteTasks` e `Timer_Start`. A presença de um nome no arquivo estático/rlib é somente uma correspondência de símbolo: antes de ligar o entrypoint, ainda é necessário verificar assinatura, ABI, ownership e se o binding aponta para a mesma sessão `GameRuntime`.
+
+### Referências alcançáveis ainda sem definição
+
+O primeiro grafo de relocações aponta estes símbolos como pendentes:
+
+- **SaveData:** `SaveData_Init`, `SaveData_Ptr`, `SaveData_BackupExists`, `SaveData_GetChatotCry`, `SaveData_GetOptions` e `SaveData_SaveStateCancel`.
+- **Aplicações e overlays:** `Overlay_LoadByID`, `Overlay_UnloadByID`, `gOpeningCutsceneAppTemplate`, `SDK_OVERLAY_game_opening_ID` e `SDK_OVERLAY_game_start_ID`.
+- **Áudio:** `SoundSystem_Init` e `SoundSystem_Tick`.
+- **Frame, comunicação e transições:** `CommSys_Update`, `CommManager_CheckResetFinished`, `CommManager_ExitOrReset`, `CommManager_GetResetType`, `CommManager_IsConnectedToWifi`, `CommSys_Update`, `BrightnessController_ResetAllControllers`, `BrightnessController_Update`, `ExecScreenFade`, `SetScreenColorBrightness`, `PlayTime_FlagNotStarted` e `PlayTime_IncrementTimer`.
+- **Cartucho, energia e reinicialização:** `CARD_IsPulledOut`, `CTRDG_IsPulledOut`, `PM_ForceToPowerOff`, `PM_GoSleepMode`, `PM_SetBackLight`, `OS_GetResetParameter` e `OS_ResetSystem`.
+- **Fluxos de erro e helpers externos:** `AfterSleep`, `BeforeSleep`, `NetworkError_DisplayNetworkError`, `sub_02038FFC`, `sub_02039A64` e `sub_0209A74C`.
+
+O relatório também encontra símbolos de runtime C, como `abort` e `__stack_chk_fail`, que precisam ser resolvidos pela configuração de link do host. A lista acima é a closure de primeiro objeto: não segue callbacks indiretos, tabelas de funções externas nem dependências transitivas dos objetos chamados. Portanto, 39 é um limite inferior medido para a closure ausente, não o total final de símbolos necessários.
+
+### Consequências para a próxima implementação
+
+1. **SaveData primeiro:** conectar a estrutura C original a uma sessão de backup/save real. A SaveTable tem 38 tamanhos medidos, mas somente 27 inicializadores foram isolados com dependências e comportamento testados. Os 11 restantes não devem ser declarados seguros por meio de stubs: alguns atualizam checksums, dependem do singleton `SaveData_Ptr`, DWC ou carregamento de texto.
+2. **Overlay depois:** a resolução de IDs, catálogo de fontes e staging de imagem/BSS já existem no Rust, mas isso não equivale a `Overlay_LoadByID` funcional. Ainda faltam a ponte C, a residência vinculada à sessão persistente e a ligação das unidades de código nativas necessárias aos templates de aplicação.
+3. **Áudio e frame:** integrar `SoundSystem_Init/Tick` ao runtime SDAT/SSEQ e ligar as transições de brilho/comunicação ao frame producer/consumer real. Não executar um segundo loop paralelo ao loop original de Platinum.
+4. **Somente então ativar NitroMain:** a declaração de `OS_ResetSystem(s32)` adicionada ao shim resolve o contrato de compilação C, mas não implementa reinicialização no host. `NitroMain` continua compilado dentro do arquivo estático e ainda não é chamado pelo aplicativo.
+
+### Validação da plataforma
+
+Na execução 48691951768, Linux, Windows e SDL3/OpenGL concluíram com sucesso os testes, Clippy, probes de ABI e a compilação do host. O job Android arm64 ainda estava executando a compilação da biblioteca nativa no momento deste registro; o APK de diagnóstico não representa uma versão jogável de Platinum.
+
+**Estado declarado:** `NitroMain` compilável como objeto host; closure de link incompleta; execução real ainda não iniciada. Nenhum dos números deste relatório é uma afirmação de que o jogo já abriu.

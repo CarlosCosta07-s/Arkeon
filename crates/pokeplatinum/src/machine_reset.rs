@@ -44,6 +44,15 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
+    // Estado BSS do gerenciador PlayTime original (play_time_manager.c).
+    ("sStarted", UnitGlobalReset::ClearedByMachineReset),
+    ("sDummy", UnitGlobalReset::ClearedByMachineReset),
+    ("sLastTimestamp", UnitGlobalReset::ClearedByMachineReset),
+    ("sCurrentTimestamp", UnitGlobalReset::ClearedByMachineReset),
+    ("sPlayTime", UnitGlobalReset::ClearedByMachineReset),
+    // Controladores originais de brilho para os engines 2D principal/secundário.
+    ("controllerMain", UnitGlobalReset::ClearedByMachineReset),
+    ("controllerSub", UnitGlobalReset::ClearedByMachineReset),
     // Fluxo LCRNG original de math_util.c.
     ("sLCRNGState", UnitGlobalReset::ClearedByMachineReset),
     // Estado MT19937 original de math_util.c.
@@ -70,6 +79,22 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     (
         "sSaveComplete",
         UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    // Tabelas de aplicação declaradas const no game_start.c original.
+    // Seus ponteiros de função recebem relocação no carregamento do processo,
+    // mas o código do jogo somente lê os templates; não são BSS nem estado
+    // transitório e precisam permanecer intactos durante reset de máquina.
+    (
+        "gGameStartLoadSaveAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gGameStartNewSaveAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gGameStartRowanIntroAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
     ),
     // Tabela de entradas da SaveTable: somente leitura na prática.
     ("gSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
@@ -106,6 +131,8 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals();
+    fn Arkeon_Pokeplatinum_ResetBrightnessControllerGlobals();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -129,6 +156,8 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
+        Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals();
+        Arkeon_Pokeplatinum_ResetBrightnessControllerGlobals();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }

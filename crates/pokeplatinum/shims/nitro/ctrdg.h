@@ -5,5 +5,6 @@
 
 void CTRDG_Init(void);
 BOOL CTRDG_IsExistedAtInit(void);
+BOOL CTRDG_IsPulledOut(void);
 
 #endif

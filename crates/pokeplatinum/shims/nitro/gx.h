@@ -106,6 +106,8 @@ void GX_VBlankIntr(BOOL enable);
 void GX_HBlankIntr(BOOL enable);
 void G3X_Reset(void);
 void G3_SwapBuffers(GXSortMode sort_mode, GXBufferMode buffer_mode);
+void G2_SetBlendBrightness(int plane_mask, int brightness);
+void G2S_SetBlendBrightness(int plane_mask, int brightness);
 
 typedef enum GXDispMode {
     GX_DISPMODE_GRAPHICS = 0x01,
