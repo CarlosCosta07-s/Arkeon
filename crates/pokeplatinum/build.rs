@@ -4381,6 +4381,39 @@ fn main() {
     .unwrap_or_else(|error| panic!("enum C de espécies upstream não pôde ser gerado: {error}"));
     for (source, header, enum_name, guard) in [
         (
+            "first_arrival_to_zones.txt",
+            "first_arrival_to_zones.h",
+            "FirstArrivalToZone",
+            "ARKEON_GENERATED_FIRST_ARRIVAL_TO_ZONES_H",
+        ),
+        (
+            "pokemon_contest_types.txt",
+            "pokemon_contest_types.h",
+            "PokemonContestType",
+            "ARKEON_GENERATED_POKEMON_CONTEST_TYPES_H",
+        ),
+        (
+            "villa_furniture_type.txt",
+            "villa_furniture_type.h",
+            "VillaFurnitureType",
+            "ARKEON_GENERATED_VILLA_FURNITURE_TYPE_H",
+        ),
+    ] {
+        let source_path = upstream_root.join("generated").join(source);
+        println!("cargo:rerun-if-changed={}", source_path.display());
+        write_c_enum_header(
+            &source_path,
+            &out_dir,
+            header,
+            enum_name,
+            guard,
+        )
+        .unwrap_or_else(|error| {
+            panic!("enum {enum_name} gerado do upstream não pôde ser preparado: {error}")
+        });
+    }
+    for (source, header, enum_name, guard) in [
+        (
             "pokemon_stats.txt",
             "pokemon_stats.h",
             "PokemonStat",
