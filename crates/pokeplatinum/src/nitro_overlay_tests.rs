@@ -237,9 +237,7 @@ fn typed_rust_bridge_rejects_wrong_processor_and_non_contiguous_ids() {
     let arm7 = parse_y9_table(&table, OverlayProcessor::Arm7);
     assert_eq!(
         crate::nitro_overlay::install_arm9_overlay_table(&arm7),
-        Err(crate::nitro_overlay::OverlayTableInstallError::WrongProcessor(
-            OverlayProcessor::Arm7
-        ))
+        Err(crate::nitro_overlay::OverlayTableInstallError::WrongProcessor(OverlayProcessor::Arm7))
     );
 
     let mut out_of_order = synthetic_table(3);
@@ -248,10 +246,12 @@ fn typed_rust_bridge_rejects_wrong_processor_and_non_contiguous_ids() {
     unsafe { Arkeon_NitroOverlay_Reset() };
     assert_eq!(
         crate::nitro_overlay::install_arm9_overlay_table(&parsed),
-        Err(crate::nitro_overlay::OverlayTableInstallError::NonContiguousId {
-            index: 0,
-            actual: 1,
-        })
+        Err(
+            crate::nitro_overlay::OverlayTableInstallError::NonContiguousId {
+                index: 0,
+                actual: 1,
+            }
+        )
     );
     assert_eq!(unsafe { Arkeon_NitroOverlay_LastError() }, ERR_NO_TABLE);
 }
