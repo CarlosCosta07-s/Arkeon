@@ -2992,7 +2992,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
         generated_unit.push('\n');
         let mut init_body = extract_c_function_named(&source, init_function)?;
 
-
+        match init_function.as_str() {
             "MiscSaveBlock_Init" => {
                 replace_upstream_once(
                     &mut init_body,
@@ -3019,7 +3019,6 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                     "EasyChatWord_FromBankAndEntry de MiscSaveBlock_Init",
                 )?;
             }
-        match init_function.as_str() {
             "TVBroadcast_Init" => replace_upstream_once(
                 &mut init_body,
                 "SaveData_SetChecksum(SAVE_TABLE_ENTRY_TV_BROADCAST);",
