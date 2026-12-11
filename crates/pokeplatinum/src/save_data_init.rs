@@ -169,9 +169,8 @@ impl SaveDataInitEmptySession {
             return None;
         }
         // SAFETY: storage permanece vivo enquanto self existir.
-        let size = unsafe {
-            Arkeon_SaveData_ClearProbe_GetPageSize(self.storage.as_ptr(), data_id)
-        } as usize;
+        let size = unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(self.storage.as_ptr(), data_id) }
+            as usize;
         (size > 0).then_some(size)
     }
 
