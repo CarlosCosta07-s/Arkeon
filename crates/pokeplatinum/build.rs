@@ -5253,6 +5253,118 @@ int Arkeon_Pokeplatinum_StringStorageProbe(void)
     Ok(generated_path)
 }
 
+/// Compila os entrypoints originais de PCBoxes sobre BoxPokemon/MessageLoader
+/// já presentes no arquivo nativo. A unidade só é puxada pelo linker quando
+/// o runtime ou o harness de integração chama seu wrapper.
+fn write_upstream_pc_boxes_init_unit(
+    source_path: &Path,
+    out_dir: &Path,
+) -> Result<PathBuf, String> {
+    let source = fs::read_to_string(source_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", source_path.display()))?;
+    if source.len() > 256 * 1024 {
+        return Err("pc_boxes.c excede o limite de extração".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", source_path.display());
+
+    let mut generated = String::from(
+        r#"/* Generated from pret/pokeplatinum src/pc_boxes.c.
+ * Upstream revision: 79f40c44924565dc1e88a498db9728f633dabe01.
+ * PCBoxes_Init and PCBoxes_InitInternal retain their original function bodies.
+ */
+#include <nitro.h>
+#include <stddef.h>
+#include <string.h>
+
+#include "constants/heap.h"
+#include "constants/narc.h"
+#include "text_banks.h"
+#include "pc_boxes.h"
+#include "message.h"
+#include "pokemon.h"
+#include "savedata.h"
+#include "real_text_banks/res/text/bank/pokemon_storage_system.h"
+
+"#,
+    );
+
+    generated.push_str(&extract_c_function(
+        &source,
+        "static void PCBoxes_InitInternal(PCBoxes *pcBoxes)",
+    )?);
+    generated.push_str("\n\n");
+    generated.push_str(&extract_c_function(
+        &source,
+        "void PCBoxes_Init(PCBoxes *pcBoxes)",
+    )?);
+    generated.push_str(
+        r#"
+
+u32 Arkeon_PCBoxes_Init_SizeOf(void)
+{
+    return (u32)sizeof(PCBoxes);
+}
+
+u32 Arkeon_PCBoxes_Init_AlignOf(void)
+{
+    return (u32)_Alignof(PCBoxes);
+}
+
+u32 Arkeon_PCBoxes_StorageTextBankId(void)
+{
+    return (u32)TEXT_BANK_POKEMON_STORAGE_SYSTEM;
+}
+
+void Arkeon_PCBoxes_Init_Run(void *storage)
+{
+    PCBoxes_Init((PCBoxes *)storage);
+}
+
+/* The expected names are supplied by the synthetic MessageBank fixture.
+ * Every BoxPokemon is compared with the result of the original initializer,
+ * avoiding assumptions about the encrypted zero-state byte pattern.
+ */
+int Arkeon_PCBoxes_Init_Validate(
+    const void *storage,
+    const charcode_t expectedNames[MAX_PC_BOXES][PC_BOX_NAME_BUFFER_LEN])
+{
+    const PCBoxes *pcBoxes = (const PCBoxes *)storage;
+    BoxPokemon expectedBoxPokemon;
+    u32 boxID;
+    u32 monID;
+
+    if (pcBoxes == NULL || expectedNames == NULL
+        || pcBoxes->currentBoxID != 0
+        || pcBoxes->unlockedWallpapers != 0) {
+        return 0;
+    }
+
+    BoxPokemon_Init(&expectedBoxPokemon);
+    for (boxID = 0; boxID < MAX_PC_BOXES; boxID++) {
+        if (pcBoxes->wallpapers[boxID] != boxID % MAX_DEFAULT_WALLPAPERS
+            || memcmp(pcBoxes->names[boxID], expectedNames[boxID],
+                      sizeof(pcBoxes->names[boxID])) != 0) {
+            return 0;
+        }
+        for (monID = 0; monID < MAX_MONS_PER_BOX; monID++) {
+            if (memcmp(&pcBoxes->boxMons[boxID][monID], &expectedBoxPokemon,
+                       sizeof(expectedBoxPokemon)) != 0) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+"#,
+    );
+
+    let generated_path = out_dir.join("platinum_pc_boxes_init.c");
+    fs::write(&generated_path, generated)
+        .map_err(|error| format!("não foi possível gerar PCBoxes_Init original: {error}"))?;
+    println!("cargo:rerun-if-changed={}", generated_path.display());
+    Ok(generated_path)
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -6277,6 +6389,11 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
             .unwrap_or_else(|error| {
                 panic!("rotinas String_* originais de Platinum não puderam ser preparadas: {error}")
             });
+    let pc_boxes_init_unit =
+        write_upstream_pc_boxes_init_unit(&upstream_source_dir.join("pc_boxes.c"), &out_dir)
+            .unwrap_or_else(|error| {
+                panic!("PCBoxes_Init original não pôde ser preparado: {error}")
+            });
 
     let mut native_build = cc::Build::new();
     native_build
@@ -6302,6 +6419,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/charcode_upstream.c")
         .file("src/font_manager_upstream.c")
         .file(string_upstream_unit)
+        .file(pc_boxes_init_unit)
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
