@@ -4531,6 +4531,7 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
             .split('(')
             .next()
             .and_then(|prefix| prefix.split_whitespace().last())
+            .map(|name| name.trim_start_matches('*'))
             .ok_or_else(|| format!("assinatura SaveData incompleta: {signature}"))?;
         let mut function = extract_c_function_named(&savedata_source, function_name)?;
         match function_name {
