@@ -9,7 +9,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use arkeon_cartridge::{NdsOverlayTable, NitroFs, NitroFsError, OverlayProcessor};
+use arkeon_cartridge::{NdsOverlayTable, NitroFs, NitroFsError};
 
 use crate::data_vfs::DataVfs;
 use crate::nitro_fs_archive_registry::FsArchiveTokenRegistry;
@@ -391,7 +391,7 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
 pub(crate) mod tests {
     use std::io::Cursor;
 
-    use arkeon_cartridge::crc16_nintendo_ds;
+    use arkeon_cartridge::{OverlayProcessor, crc16_nintendo_ds};
 
     use crate::nitro_fs_file_registry::{FsFileAddress, NitroFsFileRegistryError};
 
@@ -435,7 +435,7 @@ pub(crate) mod tests {
         image
     }
 
-    fn synthetic_rom_with_arm9_overlay() -> Vec<u8> {
+    pub(crate) fn synthetic_rom_with_arm9_overlay() -> Vec<u8> {
         const OVERLAY_TABLE_OFFSET: usize = 0x210;
         const OVERLAY_TABLE_SIZE: usize = 32;
         const IMAGE_END: usize = OVERLAY_TABLE_OFFSET + OVERLAY_TABLE_SIZE;
