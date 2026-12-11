@@ -44,6 +44,12 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Ponteiro global da unidade original de RecordMixedRNG_Init.
     ("sRNGCollection", UnitGlobalReset::ClearedByMachineReset),
+    // Estado BSS do gerenciador PlayTime original (play_time_manager.c).
+    ("sStarted", UnitGlobalReset::ClearedByMachineReset),
+    ("sDummy", UnitGlobalReset::ClearedByMachineReset),
+    ("sLastTimestamp", UnitGlobalReset::ClearedByMachineReset),
+    ("sCurrentTimestamp", UnitGlobalReset::ClearedByMachineReset),
+    ("sPlayTime", UnitGlobalReset::ClearedByMachineReset),
     // Fluxo LCRNG original de math_util.c.
     ("sLCRNGState", UnitGlobalReset::ClearedByMachineReset),
     // Estado MT19937 original de math_util.c.
@@ -122,6 +128,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -145,6 +152,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
+        Arkeon_Pokeplatinum_ResetPlayTimeManagerGlobals();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }
