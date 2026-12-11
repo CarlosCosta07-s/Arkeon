@@ -31,8 +31,8 @@ fn rust_scope_binds_original_save_data_and_restores_on_drop() {
     let size = unsafe { Arkeon_SaveData_SizeOf() } as usize;
     let words = size.div_ceil(core::mem::size_of::<u64>());
     let mut storage = vec![0_u64; words];
-    let save_data = NonNull::new(storage.as_mut_ptr().cast::<c_void>())
-        .expect("aligned SaveData test storage");
+    let save_data =
+        NonNull::new(storage.as_mut_ptr().cast::<c_void>()).expect("aligned SaveData test storage");
 
     assert_eq!(
         unsafe {
