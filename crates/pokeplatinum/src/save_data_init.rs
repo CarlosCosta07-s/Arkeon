@@ -1,8 +1,8 @@
-//! Dono do objeto \`SaveData\` retornado pelo inicializador original de Platinum.
+//! Dono do objeto `SaveData` retornado pelo inicializador original de Platinum.
 //!
 //! Esta implementação cobre, deliberadamente, somente um backup que o
-//! \`SaveData_LoadCheck\` original classifica como vazio. Uma pré-verificação
-//! executa primeiro o mesmo \`LoadCheck\` em uma alocação temporária; saves
+//! `SaveData_LoadCheck` original classifica como vazio. Uma pré-verificação
+//! executa primeiro o mesmo `LoadCheck` em uma alocação temporária; saves
 //! Ok/Corrupt/Error são recusados antes que o inicializador parcial possa
 //! alcançar os caminhos de recuperação ainda não integrados.
 
@@ -14,7 +14,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::savedata_session::SaveDataThreadBinding;
 
-/// Quantidade de páginas de \`gSaveTable\` na revisão Platinum fixada.
+/// Quantidade de páginas de `gSaveTable` na revisão Platinum fixada.
 pub const SAVE_DATA_INIT_PAGE_COUNT: u32 = 38;
 
 unsafe extern "C" {
@@ -59,10 +59,10 @@ impl std::error::Error for SaveDataInitError {}
 
 /// Objeto SaveData nativo alocado no heap Platinum e inicializado pelo corpo C original.
 ///
-/// O objeto não pode ser enviado entre threads: as rotinas C que o consomem usam
-/// bindings TLS e o heap Platinum é parte da máquina host corrente. O Drop chama
-/// Heap_Free; portanto, o runtime deve liberar esta sessão antes de resetar os
-/// heaps Platinum.
+/// O objeto não pode ser compartilhado simultaneamente. Pode ser transferido
+/// exclusivamente entre threads quando nenhum binding TLS está ativo; o
+/// GameRuntime serializa sua posse e operações por Mutex. O Drop chama Heap_Free,
+/// portanto o runtime deve liberar esta sessão antes de resetar os heaps Platinum.
 pub struct SaveDataInitEmptySession {
     storage: NonNull<c_void>,
     load_result: i32,
