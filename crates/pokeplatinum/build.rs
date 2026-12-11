@@ -4060,6 +4060,55 @@ fn validate_platinum_native_entry_sources(
     Ok(())
 }
 
+/// Gera `arkeon/platinum_overlay_ids.h` com `ARKEON_FS_OVERLAY_ID_<nome>` para
+/// cada seção ARM9 do catálogo validado. O valor é a ordem makelcf
+/// (`list->num++` por bloco `Overlay`), o mesmo ID que o NitroSDK grava em
+/// `SDK_OVERLAY_<nome>_ID`; ver `docs/OVERLAY_RUNTIME.md`.
+fn write_platinum_overlay_id_header(catalog_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(catalog_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", catalog_path.display()))?;
+    let mut header = String::from(
+        "/* Gerado por crates/pokeplatinum/build.rs a partir de overlay_sources.tsv. */\n\
+         #ifndef ARKEON_PLATINUM_OVERLAY_IDS_H\n\
+         #define ARKEON_PLATINUM_OVERLAY_IDS_H\n\n",
+    );
+    let mut expected = 0u32;
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.first() != Some(&"section") {
+            continue;
+        }
+        if fields.len() != 4 {
+            return Err(format!("linha section malformada: {line}"));
+        }
+        let order: u32 = fields[1]
+            .parse()
+            .map_err(|_| format!("ordem LSF inválida: {line}"))?;
+        if order != expected {
+            return Err(format!(
+                "ordem LSF fora de sequência em {line}; esperado {expected}"
+            ));
+        }
+        let name = fields[2];
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(format!("nome de overlay inválido para C: {name}"));
+        }
+        header.push_str(&format!("#define ARKEON_FS_OVERLAY_ID_{name} {order}u\n"));
+        expected += 1;
+    }
+    if expected == 0 {
+        return Err("catálogo sem seções".to_owned());
+    }
+    header.push_str(&format!(
+        "\n#define ARKEON_FS_OVERLAY_COUNT {expected}u\n\n#endif\n"
+    ));
+    let directory = out_dir.join("arkeon");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("não foi possível criar {}: {error}", directory.display()))?;
+    fs::write(directory.join("platinum_overlay_ids.h"), header)
+        .map_err(|error| format!("não foi possível gravar platinum_overlay_ids.h: {error}"))
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -4249,6 +4298,10 @@ fn main() {
     let vars_flags_header_path = upstream_include_dir.join("vars_flags.h");
     let out_dir =
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"));
+
+    write_platinum_overlay_id_header(&catalog_path, &out_dir).unwrap_or_else(|error| {
+        panic!("IDs FSOverlayID de Platinum não puderam ser gerados: {error}")
+    });
 
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
@@ -4898,6 +4951,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/main_upstream.c")
         .file("src/game_start_upstream.c")
         .file("src/overlay_manager_upstream.c")
+        .file("src/game_overlay_upstream.c")
+        .file("src/nitro_fs_overlay.c")
+        .file("src/native_overlay_modules.c")
         .file("src/narc_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")

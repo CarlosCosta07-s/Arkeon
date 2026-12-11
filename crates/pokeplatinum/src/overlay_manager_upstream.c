@@ -186,3 +186,85 @@ int Arkeon_ApplicationManager_RunLifecycleProbe(void *expectedArgs, u32 *results
     ApplicationManager_Free(appMan);
     return 0;
 }
+
+/*
+ * Overlay-backed lifecycle probe. The template names a real FSOverlayID, so
+ * the original ApplicationManager_Exec takes its LOAD branch
+ * (Overlay_LoadByID with OVERLAY_LOAD_ASYNC) and its EXIT branch
+ * (Overlay_UnloadByID), both served by the original game_overlay.c over the
+ * Arkeon NitroSDK overlay layer. The callbacks observe residency through the
+ * argument block:
+ *   observed[0] init calls, observed[1] main calls, observed[2] exit calls,
+ *   observed[3] overlay resident in every init/main/exit call (1/0),
+ *   observed[4] overlay ID passed by the probe.
+ */
+static void Arkeon_AppManagerOverlayProbeObserve(ApplicationManager *appMan, int slot)
+{
+    u32 *observed = (u32 *)ApplicationManager_Args(appMan);
+
+    observed[slot]++;
+    if (!Arkeon_NitroOverlay_IsResident(observed[4])) {
+        observed[3] = 0;
+    }
+}
+
+static BOOL Arkeon_AppManagerOverlayProbeInit(ApplicationManager *appMan, int *state)
+{
+    (void)state;
+    Arkeon_AppManagerOverlayProbeObserve(appMan, 0);
+    return TRUE;
+}
+
+static BOOL Arkeon_AppManagerOverlayProbeMain(ApplicationManager *appMan, int *state)
+{
+    (void)state;
+    Arkeon_AppManagerOverlayProbeObserve(appMan, 1);
+    return TRUE;
+}
+
+static BOOL Arkeon_AppManagerOverlayProbeExit(ApplicationManager *appMan, int *state)
+{
+    (void)state;
+    Arkeon_AppManagerOverlayProbeObserve(appMan, 2);
+    return TRUE;
+}
+
+/*
+ * Runs ApplicationManager_Exec until it reports completion (at most 16
+ * steps). Returns the step count that returned TRUE (1-based), or a negative
+ * value on setup failure / no completion. resident_after receives the
+ * overlay residency after ApplicationManager_Free.
+ */
+int Arkeon_ApplicationManager_RunOverlayProbe(u32 overlayID, u32 *observed, u32 *resident_after)
+{
+    ApplicationManagerTemplate probeTemplate;
+    ApplicationManager *appMan;
+    int step;
+    int finishedAt = -2;
+
+    if (observed == NULL || resident_after == NULL) {
+        return -1;
+    }
+    memset(observed, 0, sizeof(u32) * 5);
+    observed[3] = 1;
+    observed[4] = overlayID;
+
+    probeTemplate.init = Arkeon_AppManagerOverlayProbeInit;
+    probeTemplate.main = Arkeon_AppManagerOverlayProbeMain;
+    probeTemplate.exit = Arkeon_AppManagerOverlayProbeExit;
+    probeTemplate.overlayID = overlayID;
+
+    appMan = ApplicationManager_New(&probeTemplate, observed, HEAP_ID_SYSTEM);
+    if (appMan == NULL) {
+        return -3;
+    }
+    for (step = 1; step <= 16; step++) {
+        if (ApplicationManager_Exec(appMan)) {
+            finishedAt = step;
+            break;
+        }
+    }
+    ApplicationManager_Free(appMan);
+    *resident_after = Arkeon_NitroOverlay_IsResident(overlayID) ? 1u : 0u;
+    return finishedAt;
+}

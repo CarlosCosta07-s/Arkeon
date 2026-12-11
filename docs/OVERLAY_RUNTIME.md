@@ -12,7 +12,7 @@ O build host agora inclui a implementação upstream de `src/overlay_manager.c` 
 
 A fixture chama `ApplicationManager_New`, `ApplicationManager_NewData`, `ApplicationManager_Args`, `ApplicationManager_Data`, `ApplicationManager_FreeData`, cinco passos de `ApplicationManager_Exec` e `ApplicationManager_Free`. Ela confirma duas etapas INIT, duas MAIN, uma EXIT, a passagem LOAD→INIT→MAIN→EXIT, identidade do argumento e liberação de dados. Os callbacks de teste recebem seus contadores por `ApplicationManager_Args`, evitando novas globais C mutáveis.
 
-O template usa `FS_OVERLAY_ID_NONE`. Assim, o teste **não** executa os ramos originais que chamariam `Overlay_LoadByID` e `Overlay_UnloadByID`. Esses símbolos continuam ausentes do runtime host e nenhum template de `game_opening` ou `game_start` foi carregado. Este marco comprova a máquina de estados do manager, não o loader de overlays nem o boot da aplicação.
+O primeiro probe usa `FS_OVERLAY_ID_NONE`. Um segundo probe (`Arkeon_ApplicationManager_RunOverlayProbe`) usa o FSOverlayID real de `game_start` e exercita os ramos LOAD/EXIT originais por meio do loader descrito na seção seguinte.
 
 CI: [#48681680169](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48681680169), Linux, Windows, SDL3/OpenGL e Android arm64 passaram por compilação/testes. O APK gerado continua sendo apenas o shell NativeActivity diagnóstico.
 
@@ -80,6 +80,21 @@ O terceiro argumento aceita `-` para ler o inventário POSIX diretamente da entr
 
 
 O registro ainda não guarda ponteiros de função nem chama o símbolo do host. host_symbol é o nome esperado do link nativo, para permitir que uma etapa futura valide o símbolo real e implemente um trampoline com assinatura/ABI conhecida. Chamadas com assinatura desconhecida não são convertidas em fn() genérico. Também não há execução de bytes ARM, alteração de permissões de memória ou conversão de endereço guest em ponteiro do host. Os nomes host usados nos testes são fixtures sintéticas; ainda não existe um manifesto de entradas de função real gerado pelo link de Platinum nem uma checagem de que esses símbolos já existem no executável.
+
+## Loader de overlays nativo (11/12/2026)
+
+**Referência Eidos:** `Project-Holon/eidos` main `c2624cf264163c4746adf4f370f443485cc692a9` (10/12/2026), `sdk/overlay.c` e `sdk/overlay.h`. Comportamento adotado: a entrada da tabela y9 descreve a janela de RAM do overlay; um overlay compilado no executável fica residente depois de restaurar suas globais graváveis e executar seus inicializadores estáticos; overlays que compartilham RAM se expulsam; carregar um overlay ausente do build para na carga com diagnóstico, nunca salta para código inexistente.
+
+**Adaptação Platinum e origem:**
+- `src/game_overlay.c` original (Overlay_LoadByID, Overlay_UnloadByID, Overlay_GetLoadDestination, tabelas de 8 slots por região Main/ITCM/DTCM) é compilado sem alterações por `src/game_overlay_upstream.c`. O caminho `OVERLAY_LOAD_ASYNC`, usado pelo ApplicationManager, abre um FSFile para a leitura assíncrona da imagem; como não há imagem a copiar, nesta unidade apenas `FS_InitFile`/`FS_LoadOverlayImageAsync`/`FS_WaitAsync`/`FS_CloseFile` são ligados a um contrato de arquivo exclusivo de overlay, cuja "leitura" é `FS_LoadOverlayImage` concluída antes do retorno. O FS da ROM não é substituído.
+- `src/nitro_fs_overlay.c` (código próprio do Arkeon) implementa a superfície libfs: `FS_LoadOverlayInfo`, `FS_LoadOverlayImage`, `FS_StartOverlay`, `FS_EndOverlay`, `FS_UnloadOverlayImage`, `FS_LoadOverlay`, `FS_UnloadOverlay`, `FS_SetDefaultDMA`/`FS_GetDefaultDMA`. A tabela y9 é instalada pelo host com `Arkeon_NitroOverlay_InstallTable` a partir do cartucho do usuário (IDs em ordem; janela dentro de 32 bits). Falhas (sem tabela, ID inexistente, ARM7, overlay fora do build) retornam FALSE com código e diagnóstico em `Arkeon_NitroOverlay_LastError/LastDiagnosis`.
+- `src/native_overlay_modules.c` lista os overlays cujas unidades estão no executável. Hoje: `game_start` (ID 57), sem globais graváveis nem NitroStaticInit. Um overlay só entra na lista quando todas as unidades da seção LSF estiverem compiladas e seu `reset_globals` restaurar todas as globais graváveis.
+- `FS_OVERLAY_ID(nome)` expande para `ARKEON_FS_OVERLAY_ID_<nome>`, gerado pelo `build.rs` em `arkeon/platinum_overlay_ids.h` a partir de `overlay_sources.tsv` (ordem makelcf). É uma constante inteira, válida nos templates `static const` de 64 bits. `FS_GetOverlayAddress` devolve o endereço DS como `u32`: endereços guest nunca são ponteiros host.
+- Reset de máquina: `Unk_021BF370` (BSS de game_overlay.c) e o estado do registro são restaurados por `reset_unit_globals_for_machine_reset`.
+
+**Verificação:** `nitro_overlay_tests` (9 testes) cobre cópia da entrada y9 e do FSFileID, recusa sem tabela/ID inexistente/ARM7, recusa de `game_opening` (77) por não estar no build, validação de instalação, carga/descarga/recarga de `game_start` pelo `game_overlay.c` original, classificação ITCM/DTCM/Main e o ciclo completo do `ApplicationManager` original com o overlay residente em INIT/MAIN/EXIT e descarregado após EXIT. Tabelas y9 sintéticas; a integração com a tabela lida da ROM pelo `GameRuntime` ainda não está ligada.
+
+**Pendente:** ligar `Arkeon_NitroOverlay_InstallTable` à tabela ARM9 do cartucho no `GameRuntime`; compilar `game_opening` (ov77) e os demais overlays da aplicação inicial.
 
 ## Limites explícitos
 

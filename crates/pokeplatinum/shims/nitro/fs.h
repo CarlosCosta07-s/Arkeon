@@ -8,7 +8,6 @@
 #include <nitro/fs/file.h>
 #include <nitro/fs/archive.h>
 #include <nitro/types.h>
-
-typedef u32 FSOverlayID;
+#include <nitro/fs/overlay.h>
 
 #endif

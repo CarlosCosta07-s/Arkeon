@@ -112,6 +112,23 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "gGameStartLoadSaveAppTemplate",
         UnitGlobalReset::NeverWrittenInitializedData,
     ),
+    // game_overlay.c: tabelas de overlays carregados por região (BSS no DS).
+    ("Unk_021BF370", UnitGlobalReset::ClearedByMachineReset),
+    // nitro_fs_overlay.c: tabela y9 instalada, residência, DMA padrão e
+    // diagnóstico; `Arkeon_NitroOverlay_Reset` restaura todos (sDefaultDma
+    // volta a FS_DMA_NOT_USE, o valor da imagem).
+    ("sOverlayTable", UnitGlobalReset::ClearedByMachineReset),
+    ("sOverlayCount", UnitGlobalReset::ClearedByMachineReset),
+    ("sOverlayResident", UnitGlobalReset::ClearedByMachineReset),
+    ("sDefaultDma", UnitGlobalReset::ClearedByMachineReset),
+    ("sLastError", UnitGlobalReset::ClearedByMachineReset),
+    ("sLastDiagnosis", UnitGlobalReset::ClearedByMachineReset),
+    // native_overlay_modules.c: tabela const de módulos com ponteiros
+    // (dados relocados), somente lida.
+    (
+        "gArkeonNativeOverlayModules",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
 ];
 
 #[allow(unsafe_code)]
@@ -121,6 +138,8 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+    fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -144,6 +163,8 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
+        Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+        Arkeon_NitroOverlay_Reset();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }

@@ -9,6 +9,8 @@
 pub use arkeon_ds_sdk_compat as nitro_memory_services;
 
 pub mod machine_reset;
+#[cfg(test)]
+mod nitro_overlay_tests;
 pub mod overlay_catalog;
 pub mod pokedex_height;
 #[cfg(test)]
@@ -4915,11 +4917,10 @@ mod application_manager_native_tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    /// Shared with the overlay tests, which drive the same C manager globals.
+    pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
     static HEAP_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
     static HEAP_FREES: AtomicUsize = AtomicUsize::new(0);
-    static OVERLAY_LOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
-    static OVERLAY_UNLOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
 
     unsafe extern "C" {
         fn malloc(size: usize) -> *mut c_void;
@@ -4949,26 +4950,11 @@ mod application_manager_native_tests {
         }
     }
 
-    // The probe template has overlayID = FS_OVERLAY_ID_NONE, so these paths
-    // must remain untouched. The stubs exist only to satisfy the C linker.
-    #[unsafe(no_mangle)]
-    pub extern "C" fn Overlay_LoadByID(_overlay_id: u32, _load_type: i32) -> i32 {
-        OVERLAY_LOAD_CALLS.fetch_add(1, Ordering::Relaxed);
-        0
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn Overlay_UnloadByID(_overlay_id: u32) {
-        OVERLAY_UNLOAD_CALLS.fetch_add(1, Ordering::Relaxed);
-    }
-
     #[test]
     fn original_platinum_application_manager_runs_init_main_exit_and_owns_data() {
         let _guard = TEST_LOCK.lock().expect("lock ApplicationManager ABI probe");
         HEAP_ALLOCATIONS.store(0, Ordering::Relaxed);
         HEAP_FREES.store(0, Ordering::Relaxed);
-        OVERLAY_LOAD_CALLS.store(0, Ordering::Relaxed);
-        OVERLAY_UNLOAD_CALLS.store(0, Ordering::Relaxed);
 
         let mut callback_counts = [0_u32; 3];
         let mut results = [0_u32; 10];
@@ -4990,7 +4976,5 @@ mod application_manager_native_tests {
         assert_eq!(results[9], 1, "FreeData limpa o ponteiro de dados");
         assert_eq!(HEAP_ALLOCATIONS.load(Ordering::Relaxed), 2);
         assert_eq!(HEAP_FREES.load(Ordering::Relaxed), 2);
-        assert_eq!(OVERLAY_LOAD_CALLS.load(Ordering::Relaxed), 0);
-        assert_eq!(OVERLAY_UNLOAD_CALLS.load(Ordering::Relaxed), 0);
     }
 }

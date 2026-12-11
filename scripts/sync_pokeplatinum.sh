@@ -38,6 +38,7 @@ printf '%s\n' \
     '/src/main.c' \
     '/src/game_start.c' \
     '/src/overlay_manager.c' \
+    '/src/game_overlay.c' \
     '/src/system.c' \
     '/generated/fade_types.txt' \
     '/src/narc.c' \
