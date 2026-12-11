@@ -848,11 +848,14 @@ mod tests {
         );
 
         let save_path = RuntimeSavePath::new();
-        fs::write(
-            &save_path.0,
-            crate::save_data_session::tests::synthetic_save_image(EXPECTED_COINS),
-        )
-        .expect("write synthetic retail-format Platinum save image");
+        let mut synthetic_image =
+            crate::save_data_session::tests::synthetic_save_image(EXPECTED_COINS);
+        synthetic_image.resize(
+            BackupFlashType::Flash4Mbit.capacity_bytes(),
+            arkeon_ds_services::BACKUP_FLASH_ERASED_VALUE,
+        );
+        fs::write(&save_path.0, synthetic_image)
+            .expect("write full-capacity synthetic retail-format Platinum save image");
 
         let mut runtime = GameRuntime::new();
         runtime
