@@ -17,6 +17,9 @@ pub mod overlay_catalog;
 pub mod pokedex_height;
 #[cfg(test)]
 mod rng_tests;
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod string_tests;
 pub mod save_data_file;
 pub mod size_contest;
 pub mod system_abi;
