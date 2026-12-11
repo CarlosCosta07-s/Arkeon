@@ -903,6 +903,14 @@ mod tests {
                 let mut frontier_result = -1;
                 let mut video_result = -1;
                 let mut footer_diagnostics = [0_u32; 22];
+                // SaveData_Init identifies the physical chip before its first
+                // LoadCheck. This probe calls the lower-level CARD reader
+                // directly, so establish that same original precondition first.
+                let backup_identified = unsafe { original_savedata_card_backup_type_probe() };
+                assert_eq!(
+                    backup_identified, 1,
+                    "o CARD original deve identificar o chip antes da leitura dos footers"
+                );
                 // SAFETY: the fixture owns the exact SaveData-sized aligned
                 // storage, initialized Platinum heap, guest lock pool and CARD.
                 let diagnostics_ok = unsafe {
