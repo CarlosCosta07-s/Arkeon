@@ -193,7 +193,11 @@ fn upstream_text_message_index(
             ));
         }
 
-        let entries: Vec<&str> = source.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+        let entries: Vec<&str> = source
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
         let count = match bank_name {
             "species_name" => entries.len(),
             "move_names_uppercase" => {
@@ -273,10 +277,7 @@ fn append_text_message_define(
     Ok(())
 }
 
-fn upstream_text_message_count(
-    source_dir: &Path,
-    bank_name: &str,
-) -> Result<usize, String> {
+fn upstream_text_message_count(source_dir: &Path, bank_name: &str) -> Result<usize, String> {
     if bank_name.is_empty()
         || !bank_name
             .bytes()
