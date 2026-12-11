@@ -23,6 +23,8 @@ pub mod pokedex_height;
 mod rng_tests;
 pub mod save_data_file;
 #[allow(unsafe_code)]
+pub mod save_data_init;
+#[allow(unsafe_code)]
 pub mod savedata_session;
 #[cfg(test)]
 #[allow(unsafe_code)]
