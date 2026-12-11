@@ -4513,6 +4513,9 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
          #include \"heap.h\"\n\\
          #include \"math_util.h\"\n",
     );
+    save_data_empty_probe_c.push_str(
+        "extern BOOL Arkeon_SaveData_CardLoad(u32 address, void *data, u32 size);\n\\n",
+    );
     for signature in [
         "static void SaveData_CheckInfoInit(",
         "static u16 SaveData_CalculateFooterChecksum(",
@@ -4531,17 +4534,31 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
             .ok_or_else(|| format!("assinatura SaveData incompleta: {signature}"))?;
         let mut function = extract_c_function_named(&savedata_source, function_name)?;
         match function_name {
+            "SaveData_CalculateFooterChecksum" => {
+                replace_upstream_once(
+                    &mut function,
+                    "SaveData_CalculateFooterChecksum(const SaveData *saveData, void *startAddress, u32 size)",
+                    "SaveData_CalculateFooterChecksum(const SaveData *saveData, size_t startAddress, u32 size)",
+                    "endereço host-width do checksum do footer",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "{\n    return CalcCRC16Checksum(startAddress, size - sizeof(SaveBlockFooter));",
+                    "{\n    (void)saveData;\n    return CalcCRC16Checksum((void *)startAddress, size - sizeof(SaveBlockFooter));",
+                    "parâmetro de contexto e endereço do checksum host",
+                )?;
+            }
             "SaveBlockFooter_Ptr" => {
                 replace_upstream_once(
                     &mut function,
                     "SaveBlockFooter_Ptr(SaveData *saveData, u32 bodyAddress, int blockID)",
-                    "SaveBlockFooter_Ptr(SaveData *saveData, uintptr_t bodyAddress, int blockID)",
+                    "SaveBlockFooter_Ptr(SaveData *saveData, size_t bodyAddress, int blockID)",
                     "ponteiro host-width do footer SaveData",
                 )?;
                 replace_upstream_once(
                     &mut function,
                     "u32 footerAddress;",
-                    "uintptr_t footerAddress;",
+                    "size_t footerAddress;",
                     "endereço host-width do footer SaveData",
                 )?;
             }
@@ -4549,20 +4566,20 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 replace_upstream_once(
                     &mut function,
                     "SaveBlockFooter_Validate(SaveData *saveData, u32 bodyAddress, int blockID)",
-                    "SaveBlockFooter_Validate(SaveData *saveData, uintptr_t bodyAddress, int blockID)",
+                    "SaveBlockFooter_Validate(SaveData *saveData, size_t bodyAddress, int blockID)",
                     "ponteiro host-width ao validar footer SaveData",
                 )?;
                 replace_upstream_once(
                     &mut function,
                     "u32 startAddress = bodyAddress + blockInfo->offset;",
-                    "uintptr_t startAddress = bodyAddress + blockInfo->offset;",
+                    "size_t startAddress = bodyAddress + blockInfo->offset;",
                     "endereço host-width do checksum do footer",
                 )?;
             }
             "SaveBlockFooter_CheckInfo" => replace_upstream_once(
                 &mut function,
                 "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, u32 bodyAddress, int blockID)",
-                "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, uintptr_t bodyAddress, int blockID)",
+                "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, size_t bodyAddress, int blockID)",
                 "ponteiro host-width ao inspecionar footer",
             )?,
             "SaveData_LoadCheck" => {
@@ -4574,8 +4591,8 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 }
                 function = function.replace("SaveData_CardLoad(", "Arkeon_SaveData_CardLoad(");
                 for (old, new) in [
-                    ("(u32)primaryBuffer", "(uintptr_t)primaryBuffer"),
-                    ("(u32)backupBuffer", "(uintptr_t)backupBuffer"),
+                    ("(u32)primaryBuffer", "(size_t)primaryBuffer"),
+                    ("(u32)backupBuffer", "(size_t)backupBuffer"),
                 ] {
                     if !function.contains(old) {
                         return Err(format!(
