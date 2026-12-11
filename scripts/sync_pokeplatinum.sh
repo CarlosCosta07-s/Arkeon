@@ -163,6 +163,7 @@ printf '%s\n' \
     '/src/global_trade.c' \
     '/src/rankings.c' \
     '/src/wifi_list.c' \
+    '/src/unk_02038FFC.c' \
     '/src/wifi_history_save_data.c' \
     '/src/mystery_gift.c' \
     '/src/pal_park_transfers.c' \
@@ -353,6 +354,7 @@ for path in \
     src/global_trade.c \
     src/rankings.c \
     src/wifi_list.c \
+    src/unk_02038FFC.c \
     src/wifi_history_save_data.c \
     src/mystery_gift.c \
     src/pal_park_transfers.c \
