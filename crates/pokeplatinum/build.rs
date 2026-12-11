@@ -289,6 +289,50 @@ fn upstream_text_message_count(source_dir: &Path, bank_name: &str) -> Result<usi
     let repository_root = source_dir
         .parent()
         .ok_or_else(|| "diretório source do upstream não tem raiz pai".to_owned())?;
+
+    // Estes dois bancos são gerados de registries, não possuem JSON próprio.
+    let generated_registry = match bank_name {
+        "species_name" => Some(repository_root.join("generated/species.txt")),
+        "move_names_uppercase" => Some(repository_root.join("generated/moves.txt")),
+        _ => None,
+    };
+
+    if let Some(path) = generated_registry {
+        let source = fs::read_to_string(&path)
+            .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
+        if source.len() > 2 * 1024 * 1024 {
+            return Err(format!(
+                "registry de mensagens {} excede o limite de 2 MiB",
+                path.display()
+            ));
+        }
+        let entries: Vec<&str> = source
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        let count = match bank_name {
+            "species_name" => entries.len(),
+            "move_names_uppercase" => {
+                if entries.last() != Some(&"MAX_MOVES") {
+                    return Err(format!(
+                        "{} não termina no sentinel MAX_MOVES esperado",
+                        path.display()
+                    ));
+                }
+                entries.len() - 1
+            }
+            _ => unreachable!("registry gerado limitado pelo match acima"),
+        };
+        if count == 0 || count > u16::MAX as usize {
+            return Err(format!(
+                "quantidade de mensagens inválida ({count}) no registry {}",
+                path.display()
+            ));
+        }
+        println!("cargo:rerun-if-changed={}", path.display());
+        return Ok(count);
+    }
     let path = repository_root
         .join("res")
         .join("text")
