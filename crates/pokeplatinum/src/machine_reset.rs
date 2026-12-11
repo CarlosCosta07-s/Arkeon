@@ -143,7 +143,6 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
     fn Arkeon_NitroOverlay_Reset();
-    fn Arkeon_SaveData_ResetThread();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
     // de ponteiro de dados é idêntica no ABI C das plataformas suportadas.
     #[allow(non_upper_case_globals)]
@@ -169,7 +168,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
         Arkeon_NitroOverlay_Reset();
-        Arkeon_SaveData_ResetThread();
+        crate::savedata_session::reset_current_thread();
         core::ptr::addr_of_mut!(sRNGCollection).write(core::ptr::null_mut());
     }
 }
