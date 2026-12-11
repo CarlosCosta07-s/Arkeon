@@ -615,6 +615,11 @@ mod tests {
             let _ = fs::remove_file(&self.0);
         }
     }
+    use crate::nitro_fs_ffi::tests::{
+        synthetic_message_bank_with_entries, synthetic_narc, synthetic_rom_with_message_narc,
+    };
+    use crate::nitro_fs_ffi::{bind_nitro_fs_api, fs_init, nitro_fs_api_thread_failure_count};
+    use crate::nitro_fs_runtime::NitroFsRuntime;
     use arkeon_cartridge::{
         NdsArm9ModuleParams, NdsOverlayTable, OverlayProcessor, PLATINUM_SDK_TS_DTCM_BASE,
         PLATINUM_SDK_TS_DTCM_SIZE, PlatinumSdkTsDtcMemoryLayout, PlatinumSdkTsMainArenaLayout,
@@ -630,11 +635,6 @@ mod tests {
     use arkeon_ds_services::sys_task_ffi::PlatinumSystemTaskManagerPrefixWire;
     use arkeon_pokeplatinum::dwc_user_data::DwcUserDataThreadBinding;
     use arkeon_pokeplatinum::pc_boxes_session::PcBoxesInitThreadBinding;
-    use crate::nitro_fs_ffi::tests::{
-        synthetic_message_bank_with_entries, synthetic_narc, synthetic_rom_with_message_narc,
-    };
-    use crate::nitro_fs_ffi::{bind_nitro_fs_api, fs_init, nitro_fs_api_thread_failure_count};
-    use crate::nitro_fs_runtime::NitroFsRuntime;
     use std::io::Cursor;
     use std::ptr::NonNull;
 
@@ -988,7 +988,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn original_savedata_init_classifies_an_erased_backup_and_builds_a_new_game() {
         use crate::platinum_machine_reset::reset_platinum_machine_globals;
@@ -1010,11 +1009,7 @@ mod tests {
         let main_low = 0x0210_0000;
         let main_capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
         assert_eq!(
-            Arkeon_ConfigurePlatinumMainArena(
-                main_low,
-                PLATINUM_ARM9_MAIN_ARENA_HI,
-                32,
-            ),
+            Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32,),
             1,
             "configure Platinum's original Main Arena window"
         );
@@ -1049,13 +1044,12 @@ mod tests {
             bank_entries[6 + box_id] = encoded;
         }
         let message_bank = synthetic_message_bank_with_entries(&bank_entries);
-        let narc_members: Vec<Vec<u8>> =
-            (0..=text_bank_id).map(|_| message_bank.clone()).collect();
+        let narc_members: Vec<Vec<u8>> = (0..=text_bank_id).map(|_| message_bank.clone()).collect();
         let narc_member_refs: Vec<&[u8]> = narc_members.iter().map(Vec::as_slice).collect();
         let message_narc = synthetic_narc(&narc_member_refs);
         let mut reader = Cursor::new(synthetic_rom_with_message_narc(&message_narc));
-        let mut nitro_fs = NitroFsRuntime::new(&mut reader)
-            .expect("NitroFS sintético com NARC de mensagens");
+        let mut nitro_fs =
+            NitroFsRuntime::new(&mut reader).expect("NitroFS sintético com NARC de mensagens");
         let _nitro_fs_binding = bind_nitro_fs_api(&mut nitro_fs);
         fs_init(1);
         let fs_failures_before = nitro_fs_api_thread_failure_count();
@@ -1177,10 +1171,13 @@ mod tests {
                 let pc_boxes_page = unsafe {
                     Arkeon_SaveData_ClearProbe_GetPage(save_data.as_ptr(), 37)
                 };
+                let pc_boxes_raw_size = unsafe { Arkeon_PCBoxes_Init_SizeOf() } as usize;
+                let pc_boxes_page_size = pc_boxes_raw_size + 4 - (pc_boxes_raw_size % 4) + 4;
                 assert_eq!(
-                    unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(save_data.as_ptr(), 37) },
-                    unsafe { Arkeon_PCBoxes_Init_SizeOf() } + 8,
-                    "PCBoxes page size includes the upstream size alignment and checksum word"
+                    unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(save_data.as_ptr(), 37) }
+                        as usize,
+                    pc_boxes_page_size,
+                    "PCBoxes page size must follow SaveTableEntry_BodySize's original alignment"
                 );
                 assert_eq!(
                     unsafe {
@@ -1226,7 +1223,8 @@ mod tests {
         );
 
         drop(_nitro_fs_binding);
-        // SAFETY: all scoped SaveData, NitroFS and PCBoxes bindings have ended;
+        drop(_dwc_binding);
+        // SAFETY: all scoped SaveData, NitroFS, DWC and PCBoxes bindings have ended;
         // no original game code is active before resetting the process globals.
         unsafe { reset_platinum_machine_globals() };
         drop(guest_ram);
