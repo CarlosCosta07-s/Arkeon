@@ -93,6 +93,11 @@ void Arkeon_Dwc_RestoreHostIdentity(const ArkeonDwcHostIdentity *previous)
     }
 }
 
+void Arkeon_Dwc_ResetHostIdentity(void)
+{
+    memset(&sArkeonDwcHostIdentity, 0, sizeof(sArkeonDwcHostIdentity));
+}
+
 int Arkeon_Dwc_HasHostIdentity(void)
 {
     return sArkeonDwcHostIdentity.active != 0
