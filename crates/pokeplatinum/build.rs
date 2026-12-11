@@ -4539,6 +4539,11 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
         "static int SaveCheckInfo_CompareCounters(",
         "static int SaveCheckInfo_CompareSectors(",
         "static void SaveData_SetBlockCheckInfo(",
+        "static BOOL SaveCheckFooter_Validate(",
+        "static void SaveDataExtra_SaveKey(",
+        "static void SaveDataExtra_SetSaveKey(",
+        "void *SaveDataExtra_Mirror(",
+        "static void SaveDataExtra_LoadCheck(",
         "static u32 SaveData_SaveOffset(",
         "static BOOL SaveBlock_Load(",
         "static BOOL SaveDataState_Load(",
@@ -4598,6 +4603,71 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
                 "SaveBlockFooter_CheckInfo(SaveCheckInfo *checkInfo, SaveData *saveData, void *bodyAddress, int blockID)",
                 "buffer host ao inspecionar footer",
             )?,
+            "SaveCheckFooter_Validate" => {
+                replace_upstream_once(
+                    &mut function,
+                    "static BOOL SaveCheckFooter_Validate(",
+                    "static BOOL Arkeon_SaveCheckFooter_Validate_Original(",
+                    "validação de footer para extras usa rotina original isolada",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "SaveCheckFooter *footer = (SaveCheckFooter *)(saveBody + size);",
+                    "SaveCheckFooter *footer = (SaveCheckFooter *)((u8 *)saveBody + size);",
+                    "ponteiro byte a byte para footer de save extra",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "{\n    SaveCheckFooter *footer =",
+                    "{\n    (void)saveData;\n    SaveCheckFooter *footer =",
+                    "parâmetro SaveData não usado na validação do footer extra",
+                )?;
+            }
+            "SaveDataExtra_SaveKey" => replace_upstream_once(
+                &mut function,
+                "static void SaveDataExtra_SaveKey(",
+                "static void Arkeon_SaveDataExtra_SaveKey_Original(",
+                "leitura original de chaves para save extra",
+            )?,
+            "SaveDataExtra_SetSaveKey" => replace_upstream_once(
+                &mut function,
+                "static void SaveDataExtra_SetSaveKey(",
+                "static void Arkeon_SaveDataExtra_SetSaveKey_Original(",
+                "atualização original de chaves para save extra",
+            )?,
+            "SaveDataExtra_Mirror" => {
+                for (old, new) in [
+                    ("SaveCheckFooter_Validate(", "Arkeon_SaveCheckFooter_Validate_Original("),
+                    ("SaveDataExtra_SaveKey(", "Arkeon_SaveDataExtra_SaveKey_Original("),
+                    ("SaveDataExtra_SetSaveKey(", "Arkeon_SaveDataExtra_SetSaveKey_Original("),
+                    ("SaveData_CardLoad(", "Arkeon_SaveData_CardLoad("),
+                ] {
+                    if !function.contains(old) {
+                        return Err(format!("dependência esperada ausente em SaveDataExtra_Mirror: {old}"));
+                    }
+                    function = function.replace(old, new);
+                }
+                replace_upstream_once(
+                    &mut function,
+                    "void *SaveDataExtra_Mirror(",
+                    "static void *Arkeon_SaveDataExtra_Mirror_Original(",
+                    "espelhamento original de save extra ligado à CARD host",
+                )?;
+            }
+            "SaveDataExtra_LoadCheck" => {
+                replace_upstream_once(
+                    &mut function,
+                    "SaveDataExtra_Mirror(",
+                    "Arkeon_SaveDataExtra_Mirror_Original(",
+                    "SaveDataExtra_LoadCheck usa o espelhamento original host",
+                )?;
+                replace_upstream_once(
+                    &mut function,
+                    "static void SaveDataExtra_LoadCheck(",
+                    "static void Arkeon_SaveDataExtra_LoadCheck_Original(",
+                    "SaveDataExtra_LoadCheck original isolado para o host",
+                )?;
+            }
             "SaveData_SaveOffset" => replace_upstream_once(
                 &mut function,
                 "static u32 SaveData_SaveOffset(",
@@ -4756,10 +4826,7 @@ static BOOL SaveDataState_Load(SaveData *saveData)
 
 static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int *videoResult)
 {
-    (void)saveData;
-    (void)frontierResult;
-    (void)videoResult;
-    abort();
+    Arkeon_SaveDataExtra_LoadCheck_Original(saveData, frontierResult, videoResult);
 }
 
 int Arkeon_SaveData_LoadStateProbe(void *storage, int *loadResult)
