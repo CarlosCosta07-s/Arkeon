@@ -1153,7 +1153,7 @@ mod tests {
         runtime
             .attach_platinum_save_data(save_data)
             .expect("GameRuntime must take ownership of the original SaveData heap object");
-        assert!(runtime.platinum_save_data().is_some());
+        assert!(runtime.has_platinum_save_data());
         runtime
             .with_platinum_save_bindings(|| {
                 assert!(
