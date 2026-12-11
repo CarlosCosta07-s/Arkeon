@@ -35,7 +35,7 @@ O preflight de `crates/pokeplatinum/build.rs` continua verificando a presença e
 
 ## Bloqueios para compilação e execução
 
-1. O objeto `main_upstream.o` precisa de um inventário reproduzível dos símbolos indefinidos e da closure transitiva ainda ausente; a compilação do objeto, por si só, não prova que o host consiga ligá-lo.
+1. A auditoria de relocações diretas de `NitroMain` já está automatizada: 13 funções internas alcançáveis, 62 referências externas, 21 resolvidas no arquivo estático de Platinum, 13 encontradas noutros arquivos estáticos/rlibs do workspace e 28 sem definição encontrada. Ainda é necessário seguir a closure transitiva, conferir ABI/ownership e demonstrar o link real; o relatório não liga nem executa o entrypoint.
 2. Acessos de C a endereços DS precisam chegar ao backing correto do processo host. A resolução de ponteiros de RAM comum já começou em `GuestMemoryMap`/`GuestMemorySession`; serviços MMIO/VRAM/Palette/OAM/entrada/PXI permanecem separados e não podem ser expostos como RAM.
 3. O orquestrador host de `OS_Init` já encadeia os serviços disponíveis e falha de forma explícita; ainda precisa de validação com uma ROM local numa sessão de jogo persistente. `OSi_WaitVCount0` permanece sem espera até o produtor de VBlank do loop persistente existir.
 4. O `GameRuntime` mantém `PlatinumArm9GuestSession`, NitroFS, heaps, `System` e task managers vivos após InitSystem; `reset_platinum_machine` devolve os estados globais ao power-on depois de `Stopped` (18.54). Falta o aplicativo interativo manter esse runtime durante o loop da janela e parar todas as threads antes do reset.
@@ -48,9 +48,18 @@ O preflight de `crates/pokeplatinum/build.rs` continua verificando a presença e
 - Conectar o `GameRuntime` persistente ao host de janela; ligar o produtor/dispatcher VBlank/IRQ e o scheduler Nitro ao ciclo de halt/`OS_WaitIrq` sem criar um segundo loop de gameplay.
 - Concluir SaveData_Init para save vazio/válido/corrompido, SaveTable_Clear e os 38 inicializadores, depois integrar fontes, ApplicationManager e overlays exigidos pela aplicação inicial.
 - Só depois ligar e executar o `NitroMain` original até a tela de título e o primeiro frame real.
-- Carregamento de NARC (`narc.c` original + `FS_SeekFile`) feito em 10/12/2026 (18.61). Fontes (`Fonts_Init`/`Font_InitManager`, `font_manager.c`, `charcode.c`) feitas em 10/12/2026 (18.62); pendentes no mesmo bloco: `render_text.c`, `string_gf.c` e paletas de texto.
+- Carregamento de NARC (`narc.c` original + `FS_SeekFile`) feito em 10/12/2026 (18.61). Fontes (`Fonts_Init`/`Font_InitManager`, `font_manager.c`, `charcode.c`) feitas em 10/12/2026 (18.62). `string_gf.c` agora fornece uma unidade gerada a partir da revisão fixada contendo os corpos originais de `String_Check`, `String_Init`, `String_Clear` e `String_CopyNumChars`, exigidos pelo `MessageBank`; isso fecha a dependência de link das funções de string usadas nessa unidade, não todo o sistema de texto. Um probe C e teste Rust para `String_CopyNumChars`/`String_Clear` foram adicionados e aguardam CI. Continuam pendentes `render_text.c`, integração de paletas de texto e o restante da superfície de strings.
 
 ROM, firmware, saves e dados extraídos permanecem fora de Git, CI, artefatos e releases.
+
+
+## Atualização da closure e overlays (11/12/2026)
+
+A CI [#48859026722](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48859026722) passou em Linux e Windows, inclusive testes completos, auditoria de primeiro objeto de `NitroMain`, relatório SaveTable, ABI C/Rust e Clippy; SDL3/OpenGL também passou. O job Android arm64 ainda estava em execução na última consulta. A análise de `NitroMain` encontrou 28 referências externas alcançáveis sem definição no workspace e continua sendo de primeiro nível, não prova de link nem de execução.
+
+O carregador Nitro host e as funções originais `Overlay_LoadByID`/`Overlay_UnloadByID` de Platinum já são compilados e exercitados por fixtures com `game_start` (ID 57). A tabela y9 de uma sessão guest pode ser instalada no registry; o loader recusa corretamente módulos não compilados. Somente `game_start` está registrado em `native_overlay_modules.c`; `game_opening` (ID 77), necessário ao caminho inicial, ainda não foi compilado/registrado.
+
+A cobertura host-safe da SaveTable principal já é 36/38; `WiFiList_Init` e `PCBoxes_Init` permanecem ausentes pelas dependências DWC e `SaveData_SetFullSaveRequired`/MessageLoader em sessão real. A sequência `SaveTable_Clear`/`SaveData_Init` continua bloqueada.
 
 ## Inventário de chamadas diretas nas unidades
 
