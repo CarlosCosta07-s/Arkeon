@@ -9,7 +9,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use arkeon_cartridge::{NitroFs, NitroFsError};
+use arkeon_cartridge::{NdsOverlayTable, NitroFs, NitroFsError, OverlayProcessor};
 
 use crate::data_vfs::DataVfs;
 use crate::nitro_fs_archive_registry::FsArchiveTokenRegistry;
@@ -132,6 +132,7 @@ impl<R: Seek> Seek for NitroFsReader<'_, R> {
 /// índice validado para resolução/leitura segura no host.
 pub struct NitroFsRuntime<'a, R> {
     tables: NitroFsTableImage,
+    arm9_overlay_table: NdsOverlayTable,
     files: NitroFsFileRegistry<NitroFsReader<'a, R>>,
     archives: Arc<FsArchiveTokenRegistry>,
     state: Mutex<NitroFsRuntimeState>,
@@ -193,10 +194,12 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
     ) -> Result<Self, NitroFsRuntimeError> {
         let tables = NitroFsTableImage::read_from(&mut reader)?;
         let nitrofs = NitroFs::open(reader)?;
+        let arm9_overlay_table = nitrofs.arm9_overlays().clone();
         let files = NitroFsFileRegistry::new_with_vfs(nitrofs, vfs)?;
 
         Ok(Self {
             tables,
+            arm9_overlay_table,
             files,
             archives,
             state: Mutex::new(NitroFsRuntimeState::default()),
@@ -219,6 +222,15 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         state.initialized = true;
         state.default_dma_no = default_dma_no;
         Ok(())
+    }
+
+    /// Tabela ARM9 y9 validada a partir do mesmo cartucho desta sessão.
+    ///
+    /// Os registros são preservados para que o proprietário instale a tabela
+    /// no loader nativo antes de executar NitroMain ou qualquer aplicação.
+    #[must_use]
+    pub const fn arm9_overlay_table(&self) -> &NdsOverlayTable {
+        &self.arm9_overlay_table
     }
 
     /// Informa se FS_Init já foi chamado para esta sessão.
@@ -421,6 +433,53 @@ pub(crate) mod tests {
         let crc = crc16_nintendo_ds(&image[..0x15E]);
         write_u16(&mut image, 0x15E, crc);
         image
+    }
+
+    fn synthetic_rom_with_arm9_overlay() -> Vec<u8> {
+        const OVERLAY_TABLE_OFFSET: usize = 0x210;
+        const OVERLAY_TABLE_SIZE: usize = 32;
+        const IMAGE_END: usize = OVERLAY_TABLE_OFFSET + OVERLAY_TABLE_SIZE;
+
+        let mut image = synthetic_rom();
+        image.resize(IMAGE_END, 0);
+        write_u32(&mut image, 0x50, OVERLAY_TABLE_OFFSET as u32);
+        write_u32(&mut image, 0x54, OVERLAY_TABLE_SIZE as u32);
+        write_u32(&mut image, 0x80, IMAGE_END as u32);
+
+        let words = [
+            0,             // ID
+            0x021D_0000,   // endereço RAM
+            0x800,         // imagem
+            0x100,         // BSS
+            0,             // início de inicializadores estáticos
+            0,             // fim de inicializadores estáticos
+            0,             // FAT file ID
+            0x0100_1234,   // compressed_size (24 bits) | flags (8 bits)
+        ];
+        for (index, word) in words.into_iter().enumerate() {
+            write_u32(&mut image, OVERLAY_TABLE_OFFSET + index * 4, word);
+        }
+
+        let crc = crc16_nintendo_ds(&image[..0x15E]);
+        write_u16(&mut image, 0x15E, crc);
+        image
+    }
+
+    #[test]
+    fn retains_the_validated_arm9_overlay_table_from_the_cartridge() {
+        let mut reader = Cursor::new(synthetic_rom_with_arm9_overlay());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+        let table = runtime.arm9_overlay_table();
+
+        assert_eq!(table.processor(), OverlayProcessor::Arm9);
+        assert_eq!(table.len(), 1);
+        let entry = table.by_id(0).expect("overlay ARM9 id 0");
+        assert_eq!(entry.ram_address, 0x021D_0000);
+        assert_eq!(entry.ram_size, 0x800);
+        assert_eq!(entry.bss_size, 0x100);
+        assert_eq!(entry.file_id, 0);
+        assert_eq!(entry.compressed_size, 0x1234);
+        assert_eq!(entry.flags, 1);
     }
 
     #[test]
