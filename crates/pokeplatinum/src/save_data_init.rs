@@ -7,10 +7,10 @@
 //! alcançar os caminhos de recuperação ainda não integrados.
 
 use core::ffi::c_void;
+use core::cell::Cell;
 use core::marker::PhantomData;
 use core::ptr::NonNull;
 use std::fmt::{self, Display, Formatter};
-use std::rc::Rc;
 
 use crate::savedata_session::SaveDataThreadBinding;
 
@@ -66,7 +66,7 @@ impl std::error::Error for SaveDataInitError {}
 pub struct SaveDataInitEmptySession {
     storage: NonNull<c_void>,
     load_result: i32,
-    _thread_affinity: PhantomData<Rc<()>>,
+    _not_sync: PhantomData<Cell<()>>,
 }
 
 impl fmt::Debug for SaveDataInitEmptySession {
@@ -81,6 +81,16 @@ impl fmt::Debug for SaveDataInitEmptySession {
             .finish_non_exhaustive()
     }
 }
+
+// SaveData é um objeto exclusivo do runtime. Ele pode ser movido para a
+// thread do jogo enquanto não há binding TLS ativo; compartilhamento simultâneo
+// continua proibido pelo marcador Cell e os acessos no GameRuntime são
+// serializados por Mutex. Toda chamada que publica sSaveDataPtr cria e descarta
+// a guard na própria thread antes de liberar o mutex.
+// SAFETY: a posse exclusiva acompanha o ponteiro e o heap host suporta liberar
+// o bloco em qualquer thread; nenhum ponteiro cru é exposto fora de closures
+// que mantêm um empréstimo mutável e um SaveDataThreadBinding local.
+unsafe impl Send for SaveDataInitEmptySession {}
 
 impl SaveDataInitEmptySession {
     /// Executa SaveData_Init original somente quando a pré-verificação original
@@ -123,7 +133,7 @@ impl SaveDataInitEmptySession {
         Ok(Self {
             storage,
             load_result,
-            _thread_affinity: PhantomData,
+            _not_sync: PhantomData,
         })
     }
 
