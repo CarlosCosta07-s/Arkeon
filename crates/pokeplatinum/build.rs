@@ -3148,12 +3148,18 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                     "helper autossuficiente de BattleFrontier_Init",
                 )?;
                 if helper_name == "FrontierEasyChatMessages_Init" {
-                    replace_upstream_once(
-                        &mut helper,
+                    let default_sentence_call_count = helper
+                        .matches("EasyChatSentence_SetDefaultFrontierFields(")
+                        .count();
+                    if default_sentence_call_count != 4 {
+                        return Err(format!(
+                            "FrontierEasyChatMessages_Init deveria ter exatamente quatro chamadas EasyChatSentence_SetDefaultFrontierFields; encontradas {default_sentence_call_count}"
+                        ));
+                    }
+                    helper = helper.replace(
                         "EasyChatSentence_SetDefaultFrontierFields(",
                         "Arkeon_BattleFrontier_EasyChatSentenceSetDefaultFrontierFields(",
-                        "dependência de frases do Battle Frontier",
-                    )?;
+                    );
                 }
                 generated_unit.push_str(&helper);
                 generated_unit.push_str("\n\n");
