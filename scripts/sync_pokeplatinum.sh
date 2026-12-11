@@ -48,8 +48,6 @@ printf '%s\n' \
     '/src/text.c' \
     '/res/fonts/pl_font.order' \
     '/res/text/greetings.json' \
-    '/res/text/species_name.json' \
-    '/res/text/move_names_uppercase.json' \
     '/res/text/pokemon_type_names.json' \
     '/res/text/ability_names_uppercase.json' \
     '/res/text/people_words.json' \
@@ -272,8 +270,6 @@ for path in \
     generated/badges.txt \
     generated/text_banks.txt \
     res/text/greetings.json \
-    res/text/species_name.json \
-    res/text/move_names_uppercase.json \
     res/text/pokemon_type_names.json \
     res/text/ability_names_uppercase.json \
     res/text/people_words.json \
