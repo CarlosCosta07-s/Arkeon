@@ -902,3 +902,25 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Validar Linux, Windows, testes da SaveTable, Clippy, ABI C/Rust, SDL3/OpenGL e cross-compile Android arm64; cobertura confirmada 27/38.
 
 **Limite:** initializer de save com Pokemon_Init original testado no ABI host; não valida layout serializado ARM32 nem habilita SaveData_Init/NitroMain.
+
+### Subetapa 1.49 — Validação original de Party_Init e cobertura SaveTable 27/38 (10/12/2026)
+
+- [x] Incluir o ID 2, `Party_Init`, no dispatcher host-safe com o corpo original de `Party_Init` e `Party_InitWithCapacity` da revisão Platinum fixada.
+- [x] Extrair `Pokemon_Init`, `Pokemon_EncryptData`, `EncodeData` e `LCRNG_NextFrom` originais para inicializar os seis slots com a codificação Nitro correta; não substituir a criptografia por buffers zerados ou dados inventados.
+- [x] Verificar capacidade 6, contagem inicial 0, tamanho divisível pelos seis slots, estado inicial coerente nos seis Pokémon e blocos codificados pelo LCRNG original.
+- [x] Confirmar a exigência de alinhamento C da entrada e manter o teste dentro da página cujo tamanho vem da `sizeFunc` original.
+- [x] Revalidar a suíte de SaveTable no CI [#48673440151](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48673440151).
+
+**Limite:** a cobertura host-safe permanece em 27/38. Os outros 11 inicializadores não são expostos como suportados; os inicializadores individuais testados não equivalem à execução de `SaveTable_Clear` completo nem de `SaveData_Init`.
+
+### Subetapa 1.50 — Shell NativeActivity e APK de diagnóstico Android arm64 (10/12/2026)
+
+- [x] Adicionar o entrypoint Android NativeActivity com Winit e exportação de `android_main` sob a exceção de unsafe restrita ao módulo de entrada.
+- [x] Configurar projeto Gradle, manifesto Android, NDK e build nativo arm64-v8a com API mínima 26.
+- [x] Gerar `libarkeon.so`, montar o APK de diagnóstico e publicar `arkeon-android-arm64-debug` no CI.
+- [x] Validar compilação e empacotamento no job Android do CI [#48673440151](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48673440151).
+- [ ] Instalar e executar o APK em dispositivo físico Android; a CI ainda não comprova o ciclo de vida em aparelho.
+- [ ] Conectar o host Android ao `GameRuntime` persistente, ao carregamento da ROM local e ao futuro fluxo real de `NitroMain`.
+
+**Limite:** este APK abre somente o shell de janela/host. Não executa o jogo, não carrega ROM e não comprova renderização ou áudio de Pokémon Platinum.
+
