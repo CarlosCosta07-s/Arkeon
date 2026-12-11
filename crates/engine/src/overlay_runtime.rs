@@ -1907,10 +1907,7 @@ mod tests {
         let catalog = OverlaySourceCatalog::bundled().expect("catálogo Platinum fixado");
         let map = OverlayIdMap::from_makelcf_order(&catalog)
             .expect("derivar mapa FSOverlayID pelo NitroSDK fixado");
-        let table = overlay_table(
-            &[(57, 0), (77, 1), (97, 2)],
-            OverlayProcessor::Arm9,
-        );
+        let table = overlay_table(&[(57, 0), (77, 1), (97, 2)], OverlayProcessor::Arm9);
 
         let resolved = resolve_overlay_sources(&catalog, &map, &table)
             .expect("resolver tabela sintética com IDs reais derivados");
