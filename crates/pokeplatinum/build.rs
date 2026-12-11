@@ -4319,11 +4319,10 @@ fn main() {
         "cargo:warning=símbolos de overlay NitroSDK gerados do LSF: {overlay_id_symbol_count}"
     );
 
-    write_upstream_savedata_backup_exists(
-        &upstream_source_dir.join("savedata.c"),
-        &out_dir,
-    )
-    .unwrap_or_else(|error| panic!("getter SaveData_BackupExists não pôde ser extraído: {error}"));
+    write_upstream_savedata_backup_exists(&upstream_source_dir.join("savedata.c"), &out_dir)
+        .unwrap_or_else(|error| {
+            panic!("getter SaveData_BackupExists não pôde ser extraído: {error}")
+        });
 
     let upstream_system_source_path = upstream_source_dir.join("system.c");
     let upstream_system_source = fs::read_to_string(&upstream_system_source_path)
