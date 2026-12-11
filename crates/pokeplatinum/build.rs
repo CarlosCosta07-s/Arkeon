@@ -4637,13 +4637,24 @@ int Arkeon_SaveData_ClearProbe_IsFullSaveRequired(const void *storage)
             )?,
             "SaveDataExtra_Mirror" => {
                 for (old, new) in [
-                    ("SaveCheckFooter_Validate(", "Arkeon_SaveCheckFooter_Validate_Original("),
-                    ("SaveDataExtra_SaveKey(", "Arkeon_SaveDataExtra_SaveKey_Original("),
-                    ("SaveDataExtra_SetSaveKey(", "Arkeon_SaveDataExtra_SetSaveKey_Original("),
+                    (
+                        "SaveCheckFooter_Validate(",
+                        "Arkeon_SaveCheckFooter_Validate_Original(",
+                    ),
+                    (
+                        "SaveDataExtra_SaveKey(",
+                        "Arkeon_SaveDataExtra_SaveKey_Original(",
+                    ),
+                    (
+                        "SaveDataExtra_SetSaveKey(",
+                        "Arkeon_SaveDataExtra_SetSaveKey_Original(",
+                    ),
                     ("SaveData_CardLoad(", "Arkeon_SaveData_CardLoad("),
                 ] {
                     if !function.contains(old) {
-                        return Err(format!("dependência esperada ausente em SaveDataExtra_Mirror: {old}"));
+                        return Err(format!(
+                            "dependência esperada ausente em SaveDataExtra_Mirror: {old}"
+                        ));
                     }
                     function = function.replace(old, new);
                 }
