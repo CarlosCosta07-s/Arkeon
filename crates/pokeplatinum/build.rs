@@ -3573,7 +3573,7 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
 
             let get_user_data = extract_c_function_named(&source, "WiFiList_GetUserData")?;
             let mut init_user_data = extract_c_function_named(&helper_source, "sub_02039034")?;
-            let mut wifi_list_init = extract_c_function_named(&source, "WiFiList_Init")?;
+            let wifi_list_init = extract_c_function_named(&source, "WiFiList_Init")?;
 
             // Nitro toolchains encode the four-character Platinum game code
             // as ADAJ. Spell out the same big-endian tag numerically so host
