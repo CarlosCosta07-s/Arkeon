@@ -6,9 +6,55 @@
  * not-yet-complete native service; this file does not fake its implementation.
  */
 #include <nitro.h>
+#include <nitro/fs.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "constants/heap.h"
+
+/*
+ * Host ABI form of the pinned overlay_manager.h. The upstream header makes
+ * overlayID a const struct member, although ApplicationManager_New assigns
+ * the whole template struct. Removing only that member qualifier preserves
+ * every field offset/size while allowing conforming host C compilers to build
+ * the original function body. FS_OVERLAY_ID_NONE is typed to the unsigned
+ * FSOverlayID alias used by the NitroFS shim.
+ */
+#ifndef POKEPLATINUM_OVERLAY_MANAGER_H
+#define POKEPLATINUM_OVERLAY_MANAGER_H
+#define FS_OVERLAY_ID_NONE ((FSOverlayID)UINT32_MAX)
+
+typedef struct ApplicationManager ApplicationManager;
+typedef BOOL (*OverlayFunc)(ApplicationManager *appMan, int *state);
+
+typedef struct ApplicationManagerTemplate {
+    OverlayFunc init;
+    OverlayFunc main;
+    OverlayFunc exit;
+    FSOverlayID overlayID;
+} ApplicationManagerTemplate;
+
+struct ApplicationManager {
+    ApplicationManagerTemplate template;
+    int execState;
+    int procState;
+    void *args;
+    void *data;
+    ApplicationManager *parent;
+    ApplicationManager *child;
+};
+
+ApplicationManager *ApplicationManager_New(
+    const ApplicationManagerTemplate *template, void *args, const enum HeapID heapID
+);
+void ApplicationManager_Free(ApplicationManager *appMan);
+void *ApplicationManager_NewData(ApplicationManager *appMan, u32 size, enum HeapID heapID);
+void *ApplicationManager_Data(ApplicationManager *appMan);
+void ApplicationManager_FreeData(ApplicationManager *appMan);
+void *ApplicationManager_Args(ApplicationManager *appMan);
+BOOL ApplicationManager_Exec(ApplicationManager *appMan);
+#endif
 
 #if defined(__clang__)
 #pragma clang diagnostic push
