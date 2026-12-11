@@ -1443,9 +1443,10 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Vinte e quatro inicializadores originais já foram auditados e ligados ao host.
-/// As outras 14 entradas retornam UnsupportedInitializer; esta API não
-/// representa ainda SaveData_Clear nem a criação completa de save novo.
+/// Trinta e seis inicializadores originais já foram auditados e ligados ao host.
+/// `WiFiList_Init` (ID 29) e `PCBoxes_Init` (ID 37) continuam retornando
+/// UnsupportedInitializer por dependerem de DWC e da sessão SaveData/MessageLoader.
+/// Esta API não representa ainda SaveTable_Clear nem a criação completa de save novo.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
