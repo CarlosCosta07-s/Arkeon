@@ -759,6 +759,14 @@ pub extern "C" fn os_init_reset() {
     RESET_PARAMETER.store(0, Ordering::Release);
 }
 
+/// NitroSDK OS_GetResetParameter: returns the reset cause retained by the host
+/// boot state. A new host session starts with RESET_CLEAN (zero).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_GetResetParameter")]
+pub extern "C" fn os_get_reset_parameter() -> i32 {
+    RESET_PARAMETER.load(Ordering::Acquire) as i32
+}
+
 /// Limpa os contadores host ao construir uma sessão nova.
 pub fn reset_platinum_boot_api_state_for_session() {
     API_FAILURES.store(0, Ordering::Release);
@@ -896,7 +904,8 @@ mod tests {
     use super::{
         bind_platinum_boot_api, card_is_pulled_out, ctrdg_init, ctrdg_is_existed_at_init,
         ctrdg_is_pulled_out, md5_digest, mix_entropy_word, os_get_lock_id, os_get_low_entropy_data,
-        os_release_lock_id, platinum_boot_api_failure_count, pm_get_backlight, pm_init,
+        os_get_reset_parameter, os_release_lock_id, platinum_boot_api_failure_count, pm_get_backlight,
+        pm_init,
         pm_is_initialized, reset_platinum_boot_api_state_for_session, with_active_session_mut,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -998,6 +1007,7 @@ mod tests {
         // The host platform has no Slot-2/GBA connector.
         assert_eq!(ctrdg_is_pulled_out(), 0);
         assert_eq!(platinum_boot_api_failure_count(), 0);
+        assert_eq!(os_get_reset_parameter(), 0);
     }
 
     #[test]
