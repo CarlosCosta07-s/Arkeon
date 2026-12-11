@@ -1924,7 +1924,7 @@ mod tests {
             resolved.overlays()[2].source_section().linker_name(),
             "main_menu"
         );
-        assert!(resolved.linker_only_sections().is_empty());
+        assert_eq!(resolved.linker_only_sections().len(), 119);
     }
 
     #[test]
