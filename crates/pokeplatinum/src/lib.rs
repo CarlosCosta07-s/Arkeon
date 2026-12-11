@@ -1452,12 +1452,12 @@ impl Error for UpstreamSaveTableInitError {}
 
 /// Executa uma initFunc original quando sua dependência foi auditada e ligada.
 ///
-/// Trinta e sete inicializadores originais já foram auditados e ligados ao host.
-/// `PCBoxes_Init` (ID 37) usa o corpo original compilado na unidade dedicada e
-/// exige heap Platinum, NitroFS e SaveData vinculado à thread chamadora.
-/// `WiFiList_Init` (ID 29) continua sem suporte até que a dependência DWC seja
-/// implementada com o formato e o CRC reais de DWCUserData.
-/// Esta API ainda não executa SaveTable_Clear nem cria um save completo.
+/// Trinta e oito inicializadores originais estão ligados ao host.
+/// `WiFiList_Init` (ID 29) usa apenas o subconjunto local offline do contrato
+/// Nitro-DWC para criar/validar DWCUserData; não fornece autenticação nem WFC.
+/// `PCBoxes_Init` (ID 37) usa o corpo original e requer heap Platinum, NitroFS
+/// e SaveData vinculado à thread chamadora. A sequência SaveTable_Clear e
+/// SaveData_Init ainda não está integrada.
 fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
     match init_function {
         "VarsFlags_Init" | "RegulationBattles_Init" => 2,
@@ -1475,7 +1475,11 @@ fn upstream_save_table_init_required_alignment(init_function: &str) -> usize {
         | "FieldOverworldState_Init"
         | "Underground_Init" => 4,
         "PalParkTransfer_Init" => 8,
-        "TrainerCaseSaveData_Init" | "Player_Init" | "Mailbox_Init" | "PCBoxes_Init" => 4,
+        "TrainerCaseSaveData_Init"
+        | "Player_Init"
+        | "Mailbox_Init"
+        | "WiFiList_Init"
+        | "PCBoxes_Init" => 4,
         "SystemData_Clear" => 8,
         _ => 1,
     }
@@ -4180,6 +4184,13 @@ mod upstream_save_table_tests {
             .lock()
             .expect("lock global de RNG Platinum");
         let entries = upstream_save_table_entries().expect("38 sizeFunc originais");
+        const DWC_TEST_USER_ID: u64 = 0x12345_6789ab;
+        const DWC_TEST_PLAYER_ID: u32 = 0x1020_3040;
+        let _dwc_identity = crate::dwc_user_data::DwcUserDataThreadBinding::bind(
+            DWC_TEST_USER_ID,
+            DWC_TEST_PLAYER_ID,
+        )
+        .expect("identidade pseudo DWC local válida");
         let expected = [
             (0_u32, "SystemData_Clear"),
             (1_u32, "Player_Init"),
@@ -4210,6 +4221,7 @@ mod upstream_save_table_tests {
             (26, "GlobalTrade_Init"),
             (27, "TVBroadcast_Init"),
             (28, "Rankings_Init"),
+            (29, "WiFiList_Init"),
             (30, "WiFiHistory_Init"),
             (31, "MysteryGift_Init"),
             (32, "PalParkTransfer_Init"),
@@ -4272,6 +4284,54 @@ mod upstream_save_table_tests {
 
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
+
+            if data_id == 29 {
+                let user_data = &page[..64];
+                assert!(
+                    crate::dwc_user_data::validate_user_data(user_data),
+                    "WiFiList_Init deve criar DWCUserData com CRC32 Nitro válido"
+                );
+                assert!(
+                    !crate::dwc_user_data::user_data_is_dirty(user_data),
+                    "sub_02039034 deve limpar DWC_ACC_USERDATA_DIRTY após criar o registro"
+                );
+                assert_eq!(
+                    u32::from_le_bytes(user_data[0..4].try_into().expect("size DWC")),
+                    64
+                );
+                assert_eq!(
+                    u32::from_le_bytes(user_data[4..8].try_into().expect("pseudo id")),
+                    (((DWC_TEST_USER_ID >> 32) as u32) & 0x7ff) | (1 << 11),
+                    "o ID pseudo deve preservar os 11 bits altos e o tipo LOGIN_ID"
+                );
+                assert_eq!(
+                    u32::from_le_bytes(user_data[8..12].try_into().expect("pseudo user id")),
+                    DWC_TEST_USER_ID as u32
+                );
+                assert_eq!(
+                    u32::from_le_bytes(user_data[12..16].try_into().expect("pseudo player id")),
+                    DWC_TEST_PLAYER_ID
+                );
+                assert_eq!(
+                    u32::from_le_bytes(user_data[36..40].try_into().expect("gamecode")),
+                    0x4144_414A,
+                    "WiFiList_Init deve manter o gamecode ADAJ original"
+                );
+
+                const FRIEND_ENTRIES_OFFSET: usize = 0x1C0;
+                const FRIEND_ENTRY_SIZE: usize = 0x38;
+                for friend_index in 0..32 {
+                    let start = FRIEND_ENTRIES_OFFSET + friend_index * FRIEND_ENTRY_SIZE;
+                    let entry = &page[start..start + FRIEND_ENTRY_SIZE];
+                    assert_eq!(&entry[0..2], &[0xFF, 0xFF]);
+                    assert_eq!(&entry[0x10..0x12], &[0xFF, 0xFF]);
+                    assert_eq!(entry[0x2E], 2);
+                }
+                assert!(
+                    page[body_size..].iter().all(|byte| *byte == 0xA5),
+                    "WiFiList_Init não pode escrever além da página SaveTable"
+                );
+            }
 
             if data_id == 10 {
                 assert_eq!(
