@@ -3143,6 +3143,12 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
             let mut fill_with = extract_c_function_named(&charcode_source, "CharCode_FillWith")?;
             replace_upstream_once(
                 &mut fill_with,
+                "int i;\n    for (i = 0; i < num; i++) {",
+                "u32 i;\n    for (i = 0; i < num; i++) {",
+                "índice unsigned de CharCode_FillWith em Rankings_Init",
+            )?;
+            replace_upstream_once(
+                &mut fill_with,
                 "charcode_t *CharCode_FillWith(",
                 "static charcode_t *Arkeon_RankingsInit_CharCodeFillWith(",
                 "símbolo local CharCode_FillWith de Rankings_Init",
