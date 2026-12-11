@@ -613,12 +613,13 @@ impl GameRuntime {
         Ok(save_data.with_binding(operation))
     }
 
-    /// Executa chamadas C com OS_GetLockID e CARD_* vinculados ao mesmo runtime.
+    /// Executa chamadas C com bindings OS, CARD, NitroFS e SaveData da sessão.
     ///
     /// A sessão ARM9 fornece o bitmap OSSystemWork; o arquivo .sav fornece o
-    /// chip backup flash. As duas bindings permanecem vivas durante operation
-    /// e são restauradas mesmo durante unwind. O handshake OS_InitLock precisa
-    /// ter sido concluído antes de a closure solicitar um lock ID.
+    /// chip backup flash; NitroFS e o objeto SaveData são vinculados quando
+    /// anexados. Todas as guards permanecem vivas durante operation e são
+    /// restauradas em unwind. O handshake OS_InitLock precisa estar concluído
+    /// antes de a closure solicitar um lock ID.
     pub fn with_platinum_save_bindings<R>(
         &mut self,
         operation: impl FnOnce() -> R,
@@ -817,12 +818,12 @@ impl GameRuntime {
 
     /// Reset de máquina: devolve o processo ao power-on do DS depois de Stopped.
     ///
-    /// Equivale ao `bw_port_reset` do Eidos para o Arkeon: desvincula task
-    /// managers, heaps e arenas que apontam para a memória desta sessão, zera as
-    /// globais C das unidades originais e devolve IRQ, Timer 3, OS Tick, alarmes,
-    /// RTC e sinais OS/GX/CARD/PM ao estado inicial; só então libera a sessão
-    /// ARM9, o NitroFS e o arquivo .sav. Depois disso um novo `GameRuntime` pode
-    /// executar `InitSystem` outra vez no mesmo processo (reinício do jogo).
+    /// Equivale ao `bw_port_reset` do Eidos para o Arkeon: devolve task
+    /// managers, heaps, arenas, globais C, IRQ, Timer 3, OS Tick, alarmes, RTC
+    /// e sinais OS/GX/CARD/PM ao estado inicial. Primeiro libera o objeto
+    /// SaveData enquanto o heap SAVE ainda está vivo; depois limpa os serviços
+    /// e só então libera ARM9, NitroFS e o arquivo .sav. Um novo `GameRuntime`
+    /// pode executar `InitSystem` outra vez no mesmo processo.
     ///
     /// Recusa se outra sessão possui a máquina: este runtime não executou
     /// InitSystem, mas heaps Platinum estão inicializados.
@@ -894,10 +895,11 @@ impl GameRuntime {
 
     /// Executa código C de Platinum com as bindings persistentes da sessão.
     ///
-    /// Vincula na thread atual a memória guest/OS/MI, o NitroFS (`FS_*`) e, se
-    /// houver `.sav` anexado, `CARD_*`, todas sobre os mesmos objetos que o
-    /// `InitSystem` original inicializou. As bindings são desfeitas ao sair,
-    /// inclusive em unwind. Exige o boot concluído e uma fase ativa.
+    /// Vincula na thread atual a memória guest/OS/MI, o NitroFS (`FS_*`), se
+    /// houver `.sav` o CARD, e o SaveData se já estiver anexado. As bindings
+    /// referenciam os mesmos objetos que o `InitSystem` original inicializou
+    /// e são desfeitas ao sair, inclusive em unwind. Exige boot concluído e
+    /// uma fase ativa.
     pub fn with_platinum_system_bindings<R>(
         &mut self,
         operation: impl FnOnce() -> R,
