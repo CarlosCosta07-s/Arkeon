@@ -5145,6 +5145,65 @@ fn write_platinum_overlay_id_header(catalog_path: &Path, out_dir: &Path) -> Resu
         .map_err(|error| format!("não foi possível gravar platinum_overlay_ids.h: {error}"))
 }
 
+
+/// Gera somente a pequena superfície String_* exigida pela unidade original
+/// de MessageBank, extraindo os corpos diretamente do string_gf.c fixado.
+///
+/// O arquivo upstream completo contém rotinas numéricas com avisos de GCC
+/// antigos sob -Werror. Esta unidade estreita mantém as três implementações
+/// referenciadas pelo MessageBank e o seu validador original, sem compilar
+/// funções de formatação que não pertencem à closure atual.
+fn write_upstream_message_string_unit(
+    source_path: &Path,
+    out_dir: &Path,
+) -> Result<PathBuf, String> {
+    let source = fs::read_to_string(source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            source_path.display()
+        )
+    })?;
+    if source.len() > 256 * 1024 {
+        return Err("string_gf.c excede o limite de extração".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", source_path.display());
+
+    let mut generated = String::from(
+        r#"/* Generated from pret/pokeplatinum src/string_gf.c.
+ * Upstream revision: 79f40c44924565dc1e88a498db9728f633dabe01.
+ * Only MessageBank's original managed-string dependency closure is included.
+ */
+#include "string_gf.h"
+
+#include <nitro.h>
+#include <string.h>
+
+#include "constants/charcode.h"
+#include "heap.h"
+
+#define SIZEOF_STRING_HEADER (sizeof(String) - sizeof(charcode_t))
+#define STRING_MAGIC_NUMBER  (0xB6F8D2EC)
+
+"#,
+    );
+
+    for signature in [
+        "static inline void String_Check(const String *string)",
+        "String *String_Init(u32 size, u32 heapID)",
+        "void String_Clear(String *string)",
+        "void String_CopyNumChars(String *dst, const charcode_t *src, u32 num)",
+    ] {
+        generated.push_str(&extract_c_function(&source, signature)?);
+        generated.push_str("\n\n");
+    }
+
+    let generated_path = out_dir.join("platinum_string_upstream.c");
+    fs::write(&generated_path, generated)
+        .map_err(|error| format!("não foi possível gerar String_* original: {error}"))?;
+    println!("cargo:rerun-if-changed={}", generated_path.display());
+    Ok(generated_path)
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -5228,6 +5287,7 @@ fn main() {
         upstream_source_dir.join("system.c"),
         upstream_source_dir.join("narc.c"),
         upstream_source_dir.join("message.c"),
+        upstream_source_dir.join("string_gf.c"),
         upstream_include_dir.join("message.h"),
         upstream_include_dir.join("narc.h"),
         upstream_include_dir.join("constants/narc.h"),
@@ -5832,8 +5892,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/message_upstream.c");
     println!("cargo:rerun-if-changed=src/charcode_upstream.c");
     println!("cargo:rerun-if-changed=src/font_manager_upstream.c");
-    println!("cargo:rerun-if-changed=src/string_gf_upstream.c");
-    for unit in ["charcode.c", "font_manager.c", "string_gf.c"] {
+    for unit in ["charcode.c", "font_manager.c"] {
         println!(
             "cargo:rerun-if-changed={}",
             upstream_source_dir.join(unit).display()
@@ -6054,6 +6113,12 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}")
     });
 
+    let string_upstream_unit = write_upstream_message_string_unit(
+        &upstream_source_dir.join("string_gf.c"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("rotinas String_* originais de Platinum não puderam ser preparadas: {error}"));
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
@@ -6077,7 +6142,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
         .file("src/font_manager_upstream.c")
-        .file("src/string_gf_upstream.c")
+        .file(string_upstream_unit)
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
