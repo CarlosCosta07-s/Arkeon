@@ -81,3 +81,41 @@ pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), Gam
 
     runtime.attach_platinum_save_data(save_data)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::initialize_empty_save;
+    use crate::{EnginePhase, GameRuntime, GameRuntimeError};
+
+    #[test]
+    fn empty_save_initialization_is_rejected_before_loading_game_data() {
+        let mut runtime = GameRuntime::new();
+        assert_eq!(
+            initialize_empty_save(&mut runtime),
+            Err(GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase {
+                actual: EnginePhase::AwaitingCartridge,
+            })
+        );
+    }
+
+    #[test]
+    fn empty_save_initialization_requires_the_original_system_boot() {
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validate cartridge");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("enter loading phase");
+
+        assert_eq!(
+            initialize_empty_save(&mut runtime),
+            Err(GameRuntimeError::PlatinumSystemNotBooted)
+        );
+        assert!(
+            !runtime.has_platinum_save_data(),
+            "precondition failure must not allocate or attach a SaveData object"
+        );
+    }
+}
