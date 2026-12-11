@@ -230,6 +230,122 @@ fn append_text_message_define(
     Ok(())
 }
 
+fn upstream_text_message_count(
+    source_dir: &Path,
+    bank_name: &str,
+) -> Result<usize, String> {
+    if bank_name.is_empty()
+        || !bank_name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+    {
+        return Err("nome de banco de mensagens inválido".to_owned());
+    }
+
+    let repository_root = source_dir
+        .parent()
+        .ok_or_else(|| "diretório source do upstream não tem raiz pai".to_owned())?;
+    let path = repository_root
+        .join("res")
+        .join("text")
+        .join(format!("{bank_name}.json"));
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", path.display()))?;
+    if source.len() > 8 * 1024 * 1024 {
+        return Err(format!(
+            "JSON de mensagens {} excede o limite de 8 MiB",
+            path.display()
+        ));
+    }
+
+    let messages_marker = source
+        .find("\"messages\"")
+        .ok_or_else(|| format!("{} não contém a lista messages", path.display()))?;
+    let messages_start = source[messages_marker..]
+        .find('[')
+        .map(|offset| messages_marker + offset)
+        .ok_or_else(|| format!("{} contém messages sem array", path.display()))?;
+
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut messages_end = None;
+
+    for (offset, byte) in bytes.iter().enumerate().skip(messages_start) {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if *byte == b'\\' {
+                escaped = true;
+            } else if *byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        match *byte {
+            b'"' => in_string = true,
+            b'[' => depth += 1,
+            b']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    messages_end = Some(offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let messages_end = messages_end
+        .ok_or_else(|| format!("array messages não foi fechado em {}", path.display()))?;
+    let message_array = &source[messages_start..=messages_end];
+    let count = message_array.matches("\"id\":").count();
+    if count == 0 || count > u16::MAX as usize {
+        return Err(format!(
+            "quantidade de mensagens inválida ({count}) no banco {}",
+            path.display()
+        ));
+    }
+
+    println!("cargo:rerun-if-changed={}", path.display());
+    Ok(count)
+}
+
+fn append_easy_chat_text_bank_counts(
+    generated_unit: &mut String,
+    source_dir: &Path,
+) -> Result<(), String> {
+    for (bank_name, macro_name) in [
+        ("species_name", "TEXT_BANK_SPECIES_NAME_ENTRY_COUNT"),
+        (
+            "move_names_uppercase",
+            "TEXT_BANK_MOVE_NAMES_UPPERCASE_ENTRY_COUNT",
+        ),
+        (
+            "pokemon_type_names",
+            "TEXT_BANK_POKEMON_TYPE_NAMES_ENTRY_COUNT",
+        ),
+        (
+            "ability_names_uppercase",
+            "TEXT_BANK_ABILITY_NAMES_UPPERCASE_ENTRY_COUNT",
+        ),
+        ("trainer_words", "TEXT_BANK_TRAINER_WORDS_ENTRY_COUNT"),
+        ("people_words", "TEXT_BANK_PEOPLE_WORDS_ENTRY_COUNT"),
+        ("greetings", "TEXT_BANK_GREETINGS_ENTRY_COUNT"),
+        ("lifestyle_words", "TEXT_BANK_LIFESTYLE_WORDS_ENTRY_COUNT"),
+        ("feelings", "TEXT_BANK_FEELINGS_ENTRY_COUNT"),
+        ("tough_words", "TEXT_BANK_TOUGH_WORDS_ENTRY_COUNT"),
+        ("union_words", "TEXT_BANK_UNION_WORDS_ENTRY_COUNT"),
+    ] {
+        let count = upstream_text_message_count(source_dir, bank_name)?;
+        generated_unit.push_str(&format!("#define {macro_name} {count}\n"));
+    }
+
+    Ok(())
+}
+
 fn parse_linker_sections(input: &str) -> Result<Vec<LinkerSection>, String> {
     let mut sections = Vec::new();
     let mut lines = input.lines().enumerate().peekable();
@@ -2980,6 +3096,8 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
 "#,
             );
 
+            append_easy_chat_text_bank_counts(&mut generated_unit, source_dir)?;
+
             append_text_message_define(
                 &mut generated_unit,
                 source_dir,
@@ -3090,6 +3208,8 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                     message_symbol,
                 )?;
             }
+
+            append_easy_chat_text_bank_counts(&mut generated_unit, source_dir)?;
 
             let easy_chat_words_path = source_dir.join("easy_chat_words.c");
             let easy_chat_words_source =
