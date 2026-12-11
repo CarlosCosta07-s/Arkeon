@@ -171,7 +171,10 @@ fn upstream_text_message_index(
         return Err("nome de banco/símbolo de mensagem inválido".to_owned());
     }
 
-    let path = source_dir
+    let repository_root = source_dir
+        .parent()
+        .ok_or_else(|| "diretório source do upstream não tem raiz pai".to_owned())?;
+    let path = repository_root
         .join("res")
         .join("text")
         .join(format!("{bank_name}.json"));
