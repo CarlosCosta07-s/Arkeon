@@ -5266,8 +5266,27 @@ fn write_upstream_pc_boxes_init_unit(
         return Err("pc_boxes.c excede o limite de extração".to_owned());
     }
     println!("cargo:rerun-if-changed={}", source_path.display());
+    let upstream_root = source_path
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| "source pc_boxes.c não possui raiz do upstream".to_owned())?;
+    let text_banks_path = upstream_root.join("generated/text_banks.txt");
+    let text_banks = fs::read_to_string(&text_banks_path).map_err(|error| {
+        format!("não foi possível ler {}: {error}", text_banks_path.display())
+    })?;
+    if text_banks.len() > 64 * 1024 {
+        return Err("generated/text_banks.txt excede o limite de tamanho".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", text_banks_path.display());
+    let storage_text_bank_id = text_banks
+        .lines()
+        .filter_map(|line| line.split('#').next())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .position(|name| name == "TEXT_BANK_POKEMON_STORAGE_SYSTEM")
+        .ok_or_else(|| "TEXT_BANK_POKEMON_STORAGE_SYSTEM ausente no upstream".to_owned())?;
 
-    let mut generated = String::from(
+    let mut generated = format!(
         r#"/* Generated from pret/pokeplatinum src/pc_boxes.c.
  * Upstream revision: 79f40c44924565dc1e88a498db9728f633dabe01.
  * PCBoxes_Init and PCBoxes_InitInternal retain their original function bodies.
@@ -5276,17 +5295,19 @@ fn write_upstream_pc_boxes_init_unit(
 #include <stddef.h>
 #include <string.h>
 
+#define TEXT_BANK_POKEMON_STORAGE_SYSTEM {storage_text_bank_id}
+
 #include "constants/heap.h"
 #include "constants/narc.h"
-#include "text_banks.h"
 #include "pc_boxes.h"
 #include "message.h"
 #include "pokemon.h"
 #include "savedata.h"
 #include "real_text_banks/res/text/bank/pokemon_storage_system.h"
 
-"#,
+"#
     );
+
 
     generated.push_str(&extract_c_function(
         &source,
