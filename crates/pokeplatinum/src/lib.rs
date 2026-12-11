@@ -5076,12 +5076,30 @@ mod upstream_save_table_tests {
 mod application_manager_native_tests {
     use core::ffi::c_void;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-    /// Shared with the overlay tests, which drive the same C manager globals.
+    /// Shared with the overlay and managed-string fixtures, which use the
+    /// same process-global C heap service.
     pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
     static HEAP_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
     static HEAP_FREES: AtomicUsize = AtomicUsize::new(0);
+    static HEAP_LAST_SIZE: AtomicU32 = AtomicU32::new(0);
+    static HEAP_LAST_ID: AtomicU32 = AtomicU32::new(0);
+
+    pub(crate) fn reset_heap_probe() {
+        reset_heap_probe();
+        HEAP_LAST_SIZE.store(0, Ordering::Relaxed);
+        HEAP_LAST_ID.store(0, Ordering::Relaxed);
+    }
+
+    pub(crate) fn heap_probe_snapshot() -> (usize, usize, u32, u32) {
+        (
+            HEAP_ALLOCATIONS.load(Ordering::Relaxed),
+            HEAP_FREES.load(Ordering::Relaxed),
+            HEAP_LAST_SIZE.load(Ordering::Relaxed),
+            HEAP_LAST_ID.load(Ordering::Relaxed),
+        )
+    }
 
     unsafe extern "C" {
         fn malloc(size: usize) -> *mut c_void;
@@ -5095,7 +5113,9 @@ mod application_manager_native_tests {
     // These test-only exports provide the heap surface to the original C
     // manager. Production builds resolve Heap_* to arkeon-ds-services.
     #[unsafe(no_mangle)]
-    pub extern "C" fn Heap_Alloc(_heap_id: u32, size: u32) -> *mut c_void {
+    pub extern "C" fn Heap_Alloc(heap_id: u32, size: u32) -> *mut c_void {
+        HEAP_LAST_SIZE.store(size, Ordering::Relaxed);
+        HEAP_LAST_ID.store(heap_id, Ordering::Relaxed);
         let pointer = unsafe { malloc(usize::try_from(size).unwrap_or(0).max(1)) };
         if !pointer.is_null() {
             HEAP_ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
