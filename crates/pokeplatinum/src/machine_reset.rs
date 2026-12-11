@@ -87,6 +87,16 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Tabela de entradas da SaveTable: somente leitura na prática.
     ("gSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
+    // Harness host SaveData_Clear: a flag de falha é zerada antes de cada execução.
+    (
+        "sArkeonSaveDataClearFailed",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    // Tabela estática const do harness SaveData_Clear, apenas consultada por SaveTable_Clear.
+    (
+        "sArkeonSaveDataClearTable",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
     // narc.c: tabela NarcID -> caminho ROM. Array de ponteiros (seção de
     // dados relocada), apenas indexado para leitura pelo código original.
     ("sNarcPaths", UnitGlobalReset::NeverWrittenInitializedData),
