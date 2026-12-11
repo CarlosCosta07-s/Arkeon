@@ -166,8 +166,7 @@ fn original_pc_boxes_init_runs_with_real_host_heap_nitrofs_and_bound_savedata() 
         // SAFETY: this is the original Platinum wrapper in the same process;
         // NitroFS, HEAP_ID_SYSTEM and bound SaveData remain active for the
         // callback's entire lifetime.
-        let _pc_boxes_binding =
-            unsafe { PcBoxesInitThreadBinding::bind(Arkeon_PCBoxes_Init_Run) };
+        let _pc_boxes_binding = unsafe { PcBoxesInitThreadBinding::bind(Arkeon_PCBoxes_Init_Run) };
         assert_eq!(
             unsafe { Arkeon_SaveData_IsFullSaveRequired(save_data.as_ptr()) },
             0
