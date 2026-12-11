@@ -770,6 +770,20 @@ mod tests {
     }
 
     unsafe extern "C" {
+        fn Arkeon_SaveData_ClearProbe_SizeOf() -> usize;
+        fn Arkeon_SaveData_LoadStateProbe(
+            storage: *mut std::ffi::c_void,
+            load_result: *mut i32,
+        ) -> i32;
+        fn Arkeon_SaveData_LoadStateProbe_LoadResultOk() -> i32;
+        fn Arkeon_SaveData_ClearProbe_GetPage(
+            storage: *mut std::ffi::c_void,
+            data_id: u32,
+        ) -> *mut std::ffi::c_void;
+        fn Arkeon_SaveData_ClearProbe_GetPageSize(
+            storage: *const std::ffi::c_void,
+            data_id: u32,
+        ) -> u32;
         #[link_name = "Arkeon_SaveData_CardBackupTypeProbe"]
         fn original_savedata_card_backup_type_probe() -> i32;
         #[link_name = "Arkeon_SaveData_CardLoadProbe"]
@@ -798,6 +812,136 @@ mod tests {
         );
         fn Arkeon_Underground_Init_SetVBlankCounter(value: u32) -> u32;
         fn MTRNG_SetSeed(seed: u32);
+    }
+
+    #[test]
+    fn original_savedata_state_load_reads_normal_and_boxes_from_a_valid_save() {
+        const EXPECTED_COINS: u16 = 1_237;
+
+        let _global_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        // SAFETY: this test owns all process-global Platinum services and no
+        // game thread or C callback is executing while the old state is reset.
+        unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+
+        let main_low = 0x0210_0000;
+        let main_capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32),
+            1,
+            "configure Platinum's original Main Arena window"
+        );
+        let guest_ram = SharedMemoryBacking::try_new(main_capacity + 0x1000, 64)
+            .expect("backing sintético da Main Arena");
+        assert!(bind_platinum_main_arena_backing(
+            guest_ram
+                .subrange(0x1000, main_capacity)
+                .expect("backing da Main Arena")
+        ));
+        OS_InitArena();
+        assert_eq!(
+            Arkeon_InitializePlatinumHeapSystem(0),
+            1,
+            "initialize the original Platinum heaps for SaveData_LoadCheck"
+        );
+
+        let save_path = RuntimeSavePath::new();
+        fs::write(
+            &save_path.0,
+            crate::save_data_session::tests::synthetic_save_image(EXPECTED_COINS),
+        )
+        .expect("write synthetic retail-format Platinum save image");
+
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("validate cartridge");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("enter game-data loading");
+
+        let mut guest = synthetic_arm9_guest_session();
+        guest
+            .memory_mut()
+            .with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        guest
+            .memory_mut()
+            .initialize_os_lock_pair_with_host_peer(32)
+            .expect("complete the ARM9/ARM7 OS lock handshake");
+        runtime
+            .attach_platinum_guest_session(guest)
+            .expect("attach ARM9 guest session");
+
+        let backup = BackupFlashFileSession::open(&save_path.0, BackupFlashType::Flash4Mbit)
+            .expect("open synthetic 4-Mbit CARD image");
+        assert!(
+            backup.has_persisted_image(),
+            "the valid save fixture must be visible through CARD"
+        );
+        runtime
+            .attach_platinum_backup_session(backup)
+            .expect("attach synthetic save image");
+
+        let storage_size = unsafe { Arkeon_SaveData_ClearProbe_SizeOf() };
+        let mut storage = vec![0_u64; storage_size.div_ceil(size_of::<u64>())];
+        let (loaded, observed_result) = runtime
+            .with_platinum_save_bindings(|| {
+                let mut load_result = -1;
+                // SAFETY: the fixture owns the exact SaveData-sized aligned
+                // storage, initialized Platinum heap, guest lock pool and CARD.
+                let loaded = unsafe {
+                    Arkeon_SaveData_LoadStateProbe(
+                        storage.as_mut_ptr().cast::<std::ffi::c_void>(),
+                        &mut load_result,
+                    )
+                };
+                (loaded, load_result)
+            })
+            .expect("run original SaveData_LoadCheck/SaveDataState_Load with CARD bound");
+        assert_eq!(
+            observed_result,
+            unsafe { Arkeon_SaveData_LoadStateProbe_LoadResultOk() },
+            "the original LoadCheck must select the coherent Normal/Boxes copies"
+        );
+        assert_eq!(
+            loaded, 1,
+            "the original SaveDataState_Load must read and validate both blocks"
+        );
+
+        let storage_ptr = storage.as_mut_ptr().cast::<std::ffi::c_void>();
+        let player_page = unsafe { Arkeon_SaveData_ClearProbe_GetPage(storage_ptr, 1) };
+        let player_page_size =
+            unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(storage_ptr, 1) } as usize;
+        assert!(!player_page.is_null(), "Player SaveTable page must be mapped");
+        let player_bytes = unsafe {
+            std::slice::from_raw_parts_mut(player_page.cast::<u8>(), player_page_size)
+        };
+        assert_eq!(
+            arkeon_pokeplatinum::PlayerSaveView::new(player_bytes)
+                .expect("validate loaded PlayerSave ABI")
+                .coin_balance(),
+            EXPECTED_COINS,
+            "the original block loader must restore the Player page from CARD"
+        );
+
+        let boxes_page = unsafe { Arkeon_SaveData_ClearProbe_GetPage(storage_ptr, 37) };
+        let boxes_page_size =
+            unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(storage_ptr, 37) } as usize;
+        assert!(!boxes_page.is_null(), "PC Boxes SaveTable page must be mapped");
+        assert!(boxes_page_size > 4);
+        assert_eq!(
+            unsafe { *boxes_page.cast::<u8>() },
+            0x5A,
+            "the original block loader must restore the Boxes block from CARD"
+        );
+
+        // SAFETY: the SaveData pointer belongs to this test's Rust-owned aligned
+        // storage; all CARD calls have ended before machine-global teardown.
+        unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+        drop(runtime);
+        drop(guest_ram);
     }
 
     #[test]
