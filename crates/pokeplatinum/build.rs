@@ -92,7 +92,7 @@ const SAVE_TABLE_INIT_FUNCTIONS: [&str; 38] = [
 ];
 
 /// InitFuncs Platinum cujos corpos e dependências foram isolados e testados no host.
-const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 35] = [
+const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 36] = [
     "SystemData_Clear",
     "FieldOverworldSave_Init",
     "Underground_Init",
@@ -128,6 +128,7 @@ const HOST_SAFE_SAVE_TABLE_INIT_FUNCTIONS: [&str; 35] = [
     "UnlockedEasyChatWords_Init",
     "Email_Init",
     "MiscSaveBlock_Init",
+    "BattleFrontier_Init",
 ];
 
 /// Funções únicas de tamanho das seis entradas de gExtraSaveTable.
