@@ -5298,7 +5298,7 @@ fn write_upstream_pc_boxes_init_unit(
 #include <stddef.h>
 #include <string.h>
 
-#define TEXT_BANK_POKEMON_STORAGE_SYSTEM {storage_text_bank_id}
+#define ARKEON_TEXT_BANK_POKEMON_STORAGE_SYSTEM_ID {storage_text_bank_id}
 
 #include "constants/heap.h"
 #include "constants/narc.h"
@@ -5335,7 +5335,7 @@ u32 Arkeon_PCBoxes_Init_AlignOf(void)
 
 u32 Arkeon_PCBoxes_StorageTextBankId(void)
 {
-    return (u32)TEXT_BANK_POKEMON_STORAGE_SYSTEM;
+    return (u32)ARKEON_TEXT_BANK_POKEMON_STORAGE_SYSTEM_ID;
 }
 
 void Arkeon_PCBoxes_Init_Run(void *storage)
