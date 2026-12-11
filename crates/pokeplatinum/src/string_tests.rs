@@ -10,5 +10,9 @@ fn original_managed_string_copy_and_clear_execute_with_bounded_storage() {
     // String header followed by four charcode_t slots. It executes the original
     // String_CopyNumChars and String_Clear bodies extracted by build.rs.
     let result = unsafe { Arkeon_Pokeplatinum_StringStorageProbe() };
-    assert_eq!(result, 1, "String_CopyNumChars/ String_Clear diverged from the upstream contract");
+    assert_eq!(
+        result,
+        1,
+        "String_CopyNumChars/String_Clear diverged from the upstream contract"
+    );
 }
