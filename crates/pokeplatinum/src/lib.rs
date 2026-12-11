@@ -8,6 +8,8 @@
 /// Primitivas de memória NitroSDK usadas pelas unidades C upstream linkadas.
 pub use arkeon_ds_sdk_compat as nitro_memory_services;
 
+#[allow(unsafe_code)]
+pub mod dwc_user_data;
 pub mod machine_reset;
 #[allow(unsafe_code)]
 pub mod nitro_overlay;
