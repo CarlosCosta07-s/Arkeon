@@ -4124,10 +4124,11 @@ unsafe extern "C" fn RTC_ConvertDateTimeToSecond(
 #[cfg(test)]
 mod upstream_save_table_tests {
     use super::{
-        crc16_ccitt, UPSTREAM_SAVE_TABLE_ENTRY_COUNT, UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT,
+        UPSTREAM_SAVE_TABLE_ENTRY_COUNT, UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_COUNT,
         UPSTREAM_SAVE_TABLE_SUPPORTED_INIT_IDS, UpstreamSaveTableInitError,
-        build_upstream_save_data_page_map, initialize_supported_upstream_save_table_entry,
-        save_data_layout, save_data_layout_matches_rust, upstream_save_table_entries,
+        build_upstream_save_data_page_map, crc16_ccitt,
+        initialize_supported_upstream_save_table_entry, save_data_layout,
+        save_data_layout_matches_rust, upstream_save_table_entries,
     };
 
     #[test]
