@@ -2645,6 +2645,8 @@ mod ffi {
         #[cfg(test)]
         fn Arkeon_MailboxInit_Probe(mailbox: *const u8) -> i32;
         #[cfg(test)]
+        fn Arkeon_MiscSaveBlock_Init_Probe(misc_save: *const u8) -> i32;
+        #[cfg(test)]
         fn Arkeon_SystemDataClear_Probe(system_data: *const u8) -> i32;
         #[cfg(test)]
         fn Arkeon_SpecialEncounter_Init_Probe(
@@ -2766,6 +2768,14 @@ mod ffi {
         unsafe { Arkeon_PlayerInit_Probe(player) == 1 }
     }
     #[cfg(test)]
+
+    #[cfg(test)]
+    pub(super) fn misc_save_block_init_probe(misc_save: *const u8) -> bool {
+        // SAFETY: o probe C só lê os campos de MiscSaveBlock dentro da página
+        // medida pela sizeFunc original do upstream.
+        unsafe { Arkeon_MiscSaveBlock_Init_Probe(misc_save) == 1 }
+    }
+
     pub(super) fn mailbox_init_probe(mailbox: *const u8) -> bool {
         // SAFETY: o probe C só lê os 20 Mail contidos na página medida pela
         // sizeFunc original de Mailbox; a página permanece viva durante a chamada.
@@ -4148,6 +4158,7 @@ mod upstream_save_table_tests {
             (7, "Pokedex_Init"),
             (8, "Daycare_Init"),
             (9, "PalPad_Init"),
+            (10, "MiscSaveBlock_Init"),
             (11, "FieldOverworldSave_Init"),
             (12, "Underground_Init"),
             (13, "RegulationBattles_Init"),
@@ -4196,7 +4207,7 @@ mod upstream_save_table_tests {
             );
             let mut storage = AlignedSavePage([0xA5; 65_536]);
             let page = &mut storage.0[..body_size + 16];
-            if matches!(data_id, 5 | 6 | 14 | 15 | 27 | 28 | 30 | 31 | 33 | 34 | 35) {
+            if matches!(data_id, 5 | 6 | 10 | 14 | 15 | 27 | 28 | 30 | 31 | 33 | 34 | 35) {
                 // SaveTable_Clear zera a página inteira, incluindo alinhamento e
                 // a palavra reservada para o checksum, antes da initFunc.
                 page.fill(0);
@@ -4210,6 +4221,13 @@ mod upstream_save_table_tests {
 
             initialize_supported_upstream_save_table_entry(data_id, page)
                 .expect("executar initFunc original");
+
+            if data_id == 10 {
+                assert!(
+                    super::ffi::misc_save_block_init_probe(page.as_ptr()),
+                    "MiscSaveBlock_Init deve restaurar os sentinelas originais de berries, nomes, Easy Chat e chaves"
+                );
+            }
 
             if matches!(data_id, 27 | 28 | 30 | 31 | 33 | 34 | 35) {
                 // SaveData_SetChecksum usa o alinhamento estrito do tamanho
