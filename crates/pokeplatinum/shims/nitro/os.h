@@ -47,6 +47,6 @@ void *OS_AllocFromMainArenaLo(u32 size, u32 alignment);
  * The host-side reset behavior is implemented separately by Arkeon; this
  * declaration only allows original Platinum translation units to compile.
  */
-void OS_ResetSystem(u32 parameter);
+void OS_ResetSystem(s32 parameter);
 
 #endif
