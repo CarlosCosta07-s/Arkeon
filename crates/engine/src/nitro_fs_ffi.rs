@@ -929,27 +929,30 @@ pub(crate) mod tests {
         fs_init(1);
         let failures = super::nitro_fs_api_thread_failure_count();
 
-        let narc_size =
-            unsafe { NARC_GetMemberSizeByIndexPair(NARC_INDEX_MSGDATA__PL_MSG, 0) } as usize;
-        assert_eq!(narc_size, message_narc.len());
+        let archive = arkeon_cartridge::NarcArchive::parse(&message_narc)
+            .expect("NARC de mensagens sintético válido");
+        assert_eq!(archive.member_count(), 1);
+        let archive_member = archive.member(0).expect("membro zero presente");
+        assert_eq!(archive_member, bank.as_slice());
 
-        let mut narc_image = vec![0_u8; narc_size];
+        let member_size =
+            unsafe { NARC_GetMemberSizeByIndexPair(NARC_INDEX_MSGDATA__PL_MSG, 0) } as usize;
+        assert_eq!(member_size, bank.len());
+
+        let mut member_image = vec![0_u8; member_size];
         // SAFETY: o destino tem exatamente o tamanho do membro reportado pelo
         // NARC original e o FS Nitro permanece vinculado durante a leitura.
         unsafe {
             NARC_ReadWholeMemberByIndexPair(
-                narc_image.as_mut_ptr().cast(),
+                member_image.as_mut_ptr().cast(),
                 NARC_INDEX_MSGDATA__PL_MSG,
                 0,
             );
         }
+        assert_eq!(member_image, archive_member);
 
-        let archive = arkeon_cartridge::NarcArchive::parse(&narc_image)
-            .expect("NARC de mensagens sintético válido");
-        assert_eq!(archive.member_count(), 1);
-        let message =
-            arkeon_cartridge::MessageBank::parse(archive.member(0).expect("membro zero presente"))
-                .expect("MessageBank sintético válido");
+        let message = arkeon_cartridge::MessageBank::parse(&member_image)
+            .expect("MessageBank sintético lido pelo NARC original");
         assert_eq!(message.entry_count(), 1);
         assert_eq!(
             message.decode_entry(0).expect("mensagem Rust decodificada"),
@@ -957,14 +960,12 @@ pub(crate) mod tests {
         );
 
         // Execute the original Platinum C MessageBank_Get against the same
-        // bytes obtained through NitroFS -> original NARC -> ROM-backed member.
+        // member bytes read through NitroFS -> original NARC -> cartridge FAT.
         // The bank is 4-byte aligned, as required by its C u32/u16 fields.
         #[repr(C, align(4))]
         struct AlignedMessageBank([u8; 16]);
         let mut aligned_bank = AlignedMessageBank([0; 16]);
-        aligned_bank
-            .0
-            .copy_from_slice(archive.member(0).expect("membro zero presente"));
+        aligned_bank.0.copy_from_slice(&member_image);
         let mut original_c_message = [0_u16; 2];
         // SAFETY: the byte array contains one complete validated MessageBank
         // (4-byte header, one 8-byte entry, two UTF-16 units), and destination
