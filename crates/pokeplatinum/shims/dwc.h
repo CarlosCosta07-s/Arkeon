@@ -49,6 +49,9 @@ typedef struct DWCFriendData {
     uint32_t opaque_words[3];
 } DWCFriendData;
 
+#define DWC_ACC_FRIENDDATA_LOGIN_ID UINT32_C(1)
+#define DWC_ACC_USERDATA_DIRTY INT32_C(1)
+
 _Static_assert(sizeof(DWCUserData) == 0x40, "DWCUserData must be 64 bytes");
 _Static_assert(offsetof(DWCUserData, flag) == 0x20, "DWCUserData dirty flag offset");
 _Static_assert(offsetof(DWCUserData, crc32) == 0x3c, "DWCUserData CRC offset");
