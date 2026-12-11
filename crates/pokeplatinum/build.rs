@@ -2949,10 +2949,10 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                     local_signature,
                     "helper determinístico de MiscSaveBlock_Init",
                 )?;
-                generated_unit.push_str(&helper);
-                generated_unit.push_str("\n\n");
-
                 if helper_name == "EasyChatWord_FromBankAndEntry" {
+                    // As arrays globais vêm antes da função no source original,
+                    // preserve a mesma ordem para que o C compile sem declarações
+                    // implícitas ou protótipos fabricados.
                     for declaration in ["sTextBankEntryCounts", "sTextBanks"] {
                         generated_unit.push_str(&extract_c_line_range(
                             &helper_source,
@@ -2962,6 +2962,9 @@ static void Arkeon_SaveInit_SetChecksum(void *page, size_t rawSize)
                         generated_unit.push_str("\n\n");
                     }
                 }
+
+                generated_unit.push_str(&helper);
+                generated_unit.push_str("\n\n");
             }
         }
 
