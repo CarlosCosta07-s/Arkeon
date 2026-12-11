@@ -4890,6 +4890,22 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}")
     });
 
+    // The upstream PlayTime headers use Nitro scalar aliases before the
+    // source's own <nitro.h> include. The original DS build preloads these
+    // declarations; provide that same prerequisite explicitly for the host.
+    for (source, wrapper) in [
+        ("play_time.c", "play_time_upstream.c"),
+        ("play_time_manager.c", "play_time_manager_upstream.c"),
+    ] {
+        let wrapper_source = format!(
+            "/* Original pret source with Nitro scalar types predeclared. */\\n#include <nitro.h>\\n#include \\"{source}\\"\\n"
+        );
+        let wrapper_path = out_dir.join(wrapper);
+        fs::write(&wrapper_path, wrapper_source).unwrap_or_else(|error| {
+            panic!("wrapper host para {source} não pôde ser criado: {error}")
+        });
+    }
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
@@ -4908,8 +4924,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // Original PlayTime manager: its Timer_* calls resolve to the host
         // Timer 3 ABI exported by arkeon-engine, while its state remains in
         // the native C unit exactly as in Platinum.
-        .file(upstream_source_dir.join("play_time.c"))
-        .file(upstream_source_dir.join("play_time_manager.c"))
+        .file(out_dir.join("play_time_upstream.c"))
+        .file(out_dir.join("play_time_manager_upstream.c"))
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
