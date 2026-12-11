@@ -4870,6 +4870,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
+        .file("src/overlay_manager_upstream.c")
         .file("src/narc_upstream.c")
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
