@@ -372,14 +372,14 @@ fn write_overlay_id_symbols(catalog_path: &Path, out_dir: &Path) -> Result<usize
 
     let mut source = String::from(
         "/* Gerado de overlay_sources.tsv: IDs NitroSDK na ordem AddOverlay/LSF. */\n\
-         #include <nitro/fs.h>\n\n",
+         #include <nitro/types.h>\n\n",
     );
     for (index, section) in sections.iter().enumerate() {
         let overlay_id = u32::try_from(index)
             .map_err(|_| format!("ID de overlay excede u32 na seção {}", section.name))?;
         // parse_catalog_sections valida o nome como identificador C e garante unicidade.
         source.push_str(&format!(
-            "const FSOverlayID SDK_OVERLAY_{}_ID = {}u;\n",
+            "const u32 SDK_OVERLAY_{}_ID = {}u;\n",
             section.name, overlay_id
         ));
     }
