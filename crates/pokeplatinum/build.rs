@@ -5145,7 +5145,6 @@ fn write_platinum_overlay_id_header(catalog_path: &Path, out_dir: &Path) -> Resu
         .map_err(|error| format!("não foi possível gravar platinum_overlay_ids.h: {error}"))
 }
 
-
 /// Gera somente a pequena superfície String_* exigida pela unidade original
 /// de MessageBank, extraindo os corpos diretamente do string_gf.c fixado.
 ///
