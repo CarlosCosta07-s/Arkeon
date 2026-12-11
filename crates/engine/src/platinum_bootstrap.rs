@@ -914,10 +914,12 @@ mod tests {
         let player_page = unsafe { Arkeon_SaveData_ClearProbe_GetPage(storage_ptr, 1) };
         let player_page_size =
             unsafe { Arkeon_SaveData_ClearProbe_GetPageSize(storage_ptr, 1) } as usize;
-        assert!(!player_page.is_null(), "Player SaveTable page must be mapped");
-        let player_bytes = unsafe {
-            std::slice::from_raw_parts_mut(player_page.cast::<u8>(), player_page_size)
-        };
+        assert!(
+            !player_page.is_null(),
+            "Player SaveTable page must be mapped"
+        );
+        let player_bytes =
+            unsafe { std::slice::from_raw_parts_mut(player_page.cast::<u8>(), player_page_size) };
         assert_eq!(
             arkeon_pokeplatinum::PlayerSaveView::new(player_bytes)
                 .expect("validate loaded PlayerSave ABI")
