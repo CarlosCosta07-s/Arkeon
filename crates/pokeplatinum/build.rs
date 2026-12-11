@@ -4873,6 +4873,62 @@ int Arkeon_SaveData_LoadStateProbe_LoadResultOk(void)
     return LOAD_RESULT_OK;
 }
 
+int Arkeon_SaveData_LoadCheckFooterProbe(void *storage, u32 *values)
+{
+    SaveData *saveData = (SaveData *)storage;
+    const u32 bufferSize = SAVE_SECTOR_SIZE * SAVE_PAGE_MAX;
+    u8 *primaryBuffer;
+    u8 *backupBuffer;
+    const int blockIDs[2] = { SAVE_BLOCK_ID_NORMAL, SAVE_BLOCK_ID_BOXES };
+    int sectorIndex;
+    int blockIndex;
+
+    if (saveData == NULL || values == NULL) {
+        return 0;
+    }
+
+    MI_CpuClearFast(values, sizeof(u32) * 22);
+    primaryBuffer = Heap_AllocAtEnd(HEAP_ID_APPLICATION, bufferSize);
+    backupBuffer = Heap_AllocAtEnd(HEAP_ID_APPLICATION, bufferSize);
+    if (primaryBuffer == NULL || backupBuffer == NULL) {
+        if (primaryBuffer != NULL) Heap_Free(primaryBuffer);
+        if (backupBuffer != NULL) Heap_Free(backupBuffer);
+        return 0;
+    }
+
+    values[0] = Arkeon_SaveData_CardLoad(
+        PRIMARY_SECTOR_START * SAVE_SECTOR_SIZE, primaryBuffer, bufferSize
+    ) ? 1 : 0;
+    values[1] = Arkeon_SaveData_CardLoad(
+        BACKUP_SECTOR_START * SAVE_SECTOR_SIZE, backupBuffer, bufferSize
+    ) ? 1 : 0;
+
+    for (sectorIndex = 0; sectorIndex < 2; sectorIndex++) {
+        u8 *body = sectorIndex == 0 ? primaryBuffer : backupBuffer;
+        if (values[sectorIndex] == 0) {
+            continue;
+        }
+        for (blockIndex = 0; blockIndex < 2; blockIndex++) {
+            const int blockID = blockIDs[blockIndex];
+            const SaveBlockInfo *blockInfo = &saveData->blockInfo[blockID];
+            SaveBlockFooter *footer = SaveBlockFooter_Ptr(saveData, body, blockID);
+            u8 *startAddress = body + blockInfo->offset;
+            u32 base = 2 + sectorIndex * 10 + blockIndex * 5;
+
+            values[base] = SaveBlockFooter_Validate(saveData, body, blockID) ? 1 : 0;
+            values[base + 1] = footer->size;
+            values[base + 2] = footer->signature;
+            values[base + 3] = footer->saveBlockID;
+            values[base + 4] = footer->checksum
+                ^ SaveData_CalculateFooterChecksum(saveData, startAddress, blockInfo->size);
+        }
+    }
+
+    Heap_Free(primaryBuffer);
+    Heap_Free(backupBuffer);
+    return 1;
+}
+
 "#,
     );
     save_data_empty_probe_c.push_str(&original_save_data_init);
