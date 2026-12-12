@@ -1700,6 +1700,71 @@ fn write_upstream_rng_unit(
     Ok(())
 }
 
+/// Gera as funções CRC16 originais de Platinum e liga a superfície MATH CRC do NitroSDK.
+fn write_upstream_crc16_unit(
+    math_source_path: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let source = fs::read_to_string(math_source_path).map_err(|error| {
+        format!(
+            "não foi possível ler {}: {error}",
+            math_source_path.display()
+        )
+    })?;
+    if source.len() > 1024 * 1024 {
+        return Err("math_util.c excede o limite de extração CRC16".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", math_source_path.display());
+
+    let mut generated = String::from(
+        r#"/* Generated from the pinned original Platinum math_util.c.
+ * InitCRC16Table and CalcCRC16Checksum retain their upstream bodies.
+ */
+#include <nitro.h>
+#include <nitro/math/crc.h>
+#include "heap.h"
+
+"#,
+    );
+    generated.push_str(&extract_c_global_declaration(
+        &source,
+        "static MATHCRC16Table *sCRC16Table = NULL;",
+    )?);
+    generated.push_str("\n\n");
+
+    for function_name in ["CalcCRC16Checksum", "InitCRC16Table"] {
+        generated.push_str(&extract_c_function_named(&source, function_name)?);
+        generated.push_str("\n\n");
+    }
+
+    generated.push_str(
+        r#"
+void Arkeon_Pokeplatinum_InitCRC16TableForTest(void)
+{
+    /* InitSystem calls the same upstream routine after creating HEAP_ID_SYSTEM. */
+    InitCRC16Table(HEAP_ID_SYSTEM);
+}
+
+u16 Arkeon_Pokeplatinum_Crc16Probe(const void *data, u32 dataLength)
+{
+    return CalcCRC16Checksum(data, dataLength);
+}
+
+/* The host arena has already been reset when machine-reset hooks run.
+ * Drop the stale BSS pointer without touching storage owned by that arena.
+ */
+void Arkeon_Pokeplatinum_ResetCRC16TableForMachineReset(void)
+{
+    sCRC16Table = NULL;
+}
+"#,
+    );
+
+    fs::write(out_dir.join("platinum_crc16_upstream.c"), generated)
+        .map_err(|error| format!("não foi possível gerar unidade CRC16 Platinum: {error}"))?;
+    Ok(())
+}
+
 fn extract_c_function_named(source: &str, name: &str) -> Result<String, String> {
     let marker = format!("{name}(");
     let mut definitions = Vec::new();
@@ -7088,6 +7153,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/ctrdg.h");
     println!("cargo:rerun-if-changed=shims/nitro/pm.h");
     println!("cargo:rerun-if-changed=shims/nitro/math.h");
+    println!("cargo:rerun-if-changed=shims/nitro/math/crc.h");
+    println!("cargo:rerun-if-changed=shims/nitro/math/crc.c");
     println!("cargo:rerun-if-changed=shims/nitro/fx/fx.h");
     println!("cargo:rerun-if-changed=shims/nitro/pad/common/pad.h");
     println!("cargo:rerun-if-changed=shims/heap.h");
@@ -7416,6 +7483,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     .unwrap_or_else(|error| {
         panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}")
     });
+    write_upstream_crc16_unit(&upstream_source_dir.join("math_util.c"), &out_dir)
+        .unwrap_or_else(|error| {
+            panic!("rotinas CRC16 originais de Platinum não puderam ser preparadas: {error}")
+        });
 
     let string_upstream_unit =
         write_upstream_message_string_unit(&upstream_source_dir.join("string_gf.c"), &out_dir)
@@ -7448,6 +7519,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/rtc_upstream.c")
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))
+        .file(out_dir.join("platinum_crc16_upstream.c"))
+        .file("shims/nitro/math/crc.c")
         .file(out_dir.join("platinum_font_upstream.c"))
         .file("src/charcode_upstream.c")
         .file("src/font_manager_upstream.c")
