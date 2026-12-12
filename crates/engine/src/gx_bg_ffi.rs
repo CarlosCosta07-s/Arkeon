@@ -854,7 +854,11 @@ mod tests {
 
         assert_eq!(
             read_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE)) & 0x0043,
-            0x0042
+            0x0002
+        );
+        assert_eq!(
+            read_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE + 4)) & 0x0040,
+            0x0040
         );
         assert_eq!(
             read_guest_u32(GuestAddress::new(MAIN_BG_OFFSET_BASE)),
