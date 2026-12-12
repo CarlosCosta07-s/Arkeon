@@ -1074,9 +1074,11 @@ mod tests {
         runtime
             .transition_to(EnginePhase::Stopped)
             .expect("stop before releasing valid SaveData");
-        assert!(runtime
-            .release_platinum_save_data()
-            .expect("release valid SaveData only after Stopped"));
+        assert!(
+            runtime
+                .release_platinum_save_data()
+                .expect("release valid SaveData only after Stopped")
+        );
         assert!(!runtime.has_platinum_save_data());
 
         // SAFETY: the SaveData owner has released its heap allocation and all
