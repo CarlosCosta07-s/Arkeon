@@ -756,6 +756,8 @@ pub fn reset_platinum_boot_api_state_for_session() {
     PM_INITIALIZED.store(false, Ordering::Release);
     CARD_CACHE_MINIMUM.store(0, Ordering::Release);
     CARD_CACHE_MAXIMUM.store(0, Ordering::Release);
+    // The machine reset has already reclaimed HEAP_ID_SYSTEM storage.
+    CRC16_TABLE.store(core::ptr::null_mut(), Ordering::Release);
     if !SOFT_RESET_PARAMETER_VALID.load(Ordering::Acquire) {
         RESET_PARAMETER.store(0, Ordering::Release);
     }
