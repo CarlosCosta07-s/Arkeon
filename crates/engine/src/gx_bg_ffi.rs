@@ -719,12 +719,52 @@ mod tests {
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2_set_bg2_mosaic, g2s_set_bg1_control, g2s_set_bg1_offset, gx_bg_api_failure_count,
         gx_set_bg_char_offset, gx_set_bg_screen_offset, gx_set_graphics_mode,
-        gxs_set_graphics_mode,
+        gxs_set_bg1_control, gxs_set_bg1_offset, gxs_set_graphics_mode,
     };
-    use crate::ds_address_ffi::bind_ds_address_api;
+    use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn with_session<R>(operation: impl FnOnce(&mut GuestMemorySession) -> R) -> R {
+        with_active_session_mut(|session, domain| {
+            assert_eq!(domain, GuestMemoryDomain::Arm9);
+            operation(session)
+        })
+        .expect("active ARM9 guest session")
+    }
+
+    fn write_guest_u16(address: GuestAddress, value: u16) {
+        with_session(|session| {
+            session
+                .write_u16_le(GuestMemoryDomain::Arm9, address, value)
+                .unwrap();
+        });
+    }
+
+    fn read_guest_u16(address: GuestAddress) -> u16 {
+        with_session(|session| {
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, address)
+                .unwrap()
+        })
+    }
+
+    fn write_guest_u32(address: GuestAddress, value: u32) {
+        with_session(|session| {
+            session
+                .write_u32_le(GuestMemoryDomain::Arm9, address, value)
+                .unwrap();
+        });
+    }
+
+    fn read_guest_u32(address: GuestAddress) -> u32 {
+        with_session(|session| {
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, address)
+                .unwrap()
+        })
+    }
 
     #[test]
     fn graphics_mode_updates_only_mode_fields_for_both_engines() {
@@ -734,34 +774,18 @@ mod tests {
         let failures_before = gx_bg_api_failure_count();
         let initial_main = 0xA5A5_5AF3;
         let initial_sub = 0x5A5A_A5F8;
-        session
-            .write_u32_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(MAIN_DISPCNT),
-                initial_main,
-            )
-            .unwrap();
-        session
-            .write_u32_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(SUB_DISPCNT),
-                initial_sub,
-            )
-            .unwrap();
+        write_guest_u32(GuestAddress::new(MAIN_DISPCNT), initial_main);
+        write_guest_u32(GuestAddress::new(SUB_DISPCNT), initial_sub);
 
         gx_set_graphics_mode(1, 2, 1);
         gxs_set_graphics_mode(4);
 
         assert_eq!(
-            session
-                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
-                .unwrap(),
+            read_guest_u32(GuestAddress::new(MAIN_DISPCNT)),
             (initial_main & !0x000F_000F) | (1 << 16) | (2 << 0) | (1 << 3)
         );
         assert_eq!(
-            session
-                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_DISPCNT))
-                .unwrap(),
+            read_guest_u32(GuestAddress::new(SUB_DISPCNT)),
             (initial_sub & !0x7) | 4
         );
         assert_eq!(gx_bg_api_failure_count(), failures_before);
@@ -773,19 +797,11 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let initial = 0x0042_u16;
-        session
-            .write_u16_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(MAIN_BG_CNT_BASE),
-                initial,
-            )
-            .unwrap();
+        write_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE), initial);
 
         g2_set_bg0_control(2, 1, 3, 4, 1);
 
-        let actual = session
-            .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE))
-            .unwrap();
+        let actual = read_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE));
         let expected = initial | (2 << 14) | (1 << 7) | (3 << 8) | (4 << 2) | (1 << 13);
         assert_eq!(actual, expected);
     }
@@ -801,36 +817,28 @@ mod tests {
 
         g2_set_bg2_control_text(3, 1, 7, 5);
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, bg2).unwrap(),
+            read_guest_u16(bg2),
             (3 << 14) | (1 << 7) | (7 << 8) | (5 << 2)
         );
 
         g2_set_bg2_control_affine(2, 1, 8, 9);
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, bg2).unwrap(),
+            read_guest_u16(bg2),
             (2 << 14) | (1 << 13) | (8 << 8) | (9 << 2)
         );
 
         g2_set_bg2_control_256x16_palette(1, 1, 4, 6);
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, bg2).unwrap(),
+            read_guest_u16(bg2),
             (1 << 14) | (1 << 13) | (4 << 8) | (6 << 2)
         );
 
         g2s_set_bg1_control(2, 1, 3, 4, 1);
         assert_eq!(
-            session
-                .read_u16_le(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(SUB_BG_CNT_BASE + 2)
-                )
-                .unwrap(),
+            read_guest_u16(GuestAddress::new(SUB_BG_CNT_BASE + 2)),
             (2 << 14) | (1 << 7) | (3 << 8) | (4 << 2) | (1 << 13)
         );
-        assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, bg3).unwrap(),
-            0
-        );
+        assert_eq!(read_guest_u16(bg3), 0);
     }
 
     #[test]
@@ -838,13 +846,7 @@ mod tests {
         let _guard = TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
-        session
-            .write_u16_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(MAIN_BG_CNT_BASE),
-                0xC00F,
-            )
-            .unwrap();
+        write_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE), 0xC00F);
 
         g2_set_bg0_priority(2);
         g2_set_bg2_mosaic(1);
@@ -852,28 +854,15 @@ mod tests {
         g2s_set_bg1_offset(-1, 0x456);
 
         assert_eq!(
-            session
-                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE))
-                .unwrap()
-                & 0x0043,
+            read_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE)) & 0x0043,
             0x0042
         );
         assert_eq!(
-            session
-                .read_u32_le(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(MAIN_BG_OFFSET_BASE)
-                )
-                .unwrap(),
+            read_guest_u32(GuestAddress::new(MAIN_BG_OFFSET_BASE)),
             0x01FE_0034
         );
         assert_eq!(
-            session
-                .read_u32_le(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(SUB_BG_OFFSET_BASE + 4)
-                )
-                .unwrap(),
+            read_guest_u32(GuestAddress::new(SUB_BG_OFFSET_BASE + 4)),
             0x0056_01FF
         );
     }
@@ -884,19 +873,12 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let address = GuestAddress::new(SUB_BG_CNT_BASE + 2);
-        session
-            .write_u16_le(GuestMemoryDomain::Arm9, address, 0x1234)
-            .unwrap();
+        write_guest_u16(address, 0x1234);
         let failures_before = gx_bg_api_failure_count();
 
         g2s_set_bg1_control(4, 0, 0, 0, 0);
 
-        assert_eq!(
-            session
-                .read_u16_le(GuestMemoryDomain::Arm9, address)
-                .unwrap(),
-            0x1234
-        );
+        assert_eq!(read_guest_u16(address), 0x1234);
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
     }
 
@@ -906,19 +888,11 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let initial = 0xA5A5_5A5A;
-        session
-            .write_u32_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(MAIN_DISPCNT),
-                initial,
-            )
-            .unwrap();
+        write_guest_u32(GuestAddress::new(MAIN_DISPCNT), initial);
 
         gx_set_bg_char_offset(5);
         gx_set_bg_screen_offset(3);
-        let actual = session
-            .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
-            .unwrap();
+        let actual = read_guest_u32(GuestAddress::new(MAIN_DISPCNT));
         let expected = (initial & !0x3F00_0000) | (5 << 24) | (3 << 27);
         assert_eq!(actual, expected);
     }
