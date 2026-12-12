@@ -8,9 +8,17 @@
  */
 #include <nitro/fx/fx.h>
 
+#ifndef FX16_SHIFT
 #define FX16_SHIFT 12
+#endif
+#ifndef FX32_SHIFT
 #define FX32_SHIFT 12
+#endif
+#ifndef FX32_ONE
 #define FX32_ONE ((fx32)0x00001000L)
+#endif
+#ifndef FX32_HALF
 #define FX32_HALF ((fx32)0x00000800L)
+#endif
 
 #endif
