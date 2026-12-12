@@ -301,8 +301,11 @@ mod ffi {
             translator: Option<super::DsAddressTranslator>,
         ) -> Option<super::DsAddressTranslator>;
         fn Arkeon_MiAddressTranslationFailureCount() -> u64;
+        #[cfg(test)]
         fn MI_GetUncompressedSize(source: *const u8) -> u32;
+        #[cfg(test)]
         fn MI_UncompressLZ8(source: *const u8, destination: *mut u8);
+        #[cfg(test)]
         fn Arkeon_MiDecompressionFailureCount() -> u64;
         fn MI_CpuCopy8(source: *const u8, destination: *mut u8, size: u32);
         fn MIi_CpuCopy16(source: *const u8, destination: *mut u8, size: u32);
@@ -330,16 +333,19 @@ mod ffi {
         unsafe { Arkeon_MiAddressTranslationFailureCount() }
     }
 
+    #[cfg(test)]
     pub(super) fn mi_get_uncompressed_size(source: *const u8) -> u32 {
         // SAFETY: Nitro's source pointer addresses a readable LZ header.
         unsafe { MI_GetUncompressedSize(source) }
     }
 
+    #[cfg(test)]
     pub(super) fn mi_uncompress_lz8(source: *const u8, destination: *mut u8) {
         // SAFETY: test/native caller supplies readable source and writable destination.
         unsafe { MI_UncompressLZ8(source, destination) }
     }
 
+    #[cfg(test)]
     pub(super) fn mi_decompression_failure_count() -> u64 {
         // SAFETY: this getter only reads an atomic diagnostic counter.
         unsafe { Arkeon_MiDecompressionFailureCount() }
