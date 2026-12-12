@@ -94,6 +94,88 @@ typedef enum GXBGExtPltt {
     GX_BG_EXTPLTT_23 = 1
 } GXBGExtPltt;
 
+typedef union GXBg01Control {
+    u16 raw;
+    struct {
+        u16 priority : 2;
+        u16 charBase : 4;
+        u16 mosaic : 1;
+        u16 colorMode : 1;
+        u16 screenBase : 5;
+        u16 bgExtPltt : 1;
+        u16 screenSize : 2;
+    };
+} GXBg01Control;
+
+typedef union GXBg23ControlText {
+    u16 raw;
+    struct {
+        u16 priority : 2;
+        u16 charBase : 4;
+        u16 mosaic : 1;
+        u16 colorMode : 1;
+        u16 screenBase : 5;
+        u16 _reserve : 1;
+        u16 screenSize : 2;
+    };
+} GXBg23ControlText;
+
+typedef union GXBg23ControlAffine {
+    u16 raw;
+    struct {
+        u16 priority : 2;
+        u16 charBase : 4;
+        u16 mosaic : 1;
+        u16 _reserve : 1;
+        u16 screenBase : 5;
+        u16 areaOver : 1;
+        u16 screenSize : 2;
+    };
+} GXBg23ControlAffine;
+
+typedef union GXBg23Control256x16Pltt {
+    u16 raw;
+    struct {
+        u16 priority : 2;
+        u16 _reserve1 : 1;
+        u16 charBase : 3;
+        u16 mosaic : 1;
+        u16 _reserve2 : 1;
+        u16 screenBase : 5;
+        u16 areaOver : 1;
+        u16 screenSize : 2;
+    };
+} GXBg23Control256x16Pltt;
+
+_Static_assert(sizeof(GXBg01Control) == 2, "Nitro GXBg01Control ABI size");
+_Static_assert(sizeof(GXBg23ControlText) == 2, "Nitro GXBg23ControlText ABI size");
+_Static_assert(sizeof(GXBg23ControlAffine) == 2, "Nitro GXBg23ControlAffine ABI size");
+_Static_assert(sizeof(GXBg23Control256x16Pltt) == 2, "Nitro GXBg23Control256x16Pltt ABI size");
+
+u32 Arkeon_GX_ReadBGControl(int engine, int bg);
+
+#define ARKEON_GX_BG_CONTROL(engine, bg, type) \
+    ((type){ .raw = (u16)Arkeon_GX_ReadBGControl((engine), (bg)) })
+
+static inline GXBg01Control G2_GetBG0Control(void) { return ARKEON_GX_BG_CONTROL(0, 0, GXBg01Control); }
+static inline GXBg01Control G2_GetBG1Control(void) { return ARKEON_GX_BG_CONTROL(0, 1, GXBg01Control); }
+static inline GXBg23ControlText G2_GetBG2ControlText(void) { return ARKEON_GX_BG_CONTROL(0, 2, GXBg23ControlText); }
+static inline GXBg23ControlAffine G2_GetBG2ControlAffine(void) { return ARKEON_GX_BG_CONTROL(0, 2, GXBg23ControlAffine); }
+static inline GXBg23Control256x16Pltt G2_GetBG2Control256x16Pltt(void) { return ARKEON_GX_BG_CONTROL(0, 2, GXBg23Control256x16Pltt); }
+static inline GXBg23ControlText G2_GetBG3ControlText(void) { return ARKEON_GX_BG_CONTROL(0, 3, GXBg23ControlText); }
+static inline GXBg23ControlAffine G2_GetBG3ControlAffine(void) { return ARKEON_GX_BG_CONTROL(0, 3, GXBg23ControlAffine); }
+static inline GXBg23Control256x16Pltt G2_GetBG3Control256x16Pltt(void) { return ARKEON_GX_BG_CONTROL(0, 3, GXBg23Control256x16Pltt); }
+
+static inline GXBg01Control G2S_GetBG0Control(void) { return ARKEON_GX_BG_CONTROL(1, 0, GXBg01Control); }
+static inline GXBg01Control G2S_GetBG1Control(void) { return ARKEON_GX_BG_CONTROL(1, 1, GXBg01Control); }
+static inline GXBg23ControlText G2S_GetBG2ControlText(void) { return ARKEON_GX_BG_CONTROL(1, 2, GXBg23ControlText); }
+static inline GXBg23ControlAffine G2S_GetBG2ControlAffine(void) { return ARKEON_GX_BG_CONTROL(1, 2, GXBg23ControlAffine); }
+static inline GXBg23Control256x16Pltt G2S_GetBG2Control256x16Pltt(void) { return ARKEON_GX_BG_CONTROL(1, 2, GXBg23Control256x16Pltt); }
+static inline GXBg23ControlText G2S_GetBG3ControlText(void) { return ARKEON_GX_BG_CONTROL(1, 3, GXBg23ControlText); }
+static inline GXBg23ControlAffine G2S_GetBG3ControlAffine(void) { return ARKEON_GX_BG_CONTROL(1, 3, GXBg23ControlAffine); }
+static inline GXBg23Control256x16Pltt G2S_GetBG3Control256x16Pltt(void) { return ARKEON_GX_BG_CONTROL(1, 3, GXBg23Control256x16Pltt); }
+
+
 /* Register-backed BG control functions exported by Arkeon's session FFI. */
 void G2_SetBG0Control(GXBGScrSizeText size, GXBGColorMode color,
                       GXBGScrBase screenBase, GXBGCharBase charBase,
