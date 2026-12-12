@@ -46,7 +46,7 @@ typedef struct { uint32_t opaque[4]; } NNSG2dNode;
 typedef struct { uint32_t opaque[4]; } NNSG2dRendererInstance;
 typedef struct { uint32_t opaque[4]; } NNSG2dRenderSurface;
 typedef struct { uint32_t opaque[4]; } NNSG2dViewRect;
-typedef struct { uint32_t opaque[4]; } NNSG2dOamManagerInstance;
+/* Full NitroSystem NNSG2dOamManagerInstance layout is declared below. */
 
 /* NitroSystem g2d value type returned by sprite query APIs. */
 typedef struct NNSG2dSVec2 {
