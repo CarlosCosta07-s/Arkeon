@@ -16,7 +16,10 @@ typedef enum OSArenaId {
     OS_ARENA_SUB = 1
 } OSArenaId;
 
-/* GX value types and the by-value NNSFndAllocator layout. */
+/* GX/fixed-point types used by the narrow NNS G3D declarations below. */
+#include <nitro/gx.h>
+#include <nitro/gx/g3.h>
+#include <nitro/fx/fx.h>
 #include <nitro/gx_types.h>
 
 typedef struct { uint32_t opaque[4]; } NNSG2dImageProxy;
@@ -63,7 +66,22 @@ typedef struct NNSG3dResTex NNSG3dResTex;
 typedef struct NNSG3dResFileHeader NNSG3dResFileHeader;
 typedef struct NNSG3dResMdl NNSG3dResMdl;
 typedef struct NNSG3dResMdlSet NNSG3dResMdlSet;
-typedef struct NNSG3dAnmObj NNSG3dAnmObj;
+/*
+ * Exact NNSG3dAnmObj field prefix from the pinned NitroSystem kernel.h.
+ * The host build uses host pointers because these objects are allocated and
+ * consumed by host services; this is not an ARM9 persisted/wire structure.
+ */
+typedef struct NNSG3dAnmObj_ {
+    fx32 frame;
+    fx32 ratio;
+    void *resAnm;
+    void *funcAnm;
+    struct NNSG3dAnmObj_ *next;
+    const NNSG3dResTex *resTex;
+    u8 priority;
+    u8 numMapData;
+    u16 mapData[1];
+} NNSG3dAnmObj;
 typedef struct NNSG2dScreenData NNSG2dScreenData;
 typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
 
@@ -76,6 +94,29 @@ typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
 typedef struct NNSG3dRenderObj {
     uint32_t save_probe_placeholder;
 } NNSG3dRenderObj;
+
+/*
+ * NitroSystem function signatures referenced by title_screen.c. These
+ * declarations permit compiling the original translation unit only; the
+ * host implementations/link closure are still required before overlay 77
+ * can be registered or executed.
+ */
+void *NNS_G3dGetAnmByIdx(const void *resource, u32 index);
+NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header);
+void NNS_G3dAnmObjInit(
+    NNSG3dAnmObj *object,
+    void *animation,
+    const NNSG3dResMdl *model,
+    const NNSG3dResTex *texture
+);
+void NNS_G3dRenderObjAddAnmObj(NNSG3dRenderObj *renderObject, NNSG3dAnmObj *animation);
+fx32 NNS_G3dAnmObjGetNumFrame(const NNSG3dAnmObj *animation);
+void NNS_G3dMdlUseMdlAlpha(NNSG3dResMdl *model);
+void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model);
+void NNS_G3dGlbLightVector(GXLightId light, fx16 x, fx16 y, fx16 z);
+void NNS_G3dGlbLightColor(GXLightId light, GXRgb color);
+void NNS_G3dGePushMtx(void);
+void NNS_G3dGePopMtx(int count);
 
 typedef enum NNS_G2D_VRAM_TYPE {
     NNS_G2D_VRAM_TYPE_HOST_PLACEHOLDER = 0
