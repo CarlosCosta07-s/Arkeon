@@ -261,6 +261,7 @@ pub extern "C" fn arkeon_gx_read_bg_control(engine: i32, bg: i32) -> u32 {
     }
 }
 
+/// Configura o modo de display, o modo BG e a atribuição 2D/3D de BG0.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetGraphicsMode")]
 pub extern "C" fn gx_set_graphics_mode(display_mode: i32, bg_mode: i32, bg0_mode: i32) {
