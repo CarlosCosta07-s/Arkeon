@@ -7881,8 +7881,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/main_upstream.c")
         // Original GXLayers_SetBanks/plane toggles use the per-session GX providers.
         .file(upstream_source_dir.join("gx_layers.c"))
-        // Original Platinum BG/window implementation; section GC keeps only
-        // functions reachable from the native title/opening roots in final links.
+        // Original BgConfig/Window implementation; remains an archive member
+        // until the title/opening application roots pull its services in.
+        .file(upstream_source_dir.join("bg_window.c"))
+        // Original title-screen application callback and templates.
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // All five C translation units in Platinum's game_opening (ov77)
