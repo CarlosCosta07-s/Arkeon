@@ -120,7 +120,7 @@ fn bg_data_base(
     vram_base.checked_add(block_offset)
 }
 
-pub(crate) /// Retorna o endereço guest base dos caracteres BGx (não um ponteiro host).
+/// Retorna o endereço guest base dos caracteres BGx (não um ponteiro host).
 ///
 /// O endereço é um token DS de 32 bits. As primitivas MI traduzem esse token
 /// através da sessão ativa e respeitam os bancos VRAM habilitados.
@@ -144,7 +144,7 @@ pub extern "C" fn arkeon_gx_get_bg_char_address(engine: i32, bg: i32) -> u32 {
     }
 }
 
-fn read_source_buffer(
+pub(crate) fn read_source_buffer(
     session: &GuestMemorySession,
     domain: GuestMemoryDomain,
     source: *const u8,
