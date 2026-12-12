@@ -60,12 +60,135 @@ typedef struct NNSG2dImageAttr NNSG2dImageAttr;
 /* Opaque resource handles used by declarations in resource_collection.h.
  * Only the integer handles are complete values in this probe; 3D resources
  * are pointer-only declarations here. */
-typedef uint32_t NNSGfdTexKey;
-typedef uint32_t NNSGfdPlttKey;
-typedef struct NNSG3dResTex NNSG3dResTex;
-typedef struct NNSG3dResFileHeader NNSG3dResFileHeader;
+typedef u32 NNSGfdTexKey;
+typedef u32 NNSGfdPlttKey;
+
+/* NitroSystem G3D binary resource headers/containers used by title_screen. */
+typedef struct NNSG3dResFileHeader_ {
+    union { char signature[4]; u32 sigVal; };
+    u16 byteOrder;
+    u16 version;
+    u32 fileSize;
+    u16 headerSize;
+    u16 dataBlocks;
+} NNSG3dResFileHeader;
+
+typedef struct NNSG3dResDataBlockHeader_ {
+    union { u32 kind; char chr[4]; };
+    u32 size;
+} NNSG3dResDataBlockHeader;
+
+typedef struct NNSG3dResDictTreeNode_ {
+    u8 refBit;
+    u8 idxLeft;
+    u8 idxRight;
+    u8 idxEntry;
+} NNSG3dResDictTreeNode;
+
+typedef struct NNSG3dResDict_ {
+    u8 revision;
+    u8 numEntry;
+    u16 sizeDictBlk;
+    u16 dummy_;
+    u16 ofsEntry;
+    NNSG3dResDictTreeNode node[1];
+} NNSG3dResDict;
+
+typedef struct NNSG3dResTexInfo_ {
+    NNSGfdTexKey vramKey;
+    u16 sizeTex;
+    u16 ofsDict;
+    u16 flag;
+    u16 dummy_;
+    u32 ofsTex;
+} NNSG3dResTexInfo;
+
+typedef struct NNSG3dResTex4x4Info_ {
+    NNSGfdTexKey vramKey;
+    u16 sizeTex;
+    u16 ofsDict;
+    u16 flag;
+    u16 dummy_;
+    u32 ofsTex;
+    u32 ofsTexPlttIdx;
+} NNSG3dResTex4x4Info;
+
+typedef struct NNSG3dResPlttInfo_ {
+    NNSGfdTexKey vramKey;
+    u16 sizePltt;
+    u16 flag;
+    u16 ofsDict;
+    u16 dummy_;
+    u32 ofsPlttData;
+} NNSG3dResPlttInfo;
+
+typedef struct NNSG3dResTex_ {
+    NNSG3dResDataBlockHeader header;
+    NNSG3dResTexInfo texInfo;
+    NNSG3dResTex4x4Info tex4x4Info;
+    NNSG3dResPlttInfo plttInfo;
+    NNSG3dResDict dict;
+} NNSG3dResTex;
+
 typedef struct NNSG3dResMdl NNSG3dResMdl;
-typedef struct NNSG3dResMdlSet NNSG3dResMdlSet;
+
+typedef struct NNSG3dResMdlSet_ {
+    NNSG3dResDataBlockHeader header;
+    NNSG3dResDict dict;
+} NNSG3dResMdlSet;
+
+_Static_assert(sizeof(NNSG3dResFileHeader) == 20, "NNS G3D file header layout");
+_Static_assert(sizeof(NNSG3dResDataBlockHeader) == 8, "NNS G3D block header layout");
+_Static_assert(sizeof(NNSG3dResTex) == 72, "NNS G3D texture block layout");
+_Static_assert(sizeof(NNSG3dResMdlSet) == 20, "NNS G3D model set layout");
+
+/* NitroSystem frame-based VRAM manager state records. */
+typedef struct NNSGfdFrmTexVramState { u32 address[10]; } NNSGfdFrmTexVramState;
+typedef struct NNSGfdFrmPlttVramState { u32 address[2]; } NNSGfdFrmPlttVramState;
+
+typedef enum NNS_GFD_DST_TYPE {
+    NNS_GFD_DST_3D_TEX_VRAM = 0,
+    NNS_GFD_DST_3D_TEX_PLTT,
+    NNS_GFD_DST_3D_CLRIMG_COLOR,
+    NNS_GFD_DST_3D_CLRIMG_DEPTH,
+    NNS_GFD_DST_2D_BG0_CHAR_MAIN,
+    NNS_GFD_DST_2D_BG1_CHAR_MAIN,
+    NNS_GFD_DST_2D_BG2_CHAR_MAIN,
+    NNS_GFD_DST_2D_BG3_CHAR_MAIN,
+    NNS_GFD_DST_2D_BG0_SCR_MAIN,
+    NNS_GFD_DST_2D_BG1_SCR_MAIN,
+    NNS_GFD_DST_2D_BG2_SCR_MAIN,
+    NNS_GFD_DST_2D_BG3_SCR_MAIN,
+    NNS_GFD_DST_2D_BG2_BMP_MAIN,
+    NNS_GFD_DST_2D_BG3_BMP_MAIN,
+    NNS_GFD_DST_2D_OBJ_PLTT_MAIN,
+    NNS_GFD_DST_2D_BG_PLTT_MAIN,
+    NNS_GFD_DST_2D_OBJ_EXTPLTT_MAIN,
+    NNS_GFD_DST_2D_BG_EXTPLTT_MAIN,
+    NNS_GFD_DST_2D_OBJ_OAM_MAIN,
+    NNS_GFD_DST_2D_OBJ_CHAR_MAIN,
+    NNS_GFD_DST_2D_BG0_CHAR_SUB,
+    NNS_GFD_DST_2D_BG1_CHAR_SUB,
+    NNS_GFD_DST_2D_BG2_CHAR_SUB,
+    NNS_GFD_DST_2D_BG3_CHAR_SUB,
+    NNS_GFD_DST_2D_BG0_SCR_SUB,
+    NNS_GFD_DST_2D_BG1_SCR_SUB,
+    NNS_GFD_DST_2D_BG2_SCR_SUB,
+    NNS_GFD_DST_2D_BG3_SCR_SUB,
+    NNS_GFD_DST_2D_BG2_BMP_SUB,
+    NNS_GFD_DST_2D_BG3_BMP_SUB,
+    NNS_GFD_DST_2D_OBJ_PLTT_SUB,
+    NNS_GFD_DST_2D_BG_PLTT_SUB,
+    NNS_GFD_DST_2D_OBJ_EXTPLTT_SUB,
+    NNS_GFD_DST_2D_BG_EXTPLTT_SUB,
+    NNS_GFD_DST_2D_OBJ_OAM_SUB,
+    NNS_GFD_DST_2D_OBJ_CHAR_SUB,
+    NNS_GFD_DST_MAX
+} NNS_GFD_DST_TYPE;
+
+enum { NNS_GFD_ALLOC_FROM_HIGH = 0, NNS_GFD_ALLOC_FROM_LOW = 1 };
+
+
 /*
  * Exact NNSG3dAnmObj field prefix from the pinned NitroSystem kernel.h.
  * The host build uses host pointers because these objects are allocated and
@@ -123,6 +246,23 @@ void NNS_G3dGlbLightVector(GXLightId light, fx16 x, fx16 y, fx16 z);
 void NNS_G3dGlbLightColor(GXLightId light, GXRgb color);
 void NNS_G3dGePushMtx(void);
 void NNS_G3dGePopMtx(int count);
+void NNS_G3dGeFlushBuffer(void);
+NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header);
+NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index);
+void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model);
+void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model);
+void NNS_G3dMdlUseGlbAmb(NNSG3dResMdl *model);
+void NNS_G3dMdlUseGlbSpec(NNSG3dResMdl *model);
+void NNS_G3dMdlUseGlbEmi(NNSG3dResMdl *model);
+void NNS_G3dMdlUseGlbLightEnableFlag(NNSG3dResMdl *model);
+void NNS_G3dGlbMaterialColorDiffAmb(GXRgb diffuse, GXRgb ambient, BOOL useVertexColor);
+void NNS_G3dGlbMaterialColorSpecEmi(GXRgb specular, GXRgb emission, BOOL useShininess);
+void NNS_G3dGlbPolygonAttr(int light, GXPolygonMode polygonMode, GXCull cullMode, int polygonID, int alpha, int misc);
+
+NNSGfdTexKey NNS_GfdAllocTexVram(u32 sizeBytes, BOOL is4x4Compressed, u32 options);
+NNSGfdPlttKey NNS_GfdAllocPlttVram(u32 sizeBytes, BOOL is4Palette, u32 options);
+u32 NNS_GfdGetTexKeyAddr(NNSGfdTexKey key);
+u32 NNS_GfdGetPlttKeyAddr(NNSGfdPlttKey key);
 
 typedef enum NNS_G2D_VRAM_TYPE {
     NNS_G2D_VRAM_TYPE_HOST_PLACEHOLDER = 0
