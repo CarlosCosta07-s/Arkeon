@@ -1011,6 +1011,9 @@ mod tests {
 
     #[test]
     fn host_pad_and_touch_apis_follow_the_published_ds_snapshot() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         use super::{
             NitroTouchCalibration, NitroTouchData, pad_detect_fold, pad_read,
             publish_platinum_input_snapshot, tp_get_calibrated_point,
