@@ -35,8 +35,12 @@ void DC_FlushAll(void);
 #define NELEMS(array) (sizeof(array) / sizeof((array)[0]))
 #endif
 
+#ifndef TRUE
 #define TRUE 1
+#endif
+#ifndef FALSE
 #define FALSE 0
+#endif
 
 /* Nitro alignment helper used by data-only upstream structure headers. */
 #ifndef ALIGN_4
