@@ -134,10 +134,6 @@ typedef enum GXDispMode {
 #define GX_PLANEMASK_BG3 0x08
 #define GX_PLANEMASK_OBJ 0x10
 
-#define GX_WNDMASK_NONE 0x00
-#define GX_WNDMASK_W0   0x01
-#define GX_WNDMASK_W1   0x02
-
 #define GX_VRAM_A 0x0001
 #define GX_VRAM_B 0x0002
 #define GX_VRAM_C 0x0004
