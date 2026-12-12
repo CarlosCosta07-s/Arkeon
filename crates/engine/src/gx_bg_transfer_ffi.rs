@@ -120,6 +120,30 @@ fn bg_data_base(
     vram_base.checked_add(block_offset)
 }
 
+pub(crate) /// Retorna o endereço guest base dos caracteres BGx (não um ponteiro host).
+///
+/// O endereço é um token DS de 32 bits. As primitivas MI traduzem esse token
+/// através da sessão ativa e respeitam os bancos VRAM habilitados.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "Arkeon_GX_GetBGCharAddress")]
+pub extern "C" fn arkeon_gx_get_bg_char_address(engine: i32, bg: i32) -> u32 {
+    let result = with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return None;
+        }
+        bg_data_base(session, engine, bg, true)
+    })
+    .flatten();
+
+    match result {
+        Some(address) => address,
+        None => {
+            record_failure();
+            0
+        }
+    }
+}
+
 fn read_source_buffer(
     session: &GuestMemorySession,
     domain: GuestMemoryDomain,
@@ -299,6 +323,40 @@ mod tests {
                 .unwrap();
         })
         .expect("active ARM9 session");
+    }
+
+    #[test]
+    fn bg_char_pointer_getters_return_nitro_guest_addresses_for_both_engines() {
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(MAIN_DISPCNT),
+                2 << 24,
+            )
+            .unwrap();
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(MAIN_BG_CNT_BASE),
+                1 << 2,
+            )
+            .unwrap();
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(SUB_BG_CNT_BASE + 2),
+                3 << 2,
+            )
+            .unwrap();
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        assert_eq!(arkeon_gx_get_bg_char_address(0, 0), 0x0602_4000);
+        assert_eq!(arkeon_gx_get_bg_char_address(1, 1), 0x0620_C000);
+        assert_eq!(arkeon_gx_get_bg_char_address(2, 0), 0);
     }
 
     #[test]
