@@ -18,4 +18,11 @@ typedef enum GXPolygonAttrMisc {
     GX_POLYGON_ATTR_MISC_FOG = 1 << 15
 } GXPolygonAttrMisc;
 
+typedef enum GXLightId {
+    GX_LIGHTID_0 = 0,
+    GX_LIGHTID_1 = 1,
+    GX_LIGHTID_2 = 2,
+    GX_LIGHTID_3 = 3
+} GXLightId;
+
 #endif
