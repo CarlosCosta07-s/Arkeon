@@ -6676,6 +6676,7 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     let mut linker = Command::new("ld");
     linker
         .arg("-r")
+        .arg("--gc-sections")
         .arg("--undefined=gTitleScreenAppTemplate")
         .arg("--undefined=gOpeningCutsceneAppTemplate")
         .arg("--start-group");
@@ -6856,6 +6857,7 @@ fn main() {
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("gx_layers.c"),
+        upstream_source_dir.join("bg_window.c"),
         upstream_include_dir.join("gx_layers.h"),
         upstream_include_dir.join("constants/graphics.h"),
         upstream_source_dir.join("applications/title_screen.c"),
@@ -7496,6 +7498,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
     println!("cargo:rerun-if-changed=shims/nitro.h");
     println!("cargo:rerun-if-changed=src/gx_layers.c");
+    println!("cargo:rerun-if-changed=external/pokeplatinum/src/bg_window.c");
     println!("cargo:rerun-if-changed=include/gx_layers.h");
     println!("cargo:rerun-if-changed=include/constants/graphics.h");
     println!("cargo:rerun-if-changed=include/system.h");
@@ -7877,6 +7880,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/main_upstream.c")
         // Original GXLayers_SetBanks/plane toggles use the per-session GX providers.
         .file(upstream_source_dir.join("gx_layers.c"))
+        // Original Platinum BG/window implementation; section GC keeps only
+        // functions reachable from the native title/opening roots in final links.
+        .file(upstream_source_dir.join("bg_window.c"))
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // All five C translation units in Platinum's game_opening (ov77)
