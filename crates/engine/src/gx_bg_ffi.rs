@@ -1,0 +1,872 @@
+//! APIs Nitro GX para controle 2D BG0-BG3 sobre o MMIO da sessão ARM9.
+//!
+//! Este módulo implementa apenas registradores de configuração 2D. Cópia de
+//! tiles/tilemaps, transferências DMA, scanout e rasterização são serviços
+//! separados e não são simulados por estas funções.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::ds_address_ffi::with_active_session_mut;
+use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+
+const MAIN_DISPCNT: u32 = 0x0400_0000;
+const SUB_DISPCNT: u32 = 0x0400_1000;
+const MAIN_BG_CNT_BASE: u32 = 0x0400_0008;
+const SUB_BG_CNT_BASE: u32 = 0x0400_1008;
+const MAIN_BG_OFFSET_BASE: u32 = 0x0400_0010;
+const SUB_BG_OFFSET_BASE: u32 = 0x0400_1010;
+
+const BG_CNT_PRESERVE_MASK: u16 = 0x0043; // priority[1:0] + mosaic[6]
+const BG_CNT_PRIORITY_MASK: u16 = 0x0003;
+const BG_CNT_MOSAIC_MASK: u16 = 0x0040;
+const BG_CNT_CHAR_BASE_SHIFT: u32 = 2;
+const BG_CNT_COLOR_MODE_SHIFT: u32 = 7;
+const BG_CNT_SCREEN_BASE_SHIFT: u32 = 8;
+const BG_CNT_EXT_PALETTE_SLOT_SHIFT: u32 = 13;
+const BG_CNT_AREA_OVER_SHIFT: u32 = 13;
+const BG_CNT_SCREEN_SIZE_SHIFT: u32 = 14;
+
+const DISPCNT_MODE_AND_VRAM_MASK: u32 = 0x000F_0000;
+const DISPCNT_BG_MODE_MASK: u32 = 0x0000_0007;
+const DISPCNT_BG0_MODE_3D_MASK: u32 = 0x0000_0008;
+const DISPCNT_BG_CHAR_OFFSET_MASK: u32 = 0x0700_0000;
+const DISPCNT_BG_SCREEN_OFFSET_MASK: u32 = 0x3800_0000;
+
+static BG_API_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Número acumulado de chamadas GX BG inválidas ou sem binding ARM9.
+#[must_use]
+pub fn gx_bg_api_failure_count() -> u64 {
+    BG_API_FAILURES.load(Ordering::Acquire)
+}
+
+fn record_bg_failure() {
+    BG_API_FAILURES.fetch_add(1, Ordering::Relaxed);
+}
+
+fn read_u16(session: &GuestMemorySession, address: u32) -> Option<u16> {
+    session
+        .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(address))
+        .ok()
+}
+
+fn write_u16(session: &mut GuestMemorySession, address: u32, value: u16) -> bool {
+    session
+        .write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
+        .is_ok()
+}
+
+fn read_u32(session: &GuestMemorySession, address: u32) -> Option<u32> {
+    session
+        .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address))
+        .ok()
+}
+
+fn write_u32(session: &mut GuestMemorySession, address: u32, value: u32) -> bool {
+    session
+        .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
+        .is_ok()
+}
+
+fn update_u16(address: u32, update: impl FnOnce(u16) -> u16) -> bool {
+    with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return false;
+        }
+        let Some(current) = read_u16(session, address) else {
+            return false;
+        };
+        write_u16(session, address, update(current))
+    })
+    .unwrap_or(false)
+}
+
+fn update_u32(address: u32, update: impl FnOnce(u32) -> u32) -> bool {
+    with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return false;
+        }
+        let Some(current) = read_u32(session, address) else {
+            return false;
+        };
+        write_u32(session, address, update(current))
+    })
+    .unwrap_or(false)
+}
+
+fn bg_cnt_address(sub_engine: bool, bg: u32) -> u32 {
+    let base = if sub_engine {
+        SUB_BG_CNT_BASE
+    } else {
+        MAIN_BG_CNT_BASE
+    };
+    base + bg * 2
+}
+
+fn bg_offset_address(sub_engine: bool, bg: u32) -> u32 {
+    let base = if sub_engine {
+        SUB_BG_OFFSET_BASE
+    } else {
+        MAIN_BG_OFFSET_BASE
+    };
+    base + bg * 4
+}
+
+fn set_bg_control(
+    sub_engine: bool,
+    bg: u32,
+    fields: Option<u16>,
+) {
+    let Some(fields) = fields else {
+        record_bg_failure();
+        return;
+    };
+    let address = bg_cnt_address(sub_engine, bg);
+    if !update_u16(address, |current| (current & BG_CNT_PRESERVE_MASK) | fields) {
+        record_bg_failure();
+    }
+}
+
+fn bg_text_fields(
+    size: i32,
+    color_mode: i32,
+    screen_base: i32,
+    char_base: i32,
+    ext_palette_slot: Option<i32>,
+) -> Option<u16> {
+    if !(0..=3).contains(&size)
+        || !(0..=1).contains(&color_mode)
+        || !(0..=31).contains(&screen_base)
+        || !(0..=15).contains(&char_base)
+        || ext_palette_slot.is_some_and(|slot| !(0..=1).contains(&slot))
+    {
+        return None;
+    }
+
+    Some(
+        ((size as u16) << BG_CNT_SCREEN_SIZE_SHIFT)
+            | ((color_mode as u16) << BG_CNT_COLOR_MODE_SHIFT)
+            | ((screen_base as u16) << BG_CNT_SCREEN_BASE_SHIFT)
+            | ((char_base as u16) << BG_CNT_CHAR_BASE_SHIFT)
+            | (ext_palette_slot.unwrap_or(0) as u16) << BG_CNT_EXT_PALETTE_SLOT_SHIFT,
+    )
+}
+
+fn bg_affine_fields(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) -> Option<u16> {
+    if !(0..=3).contains(&size)
+        || !(0..=1).contains(&area_over)
+        || !(0..=31).contains(&screen_base)
+        || !(0..=15).contains(&char_base)
+    {
+        return None;
+    }
+    Some(
+        ((size as u16) << BG_CNT_SCREEN_SIZE_SHIFT)
+            | ((area_over as u16) << BG_CNT_AREA_OVER_SHIFT)
+            | ((screen_base as u16) << BG_CNT_SCREEN_BASE_SHIFT)
+            | ((char_base as u16) << BG_CNT_CHAR_BASE_SHIFT),
+    )
+}
+
+fn bg_256x16_palette_fields(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) -> Option<u16> {
+    // The NitroSDK 256x16 palette control reserves bit 2 and uses a 3-bit
+    // character base. Its extended mode is zero in the BGxCNT field.
+    if !(0..=3).contains(&size)
+        || !(0..=1).contains(&area_over)
+        || !(0..=31).contains(&screen_base)
+        || !(0..=7).contains(&char_base)
+    {
+        return None;
+    }
+    Some(
+        ((size as u16) << BG_CNT_SCREEN_SIZE_SHIFT)
+            | ((area_over as u16) << BG_CNT_AREA_OVER_SHIFT)
+            | ((screen_base as u16) << BG_CNT_SCREEN_BASE_SHIFT)
+            | ((char_base as u16) << BG_CNT_CHAR_BASE_SHIFT),
+    )
+}
+
+fn set_bg_priority(sub_engine: bool, bg: u32, priority: i32) {
+    if !(0..=3).contains(&priority) {
+        record_bg_failure();
+        return;
+    }
+    let address = bg_cnt_address(sub_engine, bg);
+    if !update_u16(address, |current| {
+        (current & !BG_CNT_PRIORITY_MASK) | priority as u16
+    }) {
+        record_bg_failure();
+    }
+}
+
+fn set_bg_mosaic(sub_engine: bool, bg: u32, enabled: bool) {
+    let address = bg_cnt_address(sub_engine, bg);
+    if !update_u16(address, |current| {
+        if enabled {
+            current | BG_CNT_MOSAIC_MASK
+        } else {
+            current & !BG_CNT_MOSAIC_MASK
+        }
+    }) {
+        record_bg_failure();
+    }
+}
+
+fn set_bg_offset(sub_engine: bool, bg: u32, horizontal: i32, vertical: i32) {
+    // NitroSDK masks each coordinate to nine hardware bits.
+    let packed = ((horizontal as u32) & 0x01FF) | (((vertical as u32) & 0x01FF) << 16);
+    if !with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && write_u32(session, bg_offset_address(sub_engine, bg), packed)
+    })
+    .unwrap_or(false)
+    {
+        record_bg_failure();
+    }
+}
+
+/// Configura o modo gráfico, o modo BG e a atribuição 2D/3D de BG0 no engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetGraphicsMode")]
+pub extern "C" fn gx_set_graphics_mode(display_mode: i32, bg_mode: i32, bg0_mode: i32) {
+    let display_mode_valid = matches!(display_mode, 0 | 1 | 2 | 3 | 6 | 10 | 14);
+    if !display_mode_valid || !(0..=6).contains(&bg_mode) || !(0..=1).contains(&bg0_mode) {
+        record_bg_failure();
+        return;
+    }
+    let fields = ((display_mode as u32) << 16)
+        | ((bg_mode as u32) & DISPCNT_BG_MODE_MASK)
+        | ((bg0_mode as u32) << 3);
+    if !update_u32(MAIN_DISPCNT, |current| {
+        (current
+            & !(DISPCNT_MODE_AND_VRAM_MASK
+                | DISPCNT_BG_MODE_MASK
+                | DISPCNT_BG0_MODE_3D_MASK))
+            | fields
+    }) {
+        record_bg_failure();
+    }
+}
+
+/// Configura o modo de BG do engine secundário sem alterar os outros bits de DISPCNT.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_SetGraphicsMode")]
+pub extern "C" fn gxs_set_graphics_mode(bg_mode: i32) {
+    if !(0..=6).contains(&bg_mode) {
+        record_bg_failure();
+        return;
+    }
+    if !update_u32(SUB_DISPCNT, |current| {
+        (current & !DISPCNT_BG_MODE_MASK) | bg_mode as u32
+    }) {
+        record_bg_failure();
+    }
+}
+
+/// Configura o seletor de base de caracteres BG global em DISPCNT.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBGCharOffset")]
+pub extern "C" fn gx_set_bg_char_offset(offset: i32) {
+    if !(0..=7).contains(&offset) {
+        record_bg_failure();
+        return;
+    }
+    if !update_u32(MAIN_DISPCNT, |current| {
+        (current & !DISPCNT_BG_CHAR_OFFSET_MASK) | ((offset as u32) << 24)
+    }) {
+        record_bg_failure();
+    }
+}
+
+/// Configura o seletor de base de screen maps BG global em DISPCNT.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBGScrOffset")]
+pub extern "C" fn gx_set_bg_screen_offset(offset: i32) {
+    if !(0..=7).contains(&offset) {
+        record_bg_failure();
+        return;
+    }
+    if !update_u32(MAIN_DISPCNT, |current| {
+        (current & !DISPCNT_BG_SCREEN_OFFSET_MASK) | ((offset as u32) << 27)
+    }) {
+        record_bg_failure();
+    }
+}
+
+/// Configura BG0 principal com modo text e seleção de paleta estendida.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG0Control")]
+pub extern "C" fn g2_set_bg0_control(
+    size: i32,
+    color: i32,
+    screen_base: i32,
+    char_base: i32,
+    ext_palette: i32,
+) {
+    set_bg_control(
+        false,
+        0,
+        bg_text_fields(size, color, screen_base, char_base, Some(ext_palette)),
+    );
+}
+
+/// Configura BG1 principal com modo text e seleção de paleta estendida.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG1Control")]
+pub extern "C" fn g2_set_bg1_control(
+    size: i32,
+    color: i32,
+    screen_base: i32,
+    char_base: i32,
+    ext_palette: i32,
+) {
+    set_bg_control(
+        false,
+        1,
+        bg_text_fields(size, color, screen_base, char_base, Some(ext_palette)),
+    );
+}
+
+/// Configura BG2 principal como mapa text.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG2ControlText")]
+pub extern "C" fn g2_set_bg2_control_text(size: i32, color: i32, screen_base: i32, char_base: i32) {
+    set_bg_control(false, 2, bg_text_fields(size, color, screen_base, char_base, None));
+}
+
+/// Configura BG2 principal como mapa affine.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG2ControlAffine")]
+pub extern "C" fn g2_set_bg2_control_affine(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(false, 2, bg_affine_fields(size, area_over, screen_base, char_base));
+}
+
+/// Configura BG2 principal no formato 256x16 paletas.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG2Control256x16Pltt")]
+pub extern "C" fn g2_set_bg2_control_256x16_palette(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(
+        false,
+        2,
+        bg_256x16_palette_fields(size, area_over, screen_base, char_base),
+    );
+}
+
+/// Configura BG3 principal como mapa text.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG3ControlText")]
+pub extern "C" fn g2_set_bg3_control_text(size: i32, color: i32, screen_base: i32, char_base: i32) {
+    set_bg_control(false, 3, bg_text_fields(size, color, screen_base, char_base, None));
+}
+
+/// Configura BG3 principal como mapa affine.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG3ControlAffine")]
+pub extern "C" fn g2_set_bg3_control_affine(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(false, 3, bg_affine_fields(size, area_over, screen_base, char_base));
+}
+
+/// Configura BG3 principal no formato 256x16 paletas.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG3Control256x16Pltt")]
+pub extern "C" fn g2_set_bg3_control_256x16_palette(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(
+        false,
+        3,
+        bg_256x16_palette_fields(size, area_over, screen_base, char_base),
+    );
+}
+
+/// Configura BG0 secundário com modo text e seleção de paleta estendida.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG0Control")]
+pub extern "C" fn g2s_set_bg0_control(
+    size: i32,
+    color: i32,
+    screen_base: i32,
+    char_base: i32,
+    ext_palette: i32,
+) {
+    set_bg_control(
+        true,
+        0,
+        bg_text_fields(size, color, screen_base, char_base, Some(ext_palette)),
+    );
+}
+
+/// Configura BG1 secundário com modo text e seleção de paleta estendida.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG1Control")]
+pub extern "C" fn g2s_set_bg1_control(
+    size: i32,
+    color: i32,
+    screen_base: i32,
+    char_base: i32,
+    ext_palette: i32,
+) {
+    set_bg_control(
+        true,
+        1,
+        bg_text_fields(size, color, screen_base, char_base, Some(ext_palette)),
+    );
+}
+
+/// Configura BG2 secundário como mapa text.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG2ControlText")]
+pub extern "C" fn g2s_set_bg2_control_text(
+    size: i32,
+    color: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(true, 2, bg_text_fields(size, color, screen_base, char_base, None));
+}
+
+/// Configura BG2 secundário como mapa affine.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG2ControlAffine")]
+pub extern "C" fn g2s_set_bg2_control_affine(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(true, 2, bg_affine_fields(size, area_over, screen_base, char_base));
+}
+
+/// Configura BG2 secundário no formato 256x16 paletas.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG2Control256x16Pltt")]
+pub extern "C" fn g2s_set_bg2_control_256x16_palette(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(
+        true,
+        2,
+        bg_256x16_palette_fields(size, area_over, screen_base, char_base),
+    );
+}
+
+/// Configura BG3 secundário como mapa text.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG3ControlText")]
+pub extern "C" fn g2s_set_bg3_control_text(
+    size: i32,
+    color: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(true, 3, bg_text_fields(size, color, screen_base, char_base, None));
+}
+
+/// Configura BG3 secundário como mapa affine.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG3ControlAffine")]
+pub extern "C" fn g2s_set_bg3_control_affine(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(true, 3, bg_affine_fields(size, area_over, screen_base, char_base));
+}
+
+/// Configura BG3 secundário no formato 256x16 paletas.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG3Control256x16Pltt")]
+pub extern "C" fn g2s_set_bg3_control_256x16_palette(
+    size: i32,
+    area_over: i32,
+    screen_base: i32,
+    char_base: i32,
+) {
+    set_bg_control(
+        true,
+        3,
+        bg_256x16_palette_fields(size, area_over, screen_base, char_base),
+    );
+}
+
+/// Define a prioridade de BG0 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG0Priority")]
+pub extern "C" fn g2_set_bg0_priority(priority: i32) {
+    set_bg_priority(false, 0, priority);
+}
+
+/// Define a prioridade de BG1 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG1Priority")]
+pub extern "C" fn g2_set_bg1_priority(priority: i32) {
+    set_bg_priority(false, 1, priority);
+}
+
+/// Define a prioridade de BG2 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG2Priority")]
+pub extern "C" fn g2_set_bg2_priority(priority: i32) {
+    set_bg_priority(false, 2, priority);
+}
+
+/// Define a prioridade de BG3 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG3Priority")]
+pub extern "C" fn g2_set_bg3_priority(priority: i32) {
+    set_bg_priority(false, 3, priority);
+}
+
+/// Define a prioridade de BG0 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG0Priority")]
+pub extern "C" fn g2s_set_bg0_priority(priority: i32) {
+    set_bg_priority(true, 0, priority);
+}
+
+/// Define a prioridade de BG1 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG1Priority")]
+pub extern "C" fn g2s_set_bg1_priority(priority: i32) {
+    set_bg_priority(true, 1, priority);
+}
+
+/// Define a prioridade de BG2 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG2Priority")]
+pub extern "C" fn g2s_set_bg2_priority(priority: i32) {
+    set_bg_priority(true, 2, priority);
+}
+
+/// Define a prioridade de BG3 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG3Priority")]
+pub extern "C" fn g2s_set_bg3_priority(priority: i32) {
+    set_bg_priority(true, 3, priority);
+}
+
+/// Liga/desliga mosaic em BG0 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_BG0Mosaic")]
+pub extern "C" fn g2_bg0_mosaic(enable: i32) {
+    set_bg_mosaic(false, 0, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG1 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_BG1Mosaic")]
+pub extern "C" fn g2_bg1_mosaic(enable: i32) {
+    set_bg_mosaic(false, 1, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG2 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_BG2Mosaic")]
+pub extern "C" fn g2_bg2_mosaic(enable: i32) {
+    set_bg_mosaic(false, 2, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG3 do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_BG3Mosaic")]
+pub extern "C" fn g2_bg3_mosaic(enable: i32) {
+    set_bg_mosaic(false, 3, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG0 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_BG0Mosaic")]
+pub extern "C" fn g2s_bg0_mosaic(enable: i32) {
+    set_bg_mosaic(true, 0, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG1 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_BG1Mosaic")]
+pub extern "C" fn g2s_bg1_mosaic(enable: i32) {
+    set_bg_mosaic(true, 1, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG2 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_BG2Mosaic")]
+pub extern "C" fn g2s_bg2_mosaic(enable: i32) {
+    set_bg_mosaic(true, 2, enable != 0);
+}
+
+/// Liga/desliga mosaic em BG3 do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_BG3Mosaic")]
+pub extern "C" fn g2s_bg3_mosaic(enable: i32) {
+    set_bg_mosaic(true, 3, enable != 0);
+}
+
+/// Define os offsets horizontal/vertical de BG0 principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG0Offset")]
+pub extern "C" fn g2_set_bg0_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(false, 0, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG1 principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG1Offset")]
+pub extern "C" fn g2_set_bg1_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(false, 1, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG2 principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG2Offset")]
+pub extern "C" fn g2_set_bg2_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(false, 2, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG3 principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBG3Offset")]
+pub extern "C" fn g2_set_bg3_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(false, 3, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG0 secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG0Offset")]
+pub extern "C" fn g2s_set_bg0_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(true, 0, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG1 secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG1Offset")]
+pub extern "C" fn g2s_set_bg1_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(true, 1, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG2 secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG2Offset")]
+pub extern "C" fn g2s_set_bg2_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(true, 2, horizontal, vertical);
+}
+
+/// Define os offsets horizontal/vertical de BG3 secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBG3Offset")]
+pub extern "C" fn g2s_set_bg3_offset(horizontal: i32, vertical: i32) {
+    set_bg_offset(true, 3, horizontal, vertical);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::{
+        BG_API_FAILURES, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_DISPCNT, SUB_BG_CNT_BASE,
+        SUB_BG_OFFSET_BASE, SUB_DISPCNT, g2_set_bg0_control, g2_set_bg0_offset,
+        g2_set_bg0_priority, g2_set_bg2_control_affine, g2_set_bg2_control_256x16_palette,
+        g2_set_bg2_control_text, g2_set_bg2_mosaic, g2s_set_bg1_control, g2s_set_bg1_offset,
+        gx_bg_api_failure_count, gx_set_bg_char_offset, gx_set_bg_screen_offset,
+        gx_set_graphics_mode, gxs_set_graphics_mode,
+    };
+    use crate::ds_address_ffi::bind_ds_address_api;
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn graphics_mode_updates_only_mode_fields_for_both_engines() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let initial_main = 0xA5A5_5AF3;
+        let initial_sub = 0x5A5A_A5F8;
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT), initial_main)
+            .unwrap();
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_DISPCNT), initial_sub)
+            .unwrap();
+
+        gx_set_graphics_mode(1, 2, 1);
+        gxs_set_graphics_mode(4);
+
+        assert_eq!(
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
+                .unwrap(),
+            (initial_main & !0x000F_000F) | (1 << 16) | (2 << 0) | (1 << 3)
+        );
+        assert_eq!(
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_DISPCNT))
+                .unwrap(),
+            (initial_sub & !0x7) | 4
+        );
+        assert_eq!(gx_bg_api_failure_count(), BG_API_FAILURES.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    #[test]
+    fn bg0_control_preserves_priority_and_mosaic_while_setting_nitro_fields() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let initial = 0x0042_u16;
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE), initial)
+            .unwrap();
+
+        g2_set_bg0_control(2, 1, 3, 4, 1);
+
+        let actual = session
+            .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE))
+            .unwrap();
+        let expected = initial
+            | (2 << 14)
+            | (1 << 7)
+            | (3 << 8)
+            | (4 << 2)
+            | (1 << 13);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn bg_control_variants_encode_text_affine_and_extended_palette_modes() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        g2_set_bg2_control_text(3, 1, 7, 5);
+        g2_set_bg2_control_affine(2, 1, 8, 9);
+        g2_set_bg2_control_256x16_palette(1, 1, 4, 6);
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE + 4))
+                .unwrap(),
+            (3 << 14) | (1 << 7) | (7 << 8) | (5 << 2)
+        );
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE + 4))
+                .unwrap(),
+            (1 << 14) | (1 << 13) | (4 << 8) | (6 << 2)
+        );
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE + 4))
+                .unwrap(),
+            (2 << 14) | (1 << 13) | (8 << 8) | (9 << 2)
+        );
+    }
+
+    #[test]
+    fn priority_mosaic_and_offsets_update_the_correct_registers() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(MAIN_BG_CNT_BASE),
+                0xC00F,
+            )
+            .unwrap();
+
+        g2_set_bg0_priority(2);
+        g2_set_bg2_mosaic(1);
+        g2_set_bg0_offset(0x234, -2);
+        g2s_set_bg1_offset(-1, 0x456);
+
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE))
+                .unwrap()
+                & 0x0043,
+            0x0042
+        );
+        assert_eq!(
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_OFFSET_BASE))
+                .unwrap(),
+            0x01FE_0034
+        );
+        assert_eq!(
+            session
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_BG_OFFSET_BASE + 4))
+                .unwrap(),
+            0x0056_01FF
+        );
+    }
+
+    #[test]
+    fn invalid_enum_values_fail_closed_without_touching_bgcnt() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let address = GuestAddress::new(SUB_BG_CNT_BASE + 2);
+        session
+            .write_u16_le(GuestMemoryDomain::Arm9, address, 0x1234)
+            .unwrap();
+        let failures_before = gx_bg_api_failure_count();
+
+        g2s_set_bg1_control(4, 0, 0, 0, 0);
+
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, address).unwrap(),
+            0x1234
+        );
+        assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
+    }
+
+    #[test]
+    fn dispcnt_offset_selectors_preserve_unrelated_fields() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let initial = 0xA5A5_5A5A;
+        session
+            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT), initial)
+            .unwrap();
+
+        gx_set_bg_char_offset(5);
+        gx_set_bg_screen_offset(3);
+        let actual = session
+            .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
+            .unwrap();
+        let expected =
+            (initial & !0x3F00_0000) | (5 << 24) | (3 << 27);
+        assert_eq!(actual, expected);
+    }
+}
