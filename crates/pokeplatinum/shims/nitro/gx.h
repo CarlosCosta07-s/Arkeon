@@ -126,10 +126,6 @@ typedef enum GXDispMode {
 #define GX_RGB_G_MASK 0x03E0
 #define GX_RGB_B_MASK 0x7C00
 
-#define GX_BG_COLORMODE_16  0
-#define GX_BG_COLORMODE_256 1
-#define GX_BG_EXTPLTT_01    0
-#define GX_BG_EXTPLTT_23    1
 
 #define GX_PLANEMASK_BG0 0x01
 #define GX_PLANEMASK_BG1 0x02
