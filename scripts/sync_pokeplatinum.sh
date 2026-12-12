@@ -37,7 +37,10 @@ printf '%s\n' \
     '/src/math_util.c' \
     '/src/main.c' \
     '/src/game_start.c' \
+    '/src/applications/title_screen.c' \
     '/src/game_opening/ov77_021D25B0.c' \
+    '/res/graphics/title_screen/titledemo.order' \
+    '/res/text/title_screen.json' \
     '/src/game_opening/ov77_021D54B0.c' \
     '/src/game_opening/ov77_021D6670.c' \
     '/src/game_opening/ov77_021D6C70.c' \
@@ -243,6 +246,9 @@ for path in \
     src/math_util.c \
     src/main.c \
     src/game_start.c \
+    src/applications/title_screen.c \
+    res/graphics/title_screen/titledemo.order \
+    res/text/title_screen.json \
     src/game_opening/ov77_021D25B0.c \
     src/game_opening/ov77_021D54B0.c \
     src/game_opening/ov77_021D6670.c \
