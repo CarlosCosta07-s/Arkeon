@@ -1499,9 +1499,9 @@ fn write_pl_font_naix(order_path: &Path, out_dir: &Path) -> Result<(), String> {
 /// A função não recebe caminhos arbitrários: os nomes vêm do .order versionado.
 fn nitroarc_index_identifier(name: &str) -> Result<String, String> {
     if name.is_empty()
-        || !name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.' || byte == b'-')
+        || !name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.' || byte == b'-'
+        })
     {
         return Err(format!("nome inválido no arquivo .order: {name:?}"));
     }
@@ -1522,7 +1522,9 @@ fn nitroarc_index_identifier(name: &str) -> Result<String, String> {
         .first()
         .is_some_and(|byte| byte.is_ascii_digit())
     {
-        return Err(format!("identificador NAIX começa com dígito: {identifier}"));
+        return Err(format!(
+            "identificador NAIX começa com dígito: {identifier}"
+        ));
     }
     Ok(identifier)
 }
@@ -1589,7 +1591,9 @@ fn json_string_properties(source: &str, property: &str) -> Result<Vec<String>, S
             .find(':')
             .ok_or_else(|| format!("propriedade JSON {property} sem ':'"))?;
         if !remaining[..colon_offset].trim().is_empty() {
-            return Err(format!("conteúdo inesperado após propriedade JSON {property}"));
+            return Err(format!(
+                "conteúdo inesperado após propriedade JSON {property}"
+            ));
         }
 
         let value_start = key_end + colon_offset + 1;
@@ -1661,7 +1665,9 @@ fn write_title_screen_text_header(json_path: &Path, out_dir: &Path) -> Result<()
             return Err(format!("ID de mensagem não é identificador C: {id:?}"));
         }
         if !seen.insert(id) {
-            return Err(format!("ID de mensagem duplicado em title_screen.json: {id}"));
+            return Err(format!(
+                "ID de mensagem duplicado em title_screen.json: {id}"
+            ));
         }
     }
 
@@ -7633,7 +7639,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     )
     .unwrap_or_else(|error| panic!("índice titledemo.naix não pôde ser gerado: {error}"));
     write_title_screen_text_header(
-        &upstream_root.join("res").join("text").join("title_screen.json"),
+        &upstream_root
+            .join("res")
+            .join("text")
+            .join("title_screen.json"),
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("header title_screen.h não pôde ser gerado: {error}"));
