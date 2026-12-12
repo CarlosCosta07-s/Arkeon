@@ -282,7 +282,7 @@ static _Atomic uint64_t g_mi_decompression_failures;
 
 static void record_mi_decompression_failure(void)
 {
-    (void)record_mi_decompression_failure();
+    (void)atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
 }
 
 static uint64_t read_mi_decompression_failures(void)
