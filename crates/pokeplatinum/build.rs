@@ -4937,19 +4937,28 @@ extern int Arkeon_SaveData_ClearProbe_RunOriginal(void *storage);
 
 static SaveData *sArkeonSaveDataInitProbePointer;
 static int sArkeonSaveDataInitProbeLoadResult;
+static int sArkeonSaveDataInitProbeStateLoadResult;
+static int sArkeonSaveDataInitProbeExtraLoadCheckCalled;
+static int sArkeonSaveDataInitProbeFrontierResult;
+static int sArkeonSaveDataInitProbeVideoResult;
 
-/* Os caminhos Ok/Corrupt exigem SaveDataState_Load e os extras reais.
- * A fixture abaixo cobre exclusivamente o cartão apagado; falhar fechado
- * evita mascarar uma chamada acidental a um caminho ainda não integrado.
+/* The original SaveData_Init wrappers observe the results of the real
+ * SaveDataState_Load and SaveDataExtra_LoadCheck calls. This lets the host
+ * refuse a partially restored object without replacing either game routine.
  */
 static BOOL SaveDataState_Load(SaveData *saveData)
 {
-    return Arkeon_SaveDataState_Load_Original(saveData);
+    BOOL loaded = Arkeon_SaveDataState_Load_Original(saveData);
+    sArkeonSaveDataInitProbeStateLoadResult = loaded ? 1 : 0;
+    return loaded;
 }
 
 static void SaveDataExtra_LoadCheck(SaveData *saveData, int *frontierResult, int *videoResult)
 {
     Arkeon_SaveDataExtra_LoadCheck_Original(saveData, frontierResult, videoResult);
+    sArkeonSaveDataInitProbeExtraLoadCheckCalled = 1;
+    sArkeonSaveDataInitProbeFrontierResult = frontierResult != NULL ? *frontierResult : -1;
+    sArkeonSaveDataInitProbeVideoResult = videoResult != NULL ? *videoResult : -1;
 }
 
 int Arkeon_SaveData_LoadStateProbe(
@@ -5104,12 +5113,16 @@ int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
     *resultStorage = NULL;
     sArkeonSaveDataInitProbePointer = NULL;
     sArkeonSaveDataInitProbeLoadResult = -1;
+    sArkeonSaveDataInitProbeStateLoadResult = -1;
+    sArkeonSaveDataInitProbeExtraLoadCheckCalled = 0;
+    sArkeonSaveDataInitProbeFrontierResult = -1;
+    sArkeonSaveDataInitProbeVideoResult = -1;
 
     preflightResult = Arkeon_SaveData_Init_Preflight();
     if (loadResult != NULL) {
         *loadResult = preflightResult;
     }
-    if (preflightResult != LOAD_RESULT_EMPTY) {
+    if (preflightResult != LOAD_RESULT_EMPTY && preflightResult != LOAD_RESULT_OK) {
         return 0;
     }
 
@@ -5120,7 +5133,10 @@ int Arkeon_SaveData_Init_EmptySaveProbe(void **resultStorage, int *loadResult)
     if (loadResult != NULL) {
         *loadResult = sArkeonSaveDataInitProbeLoadResult;
     }
-    if (sArkeonSaveDataInitProbeLoadResult != LOAD_RESULT_EMPTY) {
+    if (sArkeonSaveDataInitProbeLoadResult != preflightResult
+        || (preflightResult == LOAD_RESULT_OK
+            && (sArkeonSaveDataInitProbeStateLoadResult != 1
+                || sArkeonSaveDataInitProbeExtraLoadCheckCalled != 1))) {
         if (sArkeonSaveDataInitProbePointer == saveData) {
             sArkeonSaveDataInitProbePointer = NULL;
         }
@@ -5146,6 +5162,10 @@ void Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals(void)
 {
     sArkeonSaveDataInitProbePointer = NULL;
     sArkeonSaveDataInitProbeLoadResult = 0;
+    sArkeonSaveDataInitProbeStateLoadResult = -1;
+    sArkeonSaveDataInitProbeExtraLoadCheckCalled = 0;
+    sArkeonSaveDataInitProbeFrontierResult = -1;
+    sArkeonSaveDataInitProbeVideoResult = -1;
 }
 
 int Arkeon_SaveData_Init_EmptySaveProbe_IsBackupExists(const void *storage)
@@ -5163,6 +5183,21 @@ int Arkeon_SaveData_Init_EmptySaveProbe_IsDataExists(const void *storage)
 int Arkeon_SaveData_Init_EmptySaveProbe_LoadResultEmpty(void)
 {
     return LOAD_RESULT_EMPTY;
+}
+
+int Arkeon_SaveData_Init_EmptySaveProbe_LoadResultOk(void)
+{
+    return LOAD_RESULT_OK;
+}
+
+int Arkeon_SaveData_Init_EmptySaveProbe_GetFrontierResult(void)
+{
+    return sArkeonSaveDataInitProbeFrontierResult;
+}
+
+int Arkeon_SaveData_Init_EmptySaveProbe_GetVideoResult(void)
+{
+    return sArkeonSaveDataInitProbeVideoResult;
 }
 "#,
     );
