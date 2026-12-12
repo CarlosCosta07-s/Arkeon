@@ -78,8 +78,7 @@ fn set_visible_planes(address: u32, planes: i32) -> bool {
             session,
             address,
             (current & !DISPCNT_VISIBLE_PLANES_MASK)
-                | (((planes as u32) << DISPCNT_VISIBLE_PLANES_SHIFT)
-                    & DISPCNT_VISIBLE_PLANES_MASK),
+                | (((planes as u32) << DISPCNT_VISIBLE_PLANES_SHIFT) & DISPCNT_VISIBLE_PLANES_MASK),
         )
     })
     .unwrap_or(false)
@@ -529,7 +528,9 @@ pub extern "C" fn gx_disp_on() {
             MAIN_DISPCNT,
             (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
         )
-    }).unwrap_or(false) {
+    })
+    .unwrap_or(false)
+    {
         record_failure();
     }
 }
@@ -547,8 +548,9 @@ pub extern "C" fn gxs_disp_on() {
             SUB_DISPCNT,
             (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
         )
-    }).unwrap_or(false) {
+    })
+    .unwrap_or(false)
+    {
         record_failure();
     }
 }
-
