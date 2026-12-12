@@ -309,7 +309,10 @@ mod tests {
     use core::ffi::c_void;
     use std::sync::Mutex;
 
-    use super::{arkeon_gx_copy_bg_data, arkeon_gx_copy_bg_palette, gx_bg_transfer_failure_count};
+    use super::{
+        MAIN_BG_CNT_BASE, MAIN_DISPCNT, SUB_BG_CNT_BASE, arkeon_gx_copy_bg_data,
+        arkeon_gx_copy_bg_palette, arkeon_gx_get_bg_char_address, gx_bg_transfer_failure_count,
+    };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
