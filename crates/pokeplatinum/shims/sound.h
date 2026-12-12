@@ -8,6 +8,14 @@
  */
 #include <nitro/types.h>
 
+/*
+ * The title-screen sequence occupies SSEQ index 1173 in the pinned
+ * pret/pokeplatinum res/sound/pl_sound_data.json seqInfo table. This numeric
+ * ID allows the original source to compile; it does not provide audio data
+ * or an implementation of the sound service.
+ */
+#define SEQ_TITLE01_sseq 1173u
+
 enum SoundScene {
     SOUND_SCENE_NONE = 0,
     SOUND_SCENE_TITLE_SCREEN = 1
