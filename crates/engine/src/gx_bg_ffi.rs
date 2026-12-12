@@ -699,7 +699,7 @@ mod tests {
         g2_set_bg0_priority, g2_set_bg2_control_affine, g2_set_bg2_control_256x16_palette,
         g2_set_bg2_control_text, g2_set_bg2_mosaic, g2s_set_bg1_control, g2s_set_bg1_offset,
         gx_bg_api_failure_count, gx_set_bg_char_offset, gx_set_bg_screen_offset,
-        gx_set_graphics_mode, gxs_set_graphics_mode,
+        gx_set_graphics_mode, gxs_set_bg1_control, gxs_set_graphics_mode,
     };
     use crate::ds_address_ffi::bind_ds_address_api;
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -711,6 +711,7 @@ mod tests {
         let _guard = TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let failures_before = gx_bg_api_failure_count();
         let initial_main = 0xA5A5_5AF3;
         let initial_sub = 0x5A5A_A5F8;
         session
@@ -735,7 +736,7 @@ mod tests {
                 .unwrap(),
             (initial_sub & !0x7) | 4
         );
-        assert_eq!(gx_bg_api_failure_count(), BG_API_FAILURES.load(std::sync::atomic::Ordering::Acquire));
+        assert_eq!(gx_bg_api_failure_count(), failures_before);
     }
 
     #[test]
@@ -768,27 +769,36 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
 
+        let bg2 = GuestAddress::new(MAIN_BG_CNT_BASE + 4);
+        let bg3 = GuestAddress::new(MAIN_BG_CNT_BASE + 6);
+
         g2_set_bg2_control_text(3, 1, 7, 5);
-        g2_set_bg2_control_affine(2, 1, 8, 9);
-        g2_set_bg2_control_256x16_palette(1, 1, 4, 6);
         assert_eq!(
-            session
-                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE + 4))
-                .unwrap(),
+            session.read_u16_le(GuestMemoryDomain::Arm9, bg2).unwrap(),
             (3 << 14) | (1 << 7) | (7 << 8) | (5 << 2)
         );
+
+        g2_set_bg2_control_affine(2, 1, 8, 9);
         assert_eq!(
-            session
-                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE + 4))
-                .unwrap(),
-            (1 << 14) | (1 << 13) | (4 << 8) | (6 << 2)
-        );
-        assert_eq!(
-            session
-                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE + 4))
-                .unwrap(),
+            session.read_u16_le(GuestMemoryDomain::Arm9, bg2).unwrap(),
             (2 << 14) | (1 << 13) | (8 << 8) | (9 << 2)
         );
+
+        g2_set_bg2_control_256x16_palette(1, 1, 4, 6);
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, bg2).unwrap(),
+            (1 << 14) | (1 << 13) | (4 << 8) | (6 << 2)
+        );
+
+        g2s_set_bg1_control(2, 1, 3, 4, 1);
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_BG_CNT_BASE + 2))
+                .unwrap(),
+            (2 << 14) | (1 << 7) | (3 << 8) | (4 << 2) | (1 << 13)
+        );
+        g2_set_bg2_control_text(0, 0, 0, 0);
+        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, bg3).unwrap(), 0);
     }
 
     #[test]
