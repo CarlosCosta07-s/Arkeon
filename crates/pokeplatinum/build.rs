@@ -7869,6 +7869,27 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
                 panic!("PCBoxes_Init original não pôde ser preparado: {error}")
             });
 
+    // O upstream usa (u32)src/dest apenas para testes de alinhamento,
+    // um cast válido no alvo ARM de 32 bits mas warning fatal em hosts 64-bit.
+    // Criamos uma cópia de build com uintptr_t; o checkout upstream permanece intacto.
+    let bg_window_source_path = upstream_source_dir.join("bg_window.c");
+    let bg_window_source = fs::read_to_string(&bg_window_source_path)
+        .unwrap_or_else(|error| panic!("bg_window.c original não pôde ser lido: {error}"));
+    let old_alignment_check =
+        "if ((((u32)src % 4) == 0) && (((u32)dest % 4) == 0) && (((u16)size % 4) == 0)) {";
+    let new_alignment_check =
+        "if ((((uintptr_t)src % 4u) == 0u) && (((uintptr_t)dest % 4u) == 0u) && (((u16)size % 4u) == 0u)) {";
+    if bg_window_source.matches(old_alignment_check).count() != 1 {
+        panic!("bg_window.c mudou o teste de alinhamento esperado; revisar o patch host antes de compilar");
+    }
+    let bg_window_host_source = out_dir.join("bg_window_host.c");
+    let bg_window_host = format!(
+        "#include <stdint.h>\n{}",
+        bg_window_source.replace(old_alignment_check, new_alignment_check)
+    );
+    fs::write(&bg_window_host_source, bg_window_host)
+        .unwrap_or_else(|error| panic!("cópia host de bg_window.c não pôde ser gerada: {error}"));
+
     let mut native_build = cc::Build::new();
     native_build
         .file("src/coins_upstream.c")
@@ -7883,7 +7904,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(upstream_source_dir.join("gx_layers.c"))
         // Original BgConfig/Window implementation; remains an archive member
         // until the title/opening application roots pull its services in.
-        .file(upstream_source_dir.join("bg_window.c"))
+        .file(&bg_window_host_source)
         // Original title-screen application callback and templates.
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
