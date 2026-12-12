@@ -291,8 +291,9 @@ pub extern "C" fn g2s_blend_none() {
 }
 
 fn set_blend_alpha(address: u32, plane1: i32, plane2: i32, ev1: i32, ev2: i32) {
-    // NitroSDK limits: plane1 < 0x20, plane2 < 0x40, EVA/EVB <= 31.
-    if !(0..0x20).contains(&plane1)
+    // NitroSDK GX_BLEND_PLANEMASK accepts all six plane bits on both targets.
+    // GX_ALPHA_ASSERT permits 5-bit EVA/EVB coefficients (0 through 31).
+    if !(0..0x40).contains(&plane1)
         || !(0..0x40).contains(&plane2)
         || !(0..=31).contains(&ev1)
         || !(0..=31).contains(&ev2)
@@ -904,10 +905,11 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
 
-        g2_set_blend_alpha(0x12, 0x21, 10, 20);
+        // BD (0x20) is a valid source plane; the mask supports all six bits.
+        g2_set_blend_alpha(0x3F, 0x3F, 31, 31);
         g2s_set_blend_alpha(0x03, 0x30, 26, 10);
 
-        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), 0x140A_2152);
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), 0x1F1F_3F7F);
         assert_eq!(read_guest_u32(GuestAddress::new(SUB_BLDCNT)), 0x0A1A_3043);
     }
 
@@ -920,7 +922,7 @@ mod tests {
         write_guest_u32(GuestAddress::new(MAIN_BLDCNT), before);
         let failures_before = gx_bg_api_failure_count();
 
-        g2_set_blend_alpha(0x20, 0x01, 10, 10);
+        g2_set_blend_alpha(0x40, 0x01, 10, 10);
 
         assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), before);
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
