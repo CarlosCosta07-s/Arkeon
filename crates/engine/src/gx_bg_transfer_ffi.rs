@@ -233,3 +233,135 @@ pub extern "C" fn arkeon_gx_copy_bg_palette(
 #[allow(non_snake_case)]
 #[unsafe(export_name = "DC_FlushRange")]
 pub extern "C" fn dc_flush_range(_address: *const c_void, _size: u32) {}
+
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::{arkeon_gx_copy_bg_data, arkeon_gx_copy_bg_palette, gx_bg_transfer_failure_count};
+    use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn write_guest(address: u32, bytes: &[u8]) {
+        with_active_session_mut(|session, domain| {
+            assert_eq!(domain, GuestMemoryDomain::Arm9);
+            session
+                .write(GuestMemoryDomain::Arm9, GuestAddress::new(address), bytes)
+                .unwrap();
+        })
+        .expect("active ARM9 session");
+    }
+
+    fn read_guest(address: u32, output: &mut [u8]) {
+        with_active_session_mut(|session, domain| {
+            assert_eq!(domain, GuestMemoryDomain::Arm9);
+            session
+                .read(GuestMemoryDomain::Arm9, GuestAddress::new(address), output)
+                .unwrap();
+        })
+        .expect("active ARM9 session");
+    }
+
+    #[test]
+    fn main_bg_char_and_screen_transfers_use_bgcnt_bases() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        // Bank A is assigned to main BG VRAM (MST=1, enabled).
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0240),
+                &[0x81],
+            )
+            .unwrap();
+        let bg0cnt = (1_u16 << 2) | (2_u16 << 8);
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0008),
+                bg0cnt,
+            )
+            .unwrap();
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let chars = [0x11_u8, 0x22, 0x33, 0x44];
+        let map = [0xA1_u8, 0xB2];
+
+        arkeon_gx_copy_bg_data(0, 0, 0, 0x20, chars.as_ptr().cast(), chars.len() as u32);
+        arkeon_gx_copy_bg_data(0, 0, 1, 0x10, map.as_ptr().cast(), map.len() as u32);
+
+        let mut actual_chars = [0; 4];
+        let mut actual_map = [0; 2];
+        read_guest(0x0600_4020, &mut actual_chars);
+        read_guest(0x0600_1010, &mut actual_map);
+        assert_eq!(actual_chars, chars);
+        assert_eq!(actual_map, map);
+    }
+
+    #[test]
+    fn sub_bg_screen_transfer_uses_sub_engine_and_c_bank_mapping() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        // Bank C is assigned to sub BG VRAM (MST=4, enabled).
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0242),
+                &[0x84],
+            )
+            .unwrap();
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_1008),
+                1_u16 << 8,
+            )
+            .unwrap();
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let map = [0x12_u8, 0x34];
+
+        arkeon_gx_copy_bg_data(1, 0, 1, 0, map.as_ptr().cast(), map.len() as u32);
+
+        let mut actual = [0; 2];
+        read_guest(0x0620_0800, &mut actual);
+        assert_eq!(actual, map);
+    }
+
+    #[test]
+    fn bg_palette_transfer_selects_the_requested_engine() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let main = [0x11_u8, 0x22];
+        let sub = [0x33_u8, 0x44];
+
+        arkeon_gx_copy_bg_palette(0, main.as_ptr().cast(), 0x10, 2);
+        arkeon_gx_copy_bg_palette(1, sub.as_ptr().cast(), 0x10, 2);
+
+        let mut actual_main = [0; 2];
+        let mut actual_sub = [0; 2];
+        read_guest(0x0500_0010, &mut actual_main);
+        read_guest(0x0500_0410, &mut actual_sub);
+        assert_eq!(actual_main, main);
+        assert_eq!(actual_sub, sub);
+    }
+
+    #[test]
+    fn invalid_engine_or_unaligned_transfer_fails_without_a_memory_write() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let bytes = [0xCC_u8; 4];
+        let failures_before = gx_bg_transfer_failure_count();
+
+        arkeon_gx_copy_bg_data(2, 0, 0, 0, bytes.as_ptr().cast(), 4);
+        arkeon_gx_copy_bg_palette(0, bytes.as_ptr().cast(), 1, 2);
+
+        assert_eq!(gx_bg_transfer_failure_count(), failures_before + 2);
+        let mut palette = [0; 2];
+        read_guest(0x0500_0000, &mut palette);
+        assert_eq!(palette, [0; 2]);
+    }
+}
