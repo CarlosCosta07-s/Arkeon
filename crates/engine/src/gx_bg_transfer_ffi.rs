@@ -142,11 +142,7 @@ fn read_source_buffer(
         // A 32-bit address in a DS guest window is never dereferenced as a
         // host pointer. Read it through the active ARM9 memory map instead.
         session
-            .read(
-                domain,
-                GuestAddress::new(pointer_value as u32),
-                &mut bytes,
-            )
+            .read(domain, GuestAddress::new(pointer_value as u32), &mut bytes)
             .ok()?;
     } else {
         // SAFETY: for non-guest pointers, the Nitro C caller must provide a
