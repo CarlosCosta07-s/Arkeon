@@ -18,6 +18,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "arkeon_mi.h"
@@ -258,6 +259,152 @@ static u32 read_u32_le(const u8 *source)
     return (u32)source[0] | ((u32)source[1] << 8)
          | ((u32)source[2] << 16) | ((u32)source[3] << 24);
 }
+
+static uint64_t g_mi_decompression_failures;
+
+uint64_t Arkeon_MiDecompressionFailureCount(void)
+{
+    return g_mi_decompression_failures;
+}
+
+static int read_mi_stream_byte(
+    const void *source,
+    u32 offset,
+    u8 *value
+)
+{
+    uintptr_t raw = (uintptr_t)source;
+    const void *address;
+    const u8 *resolved;
+
+    if (source == NULL || raw > UINTPTR_MAX - (uintptr_t)offset) {
+        return 0;
+    }
+    address = (const void *)(raw + (uintptr_t)offset);
+    resolved = (const u8 *)resolve_mi_pointer(address, 1u, 1u);
+    if (resolved == NULL) {
+        return 0;
+    }
+    *value = resolved[0];
+    return 1;
+}
+
+u32 MI_GetUncompressedSize(const void *srcp)
+{
+    const u8 *header;
+
+    header = (const u8 *)resolve_mi_pointer(srcp, 4u, 1u);
+    if (header == NULL) {
+        return 0;
+    }
+    return read_u32_le(header) >> 8;
+}
+
+/*
+ * Bounded Nintendo DS LZ77/LZ10 decompressor.
+ *
+ * The Nitro ABI has no compressed-size argument, so the implementation reads
+ * the 24-bit output length from the format header and caps the maximum input
+ * consumption at the literal-only LZ10 upper bound. Every guest byte is
+ * resolved separately through the active session. Output is staged first so
+ * malformed/truncated streams never leave a partially written destination.
+ */
+void MI_UncompressLZ8(const void *srcp, void *destp)
+{
+    enum { MAX_MI_LZ8_OUTPUT = 8 * 1024 * 1024 };
+    const u8 *header;
+    u32 output_size;
+    u32 input_limit;
+    u32 input_offset = 4u;
+    u32 output_offset = 0u;
+    u8 *staging;
+
+    header = (const u8 *)resolve_mi_pointer(srcp, 4u, 1u);
+    if (header == NULL || header[0] != 0x10u || destp == NULL) {
+        g_mi_decompression_failures++;
+        return;
+    }
+
+    output_size = read_u32_le(header) >> 8;
+    if (output_size == 0u || output_size > MAX_MI_LZ8_OUTPUT) {
+        g_mi_decompression_failures++;
+        return;
+    }
+
+    input_limit = 4u + output_size + ((output_size + 7u) / 8u);
+    staging = (u8 *)malloc((size_t)output_size);
+    if (staging == NULL) {
+        g_mi_decompression_failures++;
+        return;
+    }
+
+    while (output_offset < output_size) {
+        u8 flags;
+        int bit;
+
+        if (input_offset >= input_limit
+            || !read_mi_stream_byte(srcp, input_offset++, &flags)) {
+            free(staging);
+            g_mi_decompression_failures++;
+            return;
+        }
+
+        for (bit = 7; bit >= 0 && output_offset < output_size; bit--) {
+            if ((flags & (u8)(1u << bit)) == 0u) {
+                u8 literal;
+
+                if (input_offset >= input_limit
+                    || !read_mi_stream_byte(srcp, input_offset++, &literal)) {
+                    free(staging);
+                    g_mi_decompression_failures++;
+                    return;
+                }
+                staging[output_offset++] = literal;
+            } else {
+                u8 first;
+                u8 second;
+                u32 length;
+                u32 displacement;
+                u32 index;
+
+                if (input_offset + 2u > input_limit
+                    || !read_mi_stream_byte(srcp, input_offset++, &first)
+                    || !read_mi_stream_byte(srcp, input_offset++, &second)) {
+                    free(staging);
+                    g_mi_decompression_failures++;
+                    return;
+                }
+
+                length = (u32)(first >> 4) + 3u;
+                displacement = (((u32)first & 0x0Fu) << 8) | (u32)second;
+                displacement += 1u;
+
+                if (displacement > output_offset
+                    || length > output_size - output_offset) {
+                    free(staging);
+                    g_mi_decompression_failures++;
+                    return;
+                }
+
+                for (index = 0; index < length; index++) {
+                    staging[output_offset] = staging[output_offset - displacement];
+                    output_offset++;
+                }
+            }
+        }
+    }
+
+    destp = resolve_mi_pointer(destp, output_size, 1u);
+    if (destp == NULL) {
+        free(staging);
+        g_mi_decompression_failures++;
+        return;
+    }
+
+    memcpy(destp, staging, (size_t)output_size);
+    free(staging);
+}
+
 
 static void write_u32_le(u8 *destination, u32 value)
 {
