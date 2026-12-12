@@ -370,7 +370,6 @@ pub extern "C" fn gxs_disp_on() {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{
