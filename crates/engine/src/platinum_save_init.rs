@@ -80,11 +80,6 @@ pub(crate) fn initialize_save_data(runtime: &mut GameRuntime) -> Result<(), Game
     runtime.attach_platinum_save_data(save_data)
 }
 
-/// Compatibilidade para callers que ainda especificam explicitamente um novo jogo.
-pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), GameRuntimeError> {
-    initialize_save_data(runtime)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{EnginePhase, GameRuntime, GameRuntimeError};
