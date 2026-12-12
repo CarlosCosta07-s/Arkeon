@@ -185,6 +185,9 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "gArkeonNativeOverlayModules",
         UnitGlobalReset::NeverWrittenInitializedData,
     ),
+    // gx_layers.c: estado das máscaras de planos visíveis dos dois engines.
+    ("sEngineALayers", UnitGlobalReset::ClearedByMachineReset),
+    ("sEngineBLayers", UnitGlobalReset::ClearedByMachineReset),
     // Quatro unidades do overlay game_opening (ID 77) compiladas para host.
     // Os valores são arrays de dados de animação; os corpos originais só os leem.
     (
