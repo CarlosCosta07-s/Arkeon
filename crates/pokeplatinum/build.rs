@@ -7322,6 +7322,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/g3.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/gxcommon.h");
+    println!("cargo:rerun-if-changed=shims/nitro/gx/gx_bgcnt.h");
     println!("cargo:rerun-if-changed=shims/sound.h");
     println!("cargo:rerun-if-changed=shims/sound_playback.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/gx_vramcnt.h");
@@ -7333,6 +7334,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/math.h");
     println!("cargo:rerun-if-changed=shims/nitro/fx/fx.h");
     println!("cargo:rerun-if-changed=shims/nitro/fx/fx_vec.h");
+    println!("cargo:rerun-if-changed=shims/nitro/fx/fx_trig.h");
     println!("cargo:rerun-if-changed=shims/nitro/pad/common/pad.h");
     println!("cargo:rerun-if-changed=shims/heap.h");
     println!("cargo:rerun-if-changed=shims/arkeon/ds_address.h");
@@ -7687,7 +7689,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
-        .file(upstream_source_dir.join("applications/title_screen.c"))
+        .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // These are four of the five C translation units in Platinum's
         // game_opening (ov77) LSF section. title_screen.c depends on generated
