@@ -718,7 +718,8 @@ mod tests {
         SUB_DISPCNT, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2_set_bg2_mosaic, g2s_set_bg1_control, g2s_set_bg1_offset, gx_bg_api_failure_count,
-        gx_set_bg_char_offset, gx_set_bg_screen_offset, gx_set_graphics_mode, gxs_set_graphics_mode,
+        gx_set_bg_char_offset, gx_set_bg_screen_offset, gx_set_graphics_mode,
+        gxs_set_graphics_mode,
     };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
