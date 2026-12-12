@@ -157,7 +157,7 @@ fn reset_vram_bank_group(
     Some(mask)
 }
 
-fn set_vram_bank_group(group: VramBankGroup, value: i32, mappings: Option<&[(u8, u8)]>) {
+fn set_vram_bank_group(group: VramBankGroup, mappings: Option<&[(u8, u8)]>) {
     let Some(mappings) = mappings else {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
         return;
@@ -336,114 +336,131 @@ fn tex_pltt_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
 /* Every exported function preserves the original Nitro enum-width C ABI. */
 
 #[allow(non_snake_case)]
+/// Assigna bancos físicos aos backgrounds do engine principal usando o enum Nitro `GXVRamBG`.
 #[unsafe(export_name = "GX_SetBankForBG")]
 pub extern "C" fn gx_set_bank_for_bg(value: i32) {
-    set_vram_bank_group(VramBankGroup::Bg, value, bg_mapping(value));
+    set_vram_bank_group(VramBankGroup::Bg, bg_mapping(value));
 }
 #[allow(non_snake_case)]
+/// Mapeia bancos de paleta estendida de background do engine principal.
 #[unsafe(export_name = "GX_SetBankForBGExtPltt")]
 pub extern "C" fn gx_set_bank_for_bg_ext_pltt(value: i32) {
-    set_vram_bank_group(VramBankGroup::BgExtPltt, value, bg_ext_pltt_mapping(value));
+    set_vram_bank_group(VramBankGroup::BgExtPltt, bg_ext_pltt_mapping(value));
 }
 #[allow(non_snake_case)]
+/// Mapeia bancos de background do engine secundário.
 #[unsafe(export_name = "GX_SetBankForSubBG")]
 pub extern "C" fn gx_set_bank_for_sub_bg(value: i32) {
-    set_vram_bank_group(VramBankGroup::SubBg, value, sub_bg_mapping(value));
+    set_vram_bank_group(VramBankGroup::SubBg, sub_bg_mapping(value));
 }
 #[allow(non_snake_case)]
+/// Mapeia a paleta estendida de background do engine secundário.
 #[unsafe(export_name = "GX_SetBankForSubBGExtPltt")]
 pub extern "C" fn gx_set_bank_for_sub_bg_ext_pltt(value: i32) {
     set_vram_bank_group(
         VramBankGroup::SubBgExtPltt,
-        value,
         sub_bg_ext_pltt_mapping(value),
     );
 }
 #[allow(non_snake_case)]
+/// Mapeia bancos de tiles OBJ do engine principal.
 #[unsafe(export_name = "GX_SetBankForOBJ")]
 pub extern "C" fn gx_set_bank_for_obj(value: i32) {
-    set_vram_bank_group(VramBankGroup::Obj, value, obj_mapping(value));
+    set_vram_bank_group(VramBankGroup::Obj, obj_mapping(value));
 }
 #[allow(non_snake_case)]
+/// Mapeia paletas estendidas OBJ do engine principal.
 #[unsafe(export_name = "GX_SetBankForOBJExtPltt")]
 pub extern "C" fn gx_set_bank_for_obj_ext_pltt(value: i32) {
     set_vram_bank_group(
         VramBankGroup::ObjExtPltt,
-        value,
         obj_ext_pltt_mapping(value),
     );
 }
 #[allow(non_snake_case)]
+/// Mapeia bancos de tiles OBJ do engine secundário.
 #[unsafe(export_name = "GX_SetBankForSubOBJ")]
 pub extern "C" fn gx_set_bank_for_sub_obj(value: i32) {
-    set_vram_bank_group(VramBankGroup::SubObj, value, sub_obj_mapping(value));
+    set_vram_bank_group(VramBankGroup::SubObj, sub_obj_mapping(value));
 }
 #[allow(non_snake_case)]
+/// Mapeia a paleta estendida OBJ do engine secundário.
 #[unsafe(export_name = "GX_SetBankForSubOBJExtPltt")]
 pub extern "C" fn gx_set_bank_for_sub_obj_ext_pltt(value: i32) {
     set_vram_bank_group(
         VramBankGroup::SubObjExtPltt,
-        value,
         sub_obj_ext_pltt_mapping(value),
     );
 }
 #[allow(non_snake_case)]
+/// Mapeia bancos de memória VRAM para texturas 3D.
 #[unsafe(export_name = "GX_SetBankForTex")]
 pub extern "C" fn gx_set_bank_for_tex(value: i32) {
-    set_vram_bank_group(VramBankGroup::Tex, value, tex_mapping(value));
+    set_vram_bank_group(VramBankGroup::Tex, tex_mapping(value));
 }
 #[allow(non_snake_case)]
+/// Mapeia bancos de memória VRAM para paletas de textura 3D.
 #[unsafe(export_name = "GX_SetBankForTexPltt")]
 pub extern "C" fn gx_set_bank_for_tex_pltt(value: i32) {
-    set_vram_bank_group(VramBankGroup::TexPltt, value, tex_pltt_mapping(value));
+    set_vram_bank_group(VramBankGroup::TexPltt, tex_pltt_mapping(value));
 }
 
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos atualmente atribuídos ao background principal e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForBG")]
 pub extern "C" fn gx_reset_bank_for_bg() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::Bg)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos atualmente atribuídos à paleta BG principal e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForBGExtPltt")]
 pub extern "C" fn gx_reset_bank_for_bg_ext_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::BgExtPltt)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos atualmente atribuídos ao background secundário e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForSubBG")]
 pub extern "C" fn gx_reset_bank_for_sub_bg() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::SubBg)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC o banco da paleta BG secundária e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForSubBGExtPltt")]
 pub extern "C" fn gx_reset_bank_for_sub_bg_ext_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::SubBgExtPltt)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos atualmente atribuídos a OBJ principal e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForOBJ")]
 pub extern "C" fn gx_reset_bank_for_obj() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::Obj)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos atualmente atribuídos à paleta OBJ principal e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForOBJExtPltt")]
 pub extern "C" fn gx_reset_bank_for_obj_ext_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::ObjExtPltt)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos atualmente atribuídos a OBJ secundário e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForSubOBJ")]
 pub extern "C" fn gx_reset_bank_for_sub_obj() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::SubObj)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC o banco da paleta OBJ secundária e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForSubOBJExtPltt")]
 pub extern "C" fn gx_reset_bank_for_sub_obj_ext_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::SubObjExtPltt)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos de textura 3D e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForTex")]
 pub extern "C" fn gx_reset_bank_for_tex() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::Tex)
 }
 #[allow(non_snake_case)]
+/// Move para LCDC os bancos de paleta de textura 3D e retorna a máscara Nitro anterior.
 #[unsafe(export_name = "GX_ResetBankForTexPltt")]
 pub extern "C" fn gx_reset_bank_for_tex_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::TexPltt)
