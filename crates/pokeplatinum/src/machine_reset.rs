@@ -188,6 +188,33 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // gx_layers.c: estado das máscaras de planos visíveis dos dois engines.
     ("sEngineALayers", UnitGlobalReset::ClearedByMachineReset),
     ("sEngineBLayers", UnitGlobalReset::ClearedByMachineReset),
+    // bg_window.c: tabelas `static const WindowFunc[]` que selecionam
+    // implementações por tipo de BG. O host as coloca em .data pelas
+    // relocations dos ponteiros, mas o código original só as indexa/le.
+    (
+        "sCopyWindowToVramFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sScheduleCopyWindowToVramFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sClearAndCopyWindowToVramFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sClearAndScheduleCopyWindowToVramFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sPutWindowToTilemapFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sClearWindowTilemapFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
     // Quatro unidades do overlay game_opening (ID 77) compiladas para host.
     // Os valores são arrays de dados de animação; os corpos originais só os leem.
     (
