@@ -7514,6 +7514,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/sound.h");
     println!("cargo:rerun-if-changed=shims/sound_playback.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/gx_vramcnt.h");
+    println!("cargo:rerun-if-changed=shims/nitro/gx/gx_load.h");
     println!("cargo:rerun-if-changed=shims/nitro/os.h");
     println!("cargo:rerun-if-changed=shims/nitro/mi.h");
     println!("cargo:rerun-if-changed=shims/nitro/card.h");
