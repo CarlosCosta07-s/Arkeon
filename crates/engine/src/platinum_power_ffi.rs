@@ -227,11 +227,11 @@ mod tests {
         let _g = guard();
         assert!(publish_platinum_input_snapshot(0, true, false, 0, 0));
         assert_eq!(pad_detect_fold(), 1);
+        let started = std::time::Instant::now();
         let opener = std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(30));
             publish_platinum_input_snapshot(0, false, false, 0, 0)
         });
-        let started = std::time::Instant::now();
         pm_go_sleep_mode(PM_TRIGGER_COVER_OPEN | PM_TRIGGER_CARD, 0, 0);
         assert!(started.elapsed() >= Duration::from_millis(25));
         assert!(opener.join().unwrap());
