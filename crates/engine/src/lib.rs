@@ -979,14 +979,18 @@ impl GameRuntime {
         Ok(report)
     }
 
-    /// Inicializa e retém SaveData original para um backup vazio de Pokémon Platinum.
+    /// Inicializa e retém o SaveData original de Pokémon Platinum.
     ///
     /// Exige InitSystem/NitroFS/RTC prontos, ARM9 e CARD anexados, OS tick ativo.
-    /// A inicialização chama a rotina C original, incluindo as 38 initFunc, e
-    /// só aceita LOAD_RESULT_EMPTY; saves Ok/Corrupt/Error são recusados com
-    /// erro explícito até que suas rotinas completas de recuperação estejam ligadas.
+    /// Aceita backups vazios e saves válidos quando LoadCheck, State_Load e
+    /// Extra_LoadCheck originais concluem; Corrupt/Error permanecem bloqueados.
+    pub fn initialize_platinum_save_data(&mut self) -> Result<(), GameRuntimeError> {
+        crate::platinum_save_init::initialize_save_data(self)
+    }
+
+    /// Compatibilidade para callers que usam o nome anterior da inicialização de jogo novo.
     pub fn initialize_platinum_empty_save(&mut self) -> Result<(), GameRuntimeError> {
-        crate::platinum_save_init::initialize_empty_save(self)
+        self.initialize_platinum_save_data()
     }
 
     /// Retira o arquivo .sav somente depois que o runtime alcança Stopped.
