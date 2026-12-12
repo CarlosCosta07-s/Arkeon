@@ -70,10 +70,10 @@ fn set_visible_planes(address: u32, planes: i32) -> bool {
     if planes < 0 || (planes as u32) & !0x1F != 0 {
         return false;
     }
-    let Some(current) = with_active_session_mut(|session| read_u32(session, address)).flatten() else {
-        return false;
-    };
     with_active_session_mut(|session| {
+        let Some(current) = read_u32(session, address) else {
+            return false;
+        };
         write_u32(
             session,
             address,
@@ -81,20 +81,8 @@ fn set_visible_planes(address: u32, planes: i32) -> bool {
                 | (((planes as u32) << DISPCNT_VISIBLE_PLANES_SHIFT)
                     & DISPCNT_VISIBLE_PLANES_MASK),
         )
-    }) == Some(true)
-}
-
-fn set_display_mode_graphics(address: u32) -> bool {
-    let Some(current) = with_active_session_mut(|session| read_u32(session, address)).flatten() else {
-        return false;
-    };
-    with_active_session_mut(|session| {
-        write_u32(
-            session,
-            address,
-            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
-        )
-    }) == Some(true)
+    })
+    .unwrap_or(false)
 }
 
 /// Número de chamadas GX que falharam por ausência de binding ou MMIO.
@@ -327,9 +315,111 @@ pub extern "C" fn g3_swap_buffers(sort_mode: core::ffi::c_int, buffer_mode: core
 
 #[cfg(test)]
 mod tests {
-    use super::{GX_STATUS, g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_power_state};
+    use super::{
+        DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT,
+        g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_power_state,
+        gx_set_visible_plane, gxs_disp_on, gxs_set_visible_plane,
+    };
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
+
+    #[test]
+    fn visible_plane_apis_update_only_the_plane_bits_of_each_engine() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let main_before = with_active_session_mut(|active| {
+            active.write_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(MAIN_DISPCNT),
+                0xA5A5_0003,
+            )
+        });
+        assert_eq!(main_before, Some(Ok(())));
+
+        let sub_before = with_active_session_mut(|active| {
+            active.write_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(SUB_DISPCNT),
+                0x5A5A_0007,
+            )
+        });
+        assert_eq!(sub_before, Some(Ok(())));
+
+        gx_set_visible_plane(0x15);
+        gxs_set_visible_plane(0x0A);
+
+        let main = with_active_session_mut(|active| {
+            active.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(MAIN_DISPCNT),
+            )
+        });
+        let sub = with_active_session_mut(|active| {
+            active.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(SUB_DISPCNT),
+            )
+        });
+        assert_eq!(main, Some(Ok((0xA5A5_0003 & !0x1F00) | (0x15 << 8))));
+        assert_eq!(sub, Some(Ok((0x5A5A_0007 & !0x1F00) | (0x0A << 8))));
+    }
+
+    #[test]
+    fn display_on_selects_graphics_mode_without_clobbering_other_bits() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let initial = 0xA5A5_003F_u32 | (2 << 16);
+        for address in [MAIN_DISPCNT, SUB_DISPCNT] {
+            let write = with_active_session_mut(|active| {
+                active.write_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    crate::guest_memory::GuestAddress::new(address),
+                    initial,
+                )
+            });
+            assert_eq!(write, Some(Ok(())));
+        }
+
+        gx_disp_on();
+        gxs_disp_on();
+
+        for address in [MAIN_DISPCNT, SUB_DISPCNT] {
+            let value = with_active_session_mut(|active| {
+                active.read_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    crate::guest_memory::GuestAddress::new(address),
+                )
+            });
+            assert_eq!(
+                value,
+                Some(Ok((initial & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS))
+            );
+        }
+    }
+
+    #[test]
+    fn visible_plane_api_rejects_invalid_mask_without_modifying_register() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let before = with_active_session_mut(|active| {
+            active.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(MAIN_DISPCNT),
+            )
+        });
+        let failures_before = gx_api_failure_count();
+
+        gx_set_visible_plane(0x20);
+
+        let after = with_active_session_mut(|active| {
+            active.read_u32_le(
+                GuestMemoryDomain::Arm9,
+                crate::guest_memory::GuestAddress::new(MAIN_DISPCNT),
+            )
+        });
+        assert_eq!(after, before);
+        assert_eq!(gx_api_failure_count(), failures_before + 1);
+    }
 
     #[test]
     fn gx_power_readback_is_bounded_to_the_four_control_bits() {
