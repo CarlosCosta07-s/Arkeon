@@ -26,10 +26,10 @@
 
 #ifndef MATH_MAX
 #define MATH_MAX(value_a, value_b) ((value_a) > (value_b) ? (value_a) : (value_b))
+#endif
+
 /* Nitro cache primitive used by the original title-screen renderer. */
 void DC_FlushAll(void);
-
-#endif
 #ifndef MATH_MIN
 #define MATH_MIN(value_a, value_b) ((value_a) < (value_b) ? (value_a) : (value_b))
 #endif
