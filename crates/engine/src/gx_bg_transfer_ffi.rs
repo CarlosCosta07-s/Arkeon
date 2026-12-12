@@ -254,16 +254,6 @@ mod tests {
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn write_guest(address: u32, bytes: &[u8]) {
-        with_active_session_mut(|session, domain| {
-            assert_eq!(domain, GuestMemoryDomain::Arm9);
-            session
-                .write(GuestMemoryDomain::Arm9, GuestAddress::new(address), bytes)
-                .unwrap();
-        })
-        .expect("active ARM9 session");
-    }
-
     fn read_guest(address: u32, output: &mut [u8]) {
         with_active_session_mut(|session, domain| {
             assert_eq!(domain, GuestMemoryDomain::Arm9);
