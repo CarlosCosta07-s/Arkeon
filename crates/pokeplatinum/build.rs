@@ -5018,6 +5018,11 @@ int Arkeon_SaveData_LoadCheckFooterProbe(void *storage, u32 *values)
         return 0;
     }
 
+    /* The diagnostic owns raw SaveData storage; populate the same original
+     * page/block metadata that SaveData_Init establishes before LoadCheck. */
+    MI_CpuClearFast(saveData, sizeof(*saveData));
+    Arkeon_SaveTable_InitializeSaveDataMetadata(saveData);
+    MI_CpuClearFast(saveData->blockCounters, sizeof(saveData->blockCounters));
     MI_CpuClearFast(values, sizeof(u32) * 22);
     primaryBuffer = Heap_AllocAtEnd(HEAP_ID_APPLICATION, bufferSize);
     backupBuffer = Heap_AllocAtEnd(HEAP_ID_APPLICATION, bufferSize);
