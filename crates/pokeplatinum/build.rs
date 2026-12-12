@@ -6734,9 +6734,7 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     }
     if !unresolved.is_empty() {
         let full_list = unresolved.iter().cloned().collect::<Vec<_>>().join(", ");
-        println!(
-            "cargo:warning=game_opening unresolved symbols (C archives only): {full_list}"
-        );
+        println!("cargo:warning=game_opening unresolved symbols (C archives only): {full_list}");
     }
 }
 
