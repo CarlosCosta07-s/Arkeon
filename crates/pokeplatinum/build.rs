@@ -7323,6 +7323,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/game_opening_ov77_021D25B0_upstream.c");
     println!("cargo:rerun-if-changed=shims/nitro/hw/ARM9/mmap_global.h");
     println!("cargo:rerun-if-changed=shims/nnsys.h");
+    println!("cargo:rerun-if-changed=shims/pokemon.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/g3.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/gxcommon.h");
