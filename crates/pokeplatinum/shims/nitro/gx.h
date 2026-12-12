@@ -212,4 +212,34 @@ void G2S_SetBG1Priority(int priority);
 void G2S_SetBG2Priority(int priority);
 void G2S_SetBG3Priority(int priority);
 
+
+/* NitroSDK DISPCNT offset fields (3-bit selector units). */
+typedef enum GXBGCharOffset {
+    GX_BGCHAROFFSET_0x00000 = 0,
+    GX_BGCHAROFFSET_0x10000 = 1,
+    GX_BGCHAROFFSET_0x20000 = 2,
+    GX_BGCHAROFFSET_0x30000 = 3,
+    GX_BGCHAROFFSET_0x40000 = 4,
+    GX_BGCHAROFFSET_0x50000 = 5,
+    GX_BGCHAROFFSET_0x60000 = 6,
+    GX_BGCHAROFFSET_0x70000 = 7
+} GXBGCharOffset;
+
+typedef enum GXBGScrOffset {
+    GX_BGSCROFFSET_0x00000 = 0,
+    GX_BGSCROFFSET_0x10000 = 1,
+    GX_BGSCROFFSET_0x20000 = 2,
+    GX_BGSCROFFSET_0x30000 = 3,
+    GX_BGSCROFFSET_0x40000 = 4,
+    GX_BGSCROFFSET_0x50000 = 5,
+    GX_BGSCROFFSET_0x60000 = 6,
+    GX_BGSCROFFSET_0x70000 = 7
+} GXBGScrOffset;
+
+/* Session-backed display control APIs used by Platinum's original GX code. */
+void GX_SetGraphicsMode(GXDispMode displayMode, GXBGMode bgMode, GXBG0As bg0Mode);
+void GXS_SetGraphicsMode(GXBGMode bgMode);
+void GX_SetBGCharOffset(GXBGCharOffset offset);
+void GX_SetBGScrOffset(GXBGScrOffset offset);
+
 #endif
