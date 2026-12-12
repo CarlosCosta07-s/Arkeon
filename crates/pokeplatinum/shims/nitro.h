@@ -20,6 +20,7 @@
 #include <nitro/math.h>
 #include <nitro/fx/fx_trig.h>
 #include <nitro/fx/fx_vec.h>
+#include <nnsys.h>
 #include <nitro/pad/common/pad.h>
 
 #ifndef MATH_MAX
