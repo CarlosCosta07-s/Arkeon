@@ -6474,6 +6474,16 @@ fn main() {
         upstream_source_dir.join("game_opening/ov77_021D54B0.c"),
         upstream_source_dir.join("game_opening/ov77_021D6670.c"),
         upstream_source_dir.join("game_opening/ov77_021D6C70.c"),
+        upstream_root.join("lib/spl/include/spl.h"),
+        upstream_root.join("lib/spl/include/spl_manager.h"),
+        upstream_root.join("lib/spl/include/spl_emitter.h"),
+        upstream_root.join("lib/spl/include/spl_particle.h"),
+        upstream_root.join("lib/spl/include/spl_resource.h"),
+        upstream_root.join("lib/spl/include/spl_texture.h"),
+        upstream_root.join("lib/spl/include/spl_behavior.h"),
+        upstream_root.join("lib/spl/include/spl_random.h"),
+        upstream_root.join("lib/spl/include/spl_list.h"),
+        upstream_root.join("lib/spl/include/spl_internal.h"),
         upstream_source_dir.join("system.c"),
         upstream_source_dir.join("narc.c"),
         upstream_source_dir.join("message.c"),
@@ -7444,10 +7454,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // game_opening (ov77) LSF section. title_screen.c depends on generated
         // ROM-derived NARC/text headers and is intentionally not registered
         // as a complete native overlay until those inputs are available.
-        .file(upstream_source_dir.join("game_opening/ov77_021D25B0.c"))
-        .file(upstream_source_dir.join("game_opening/ov77_021D54B0.c"))
-        .file(upstream_source_dir.join("game_opening/ov77_021D6670.c"))
-        .file(upstream_source_dir.join("game_opening/ov77_021D6C70.c"))
+        .file("src/game_opening_ov77_021D25B0_upstream.c")
+        .file("src/game_opening_ov77_021D54B0_upstream.c")
+        .file("src/game_opening_ov77_021D6670_upstream.c")
+        .file("src/game_opening_ov77_021D6C70_upstream.c")
         .file("src/overlay_manager_upstream.c")
         .file("src/game_overlay_upstream.c")
         .file("src/nitro_fs_overlay.c")
@@ -7474,6 +7484,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)
+        .include(upstream_root.join("lib/spl/include"))
         .include(&upstream_source_dir)
         .std("c11")
         .warnings(true)
