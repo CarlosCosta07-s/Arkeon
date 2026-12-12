@@ -10,6 +10,7 @@ arkeon-ds-sdk-compat = { path = "../ds-sdk-compat" }
 getrandom = "=0.4.4"
 
 [build-dependencies]
+arkeon-ds-sdk-compat = { path = "../ds-sdk-compat" }
 cc = { version = "=1.12.0", default-features = false }
 
 [lints.rust]
