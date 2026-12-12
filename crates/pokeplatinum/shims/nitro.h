@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <nitro/types.h>
+#include <nitro/hw/ARM9/mmap_global.h>
 #include <arkeon/ds_address.h>
 
 #include <nitro/gx.h>
