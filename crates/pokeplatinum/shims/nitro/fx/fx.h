@@ -11,6 +11,13 @@
 typedef float f32;
 typedef int32_t fx32;
 
+#define FX32_SHIFT 12
+#define FX32_ONE ((fx32)0x1000)
+#define FX32_HALF ((fx32)0x0800)
+#define FX32_ZERO ((fx32)0)
+#define FX_F32_TO_FX32(x) ((fx32)(((x) > 0) ? ((x) * (1 << FX32_SHIFT) + 0.5f) : ((x) * (1 << FX32_SHIFT) - 0.5f)))
+#define FX32_CONST(x) FX_F32_TO_FX32(x)
+
 typedef struct VecFx32 {
     fx32 x;
     fx32 y;
