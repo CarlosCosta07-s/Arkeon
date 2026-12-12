@@ -112,11 +112,7 @@ fn bg_offset_address(sub_engine: bool, bg: u32) -> u32 {
     base + bg * 4
 }
 
-fn set_bg_control(
-    sub_engine: bool,
-    bg: u32,
-    fields: Option<u16>,
-) {
+fn set_bg_control(sub_engine: bool, bg: u32, fields: Option<u16>) {
     let Some(fields) = fields else {
         record_bg_failure();
         return;
@@ -152,12 +148,7 @@ fn bg_text_fields(
     )
 }
 
-fn bg_affine_fields(
-    size: i32,
-    area_over: i32,
-    screen_base: i32,
-    char_base: i32,
-) -> Option<u16> {
+fn bg_affine_fields(size: i32, area_over: i32, screen_base: i32, char_base: i32) -> Option<u16> {
     if !(0..=3).contains(&size)
         || !(0..=1).contains(&area_over)
         || !(0..=31).contains(&screen_base)
@@ -248,10 +239,7 @@ pub extern "C" fn gx_set_graphics_mode(display_mode: i32, bg_mode: i32, bg0_mode
         | ((bg_mode as u32) & DISPCNT_BG_MODE_MASK)
         | ((bg0_mode as u32) << 3);
     if !update_u32(MAIN_DISPCNT, |current| {
-        (current
-            & !(DISPCNT_MODE_AND_VRAM_MASK
-                | DISPCNT_BG_MODE_MASK
-                | DISPCNT_BG0_MODE_3D_MASK))
+        (current & !(DISPCNT_MODE_AND_VRAM_MASK | DISPCNT_BG_MODE_MASK | DISPCNT_BG0_MODE_3D_MASK))
             | fields
     }) {
         record_bg_failure();
@@ -341,7 +329,11 @@ pub extern "C" fn g2_set_bg1_control(
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G2_SetBG2ControlText")]
 pub extern "C" fn g2_set_bg2_control_text(size: i32, color: i32, screen_base: i32, char_base: i32) {
-    set_bg_control(false, 2, bg_text_fields(size, color, screen_base, char_base, None));
+    set_bg_control(
+        false,
+        2,
+        bg_text_fields(size, color, screen_base, char_base, None),
+    );
 }
 
 /// Configura BG2 principal como mapa affine.
@@ -353,7 +345,11 @@ pub extern "C" fn g2_set_bg2_control_affine(
     screen_base: i32,
     char_base: i32,
 ) {
-    set_bg_control(false, 2, bg_affine_fields(size, area_over, screen_base, char_base));
+    set_bg_control(
+        false,
+        2,
+        bg_affine_fields(size, area_over, screen_base, char_base),
+    );
 }
 
 /// Configura BG2 principal no formato 256x16 paletas.
@@ -376,7 +372,11 @@ pub extern "C" fn g2_set_bg2_control_256x16_palette(
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G2_SetBG3ControlText")]
 pub extern "C" fn g2_set_bg3_control_text(size: i32, color: i32, screen_base: i32, char_base: i32) {
-    set_bg_control(false, 3, bg_text_fields(size, color, screen_base, char_base, None));
+    set_bg_control(
+        false,
+        3,
+        bg_text_fields(size, color, screen_base, char_base, None),
+    );
 }
 
 /// Configura BG3 principal como mapa affine.
@@ -388,7 +388,11 @@ pub extern "C" fn g2_set_bg3_control_affine(
     screen_base: i32,
     char_base: i32,
 ) {
-    set_bg_control(false, 3, bg_affine_fields(size, area_over, screen_base, char_base));
+    set_bg_control(
+        false,
+        3,
+        bg_affine_fields(size, area_over, screen_base, char_base),
+    );
 }
 
 /// Configura BG3 principal no formato 256x16 paletas.
@@ -450,7 +454,11 @@ pub extern "C" fn g2s_set_bg2_control_text(
     screen_base: i32,
     char_base: i32,
 ) {
-    set_bg_control(true, 2, bg_text_fields(size, color, screen_base, char_base, None));
+    set_bg_control(
+        true,
+        2,
+        bg_text_fields(size, color, screen_base, char_base, None),
+    );
 }
 
 /// Configura BG2 secundário como mapa affine.
@@ -462,7 +470,11 @@ pub extern "C" fn g2s_set_bg2_control_affine(
     screen_base: i32,
     char_base: i32,
 ) {
-    set_bg_control(true, 2, bg_affine_fields(size, area_over, screen_base, char_base));
+    set_bg_control(
+        true,
+        2,
+        bg_affine_fields(size, area_over, screen_base, char_base),
+    );
 }
 
 /// Configura BG2 secundário no formato 256x16 paletas.
@@ -490,7 +502,11 @@ pub extern "C" fn g2s_set_bg3_control_text(
     screen_base: i32,
     char_base: i32,
 ) {
-    set_bg_control(true, 3, bg_text_fields(size, color, screen_base, char_base, None));
+    set_bg_control(
+        true,
+        3,
+        bg_text_fields(size, color, screen_base, char_base, None),
+    );
 }
 
 /// Configura BG3 secundário como mapa affine.
@@ -502,7 +518,11 @@ pub extern "C" fn g2s_set_bg3_control_affine(
     screen_base: i32,
     char_base: i32,
 ) {
-    set_bg_control(true, 3, bg_affine_fields(size, area_over, screen_base, char_base));
+    set_bg_control(
+        true,
+        3,
+        bg_affine_fields(size, area_over, screen_base, char_base),
+    );
 }
 
 /// Configura BG3 secundário no formato 256x16 paletas.
@@ -696,7 +716,7 @@ mod tests {
     use super::{
         MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_DISPCNT, SUB_BG_CNT_BASE,
         SUB_BG_OFFSET_BASE, SUB_DISPCNT, g2_set_bg0_control, g2_set_bg0_offset,
-        g2_set_bg0_priority, g2_set_bg2_control_affine, g2_set_bg2_control_256x16_palette,
+        g2_set_bg0_priority, g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine,
         g2_set_bg2_control_text, g2_set_bg2_mosaic, g2s_set_bg1_control, g2s_set_bg1_offset,
         gx_bg_api_failure_count, gx_set_bg_char_offset, gx_set_bg_screen_offset,
         gx_set_graphics_mode, gxs_set_graphics_mode,
@@ -715,10 +735,18 @@ mod tests {
         let initial_main = 0xA5A5_5AF3;
         let initial_sub = 0x5A5A_A5F8;
         session
-            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT), initial_main)
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(MAIN_DISPCNT),
+                initial_main,
+            )
             .unwrap();
         session
-            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_DISPCNT), initial_sub)
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(SUB_DISPCNT),
+                initial_sub,
+            )
             .unwrap();
 
         gx_set_graphics_mode(1, 2, 1);
@@ -746,7 +774,11 @@ mod tests {
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let initial = 0x0042_u16;
         session
-            .write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE), initial)
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(MAIN_BG_CNT_BASE),
+                initial,
+            )
             .unwrap();
 
         g2_set_bg0_control(2, 1, 3, 4, 1);
@@ -754,12 +786,7 @@ mod tests {
         let actual = session
             .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_CNT_BASE))
             .unwrap();
-        let expected = initial
-            | (2 << 14)
-            | (1 << 7)
-            | (3 << 8)
-            | (4 << 2)
-            | (1 << 13);
+        let expected = initial | (2 << 14) | (1 << 7) | (3 << 8) | (4 << 2) | (1 << 13);
         assert_eq!(actual, expected);
     }
 
@@ -793,11 +820,17 @@ mod tests {
         g2s_set_bg1_control(2, 1, 3, 4, 1);
         assert_eq!(
             session
-                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_BG_CNT_BASE + 2))
+                .read_u16_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(SUB_BG_CNT_BASE + 2)
+                )
                 .unwrap(),
             (2 << 14) | (1 << 7) | (3 << 8) | (4 << 2) | (1 << 13)
         );
-        assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, bg3).unwrap(), 0);
+        assert_eq!(
+            session.read_u16_le(GuestMemoryDomain::Arm9, bg3).unwrap(),
+            0
+        );
     }
 
     #[test]
@@ -827,13 +860,19 @@ mod tests {
         );
         assert_eq!(
             session
-                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_BG_OFFSET_BASE))
+                .read_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(MAIN_BG_OFFSET_BASE)
+                )
                 .unwrap(),
             0x01FE_0034
         );
         assert_eq!(
             session
-                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_BG_OFFSET_BASE + 4))
+                .read_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(SUB_BG_OFFSET_BASE + 4)
+                )
                 .unwrap(),
             0x0056_01FF
         );
@@ -853,7 +892,9 @@ mod tests {
         g2s_set_bg1_control(4, 0, 0, 0, 0);
 
         assert_eq!(
-            session.read_u16_le(GuestMemoryDomain::Arm9, address).unwrap(),
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, address)
+                .unwrap(),
             0x1234
         );
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
@@ -866,7 +907,11 @@ mod tests {
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let initial = 0xA5A5_5A5A;
         session
-            .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT), initial)
+            .write_u32_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(MAIN_DISPCNT),
+                initial,
+            )
             .unwrap();
 
         gx_set_bg_char_offset(5);
