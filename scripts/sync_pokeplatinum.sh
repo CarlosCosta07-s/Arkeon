@@ -36,6 +36,7 @@ printf '%s\n' \
     '/src/tv_segment.c' \
     '/src/math_util.c' \
     '/src/main.c' \
+    '/src/gx_layers.c' \
     '/src/game_start.c' \
     '/src/applications/title_screen.c' \
     '/src/game_opening/ov77_021D25B0.c' \
@@ -245,6 +246,7 @@ for path in \
     src/tv_segment.c \
     src/math_util.c \
     src/main.c \
+    src/gx_layers.c \
     src/game_start.c \
     src/applications/title_screen.c \
     res/graphics/title_screen/titledemo.order \
