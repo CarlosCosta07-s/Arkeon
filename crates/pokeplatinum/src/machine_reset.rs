@@ -87,6 +87,9 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Tabela de entradas da SaveTable: somente leitura na prática.
     ("gSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
+    // Metadados de saves extras gerados a partir da gExtraSaveTable upstream;
+    // contém sizeFunc, mas o código só consulta suas entradas durante load.
+    ("gExtraSaveTable", UnitGlobalReset::NeverWrittenInitializedData),
     // Harness host SaveData_Clear: a flag de falha é zerada antes de cada execução.
     (
         "sArkeonSaveDataClearFailed",
