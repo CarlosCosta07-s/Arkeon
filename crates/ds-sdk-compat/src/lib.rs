@@ -301,6 +301,9 @@ mod ffi {
             translator: Option<super::DsAddressTranslator>,
         ) -> Option<super::DsAddressTranslator>;
         fn Arkeon_MiAddressTranslationFailureCount() -> u64;
+        fn MI_GetUncompressedSize(source: *const u8) -> u32;
+        fn MI_UncompressLZ8(source: *const u8, destination: *mut u8);
+        fn Arkeon_MiDecompressionFailureCount() -> u64;
         fn MI_CpuCopy8(source: *const u8, destination: *mut u8, size: u32);
         fn MIi_CpuCopy16(source: *const u8, destination: *mut u8, size: u32);
         fn MIi_CpuCopy32(source: *const u8, destination: *mut u8, size: u32);
@@ -325,6 +328,21 @@ mod ffi {
     pub(super) fn mi_address_translation_failure_count() -> u64 {
         // SAFETY: this getter reads only a thread-local counter.
         unsafe { Arkeon_MiAddressTranslationFailureCount() }
+    }
+
+    pub(super) fn mi_get_uncompressed_size(source: *const u8) -> u32 {
+        // SAFETY: Nitro's source pointer addresses a readable LZ header.
+        unsafe { MI_GetUncompressedSize(source) }
+    }
+
+    pub(super) fn mi_uncompress_lz8(source: *const u8, destination: *mut u8) {
+        // SAFETY: test/native caller supplies readable source and writable destination.
+        unsafe { MI_UncompressLZ8(source, destination) }
+    }
+
+    pub(super) fn mi_decompression_failure_count() -> u64 {
+        // SAFETY: this getter only reads an atomic diagnostic counter.
+        unsafe { Arkeon_MiDecompressionFailureCount() }
     }
 
     pub(super) fn copy8(source: *const u8, destination: *mut u8, size: u32) {
@@ -393,10 +411,50 @@ mod tests {
     use super::{
         MiMemoryError, cpu_clear_fast, cpu_clear8, cpu_clear16, cpu_clear32, cpu_copy_fast,
         cpu_copy8, cpu_copy16, cpu_copy32, cpu_fill_fast, cpu_fill8, cpu_fill16, cpu_fill32,
+        ffi::{mi_decompression_failure_count, mi_get_uncompressed_size, mi_uncompress_lz8},
     };
 
     #[repr(align(4))]
     struct AlignedBytes([u8; 64]);
+
+    #[test]
+    fn nitro_lz8_decodes_literal_stream_and_preserves_destination_tail() {
+        // 0x10 = LZ10, decompressed size 3, one flag byte followed by ABC.
+        let source = [0x10_u8, 3, 0, 0, 0, b'A', b'B', b'C'];
+        let mut destination = [0xCC_u8; 5];
+
+        assert_eq!(mi_get_uncompressed_size(source.as_ptr()), 3);
+        mi_uncompress_lz8(source.as_ptr(), destination.as_mut_ptr());
+
+        assert_eq!(destination, [b'A', b'B', b'C', 0xCC, 0xCC]);
+    }
+
+    #[test]
+    fn nitro_lz8_decodes_back_reference_copy() {
+        // Three literal bytes "ABC", then length=3/displacement=3.
+        let source = [0x10_u8, 6, 0, 0, 0x10, b'A', b'B', b'C', 0x00, 0x02];
+        let mut destination = [0xCC_u8; 8];
+
+        mi_uncompress_lz8(source.as_ptr(), destination.as_mut_ptr());
+
+        assert_eq!(&destination[..6], b"ABCABC");
+        assert_eq!(&destination[6..], &[0xCC, 0xCC]);
+    }
+
+    #[test]
+    fn nitro_lz8_rejects_invalid_header_and_impossible_back_reference_without_partial_write() {
+        let invalid_header = [0x11_u8, 3, 0, 0, 0, b'A', b'B', b'C'];
+        let impossible_reference = [0x10_u8, 3, 0, 0, 0x80, 0x00, 0x00];
+        let mut destination = [0xCC_u8; 4];
+        let failures_before = mi_decompression_failure_count();
+
+        mi_uncompress_lz8(invalid_header.as_ptr(), destination.as_mut_ptr());
+        assert_eq!(destination, [0xCC; 4]);
+
+        mi_uncompress_lz8(impossible_reference.as_ptr(), destination.as_mut_ptr());
+        assert_eq!(destination, [0xCC; 4]);
+        assert!(mi_decompression_failure_count() >= failures_before + 2);
+    }
 
     #[test]
     fn copy8_handles_odd_destination_alignment_and_preserves_guards() {
