@@ -11,6 +11,9 @@
  */
 #include <stdint.h>
 
+/* FSArchive embeds the Nitro FSFile queue/link wire types. */
+#include <nitro/fs/file.h>
+
 #ifndef ARKEON_POKEPLATINUM_NITRO_SHIM_H
 #include <nitro.h>
 #endif
