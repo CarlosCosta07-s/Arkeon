@@ -185,6 +185,25 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "gArkeonNativeOverlayModules",
         UnitGlobalReset::NeverWrittenInitializedData,
     ),
+    // Quatro unidades do overlay game_opening (ID 77) compiladas para host.
+    // Os valores são arrays de dados de animação; os corpos originais só os leem.
+    (
+        "Unk_ov77_021D79B8",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    ("dummy", UnitGlobalReset::NeverWrittenInitializedData),
+    (
+        "Unk_ov77_021D79AC",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "Unk_ov77_021D79A0",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "Unk_ov77_021D79A4",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
 ];
 
 #[allow(unsafe_code)]
