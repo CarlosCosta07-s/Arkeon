@@ -456,6 +456,9 @@ mod tests {
 
     #[test]
     fn visible_plane_api_rejects_invalid_mask_without_modifying_register() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
         let before = with_active_session_mut(|active| {
