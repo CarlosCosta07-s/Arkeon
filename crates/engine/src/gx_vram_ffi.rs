@@ -64,7 +64,6 @@ pub extern "C" fn gx_disable_bank_for_lcdc() -> u32 {
     }
 }
 
-
 const VRAMCNT_BASE: u32 = 0x0400_0240;
 const VRAMCNT_REGISTER_OFFSETS: [u32; 9] = [0, 1, 2, 3, 4, 5, 6, 8, 9];
 
@@ -158,19 +157,13 @@ fn reset_vram_bank_group(
     Some(mask)
 }
 
-fn set_vram_bank_group(
-    group: VramBankGroup,
-    value: i32,
-    mappings: Option<&[(u8, u8)]>,
-) {
+fn set_vram_bank_group(group: VramBankGroup, value: i32, mappings: Option<&[(u8, u8)]>) {
     let Some(mappings) = mappings else {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
         return;
     };
     let result = with_active_session_mut(|session, domain| {
-        if domain != GuestMemoryDomain::Arm9
-            || reset_vram_bank_group(session, group).is_none()
-        {
+        if domain != GuestMemoryDomain::Arm9 || reset_vram_bank_group(session, group).is_none() {
             return false;
         }
         for &(bank, control) in mappings {
@@ -360,7 +353,11 @@ pub extern "C" fn gx_set_bank_for_sub_bg(value: i32) {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetBankForSubBGExtPltt")]
 pub extern "C" fn gx_set_bank_for_sub_bg_ext_pltt(value: i32) {
-    set_vram_bank_group(VramBankGroup::SubBgExtPltt, value, sub_bg_ext_pltt_mapping(value));
+    set_vram_bank_group(
+        VramBankGroup::SubBgExtPltt,
+        value,
+        sub_bg_ext_pltt_mapping(value),
+    );
 }
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetBankForOBJ")]
@@ -370,7 +367,11 @@ pub extern "C" fn gx_set_bank_for_obj(value: i32) {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetBankForOBJExtPltt")]
 pub extern "C" fn gx_set_bank_for_obj_ext_pltt(value: i32) {
-    set_vram_bank_group(VramBankGroup::ObjExtPltt, value, obj_ext_pltt_mapping(value));
+    set_vram_bank_group(
+        VramBankGroup::ObjExtPltt,
+        value,
+        obj_ext_pltt_mapping(value),
+    );
 }
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetBankForSubOBJ")]
@@ -380,7 +381,11 @@ pub extern "C" fn gx_set_bank_for_sub_obj(value: i32) {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetBankForSubOBJExtPltt")]
 pub extern "C" fn gx_set_bank_for_sub_obj_ext_pltt(value: i32) {
-    set_vram_bank_group(VramBankGroup::SubObjExtPltt, value, sub_obj_ext_pltt_mapping(value));
+    set_vram_bank_group(
+        VramBankGroup::SubObjExtPltt,
+        value,
+        sub_obj_ext_pltt_mapping(value),
+    );
 }
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetBankForTex")]
