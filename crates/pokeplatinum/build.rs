@@ -5046,10 +5046,23 @@ int Arkeon_SaveData_LoadCheckFooterProbe(void *storage, u32 *values)
         for (blockIndex = 0; blockIndex < 2; blockIndex++) {
             const int blockID = blockIDs[blockIndex];
             const SaveBlockInfo *blockInfo = &saveData->blockInfo[blockID];
-            SaveBlockFooter *footer = SaveBlockFooter_Ptr(saveData, body, blockID);
-            u8 *startAddress = body + blockInfo->offset;
+            SaveBlockFooter *footer;
+            u8 *startAddress;
             u32 base = 2 + sectorIndex * 10 + blockIndex * 5;
 
+            fprintf(stderr,
+                "[SaveDataProbe] footer metadata sector=%d block=%d id=%u offset=%u size=%u\\n",
+                sectorIndex, blockID, (unsigned)blockInfo->saveBlockID,
+                (unsigned)blockInfo->offset, (unsigned)blockInfo->size);
+            fflush(stderr);
+            footer = SaveBlockFooter_Ptr(saveData, body, blockID);
+            fprintf(stderr,
+                "[SaveDataProbe] footer pointer sector=%d block=%d ptr=%p size=%u signature=%u id=%u checksum=%u\\n",
+                sectorIndex, blockID, (void *)footer, (unsigned)footer->size,
+                (unsigned)footer->signature, (unsigned)footer->saveBlockID,
+                (unsigned)footer->checksum);
+            fflush(stderr);
+            startAddress = body + blockInfo->offset;
             values[base] = SaveBlockFooter_Validate(saveData, body, blockID) ? 1 : 0;
             values[base + 1] = footer->size;
             values[base + 2] = footer->signature;
