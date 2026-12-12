@@ -145,23 +145,9 @@ typedef enum GXDispMode {
 #define GX_VRAM_I 0x0100
 #define GX_VRAM_ALL 0x01FF
 
-#define GX_VRAM_BGEXTPLTT_NONE       0x0000
-#define GX_VRAM_BG_128_B              GX_VRAM_B
-#define GX_VRAM_BG_256_AB             (GX_VRAM_A | GX_VRAM_B)
-#define GX_VRAM_OBJEXTPLTT_NONE      0x0000
-#define GX_VRAM_OBJ_NONE              0x0000
-#define GX_VRAM_OBJ_32_FG             (GX_VRAM_F | GX_VRAM_G)
-#define GX_VRAM_OBJ_80_EF             (GX_VRAM_E | GX_VRAM_F)
-#define GX_VRAM_SUB_BGEXTPLTT_NONE   0x0000
-#define GX_VRAM_SUB_BG_128_C          GX_VRAM_C
-#define GX_VRAM_SUB_OBJEXTPLTT_NONE  0x0000
-#define GX_VRAM_SUB_OBJ_NONE          0x0000
-#define GX_VRAM_SUB_OBJ_16_I          GX_VRAM_I
-#define GX_VRAM_TEXPLTT_NONE          0x0000
-#define GX_VRAM_TEXPLTT_0_G           GX_VRAM_G
-#define GX_VRAM_TEXPLTT_0123_E        GX_VRAM_E
-#define GX_VRAM_TEX_NONE              0x0000
-#define GX_VRAM_TEX_0_A               GX_VRAM_A
+/* Typed bank enums used by Platinum's GXBanks structure. */
+#include <nitro/gx/gx_vramcnt.h>
+
 
 #define GX_SHADING_TOON               0
 
