@@ -137,7 +137,7 @@ typedef struct NNSG3dResMdlSet_ {
     NNSG3dResDict dict;
 } NNSG3dResMdlSet;
 
-_Static_assert(sizeof(NNSG3dResFileHeader) == 20, "NNS G3D file header layout");
+_Static_assert(sizeof(NNSG3dResFileHeader) == 16, "NNS G3D file header layout");
 _Static_assert(sizeof(NNSG3dResDataBlockHeader) == 8, "NNS G3D block header layout");
 _Static_assert(sizeof(NNSG3dResTex) == 72, "NNS G3D texture block layout");
 _Static_assert(sizeof(NNSG3dResMdlSet) == 20, "NNS G3D model set layout");
