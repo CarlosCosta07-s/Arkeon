@@ -168,7 +168,6 @@ typedef enum GXDispMode {
 #define GX_VRAM_TEX_0_A               GX_VRAM_A
 
 #define GX_SHADING_TOON               0
-#define GX_FOGBLEND_COLOR_ALPHA       0
 
 typedef enum GXOBJVRamModeChar {
     GX_OBJVRAMMODE_CHAR_2D      = 0,
