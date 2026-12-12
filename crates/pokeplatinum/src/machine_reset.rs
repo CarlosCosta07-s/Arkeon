@@ -64,6 +64,8 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("sMTRNGState", UnitGlobalReset::ClearedByMachineReset),
     ("sMTRNGIndex", UnitGlobalReset::ClearedByMachineReset),
     ("sMTRNGXor", UnitGlobalReset::NeverWrittenInitializedData),
+    // Ponteiro para a tabela Nitro CRC16 alocada em HEAP_ID_SYSTEM por InitCRC16Table.
+    ("sCRC16Table", UnitGlobalReset::ClearedByMachineReset),
     // main.c: NitroMain chama InitApplication antes de RunApplication; os três
     // campos de ApplicationArgs são escritos no fluxo que enfileira a aplicação.
     (
@@ -170,6 +172,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetCRC16TableForMachineReset();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
     fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
@@ -196,6 +199,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
+        Arkeon_Pokeplatinum_ResetCRC16TableForMachineReset();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
