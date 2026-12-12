@@ -24,6 +24,16 @@
 #include <nnsys.h>
 #include <nitro/pad/common/pad.h>
 
+/*
+ * The pinned NitroSDK uses the integer null-pointer constant in C APIs where
+ * legacy call sites also pass NULL to integer sentinel parameters. The host
+ * libc's ((void *)0) spelling is not compatible with those original calls.
+ */
+#ifdef NULL
+#undef NULL
+#endif
+#define NULL 0
+
 #ifndef MATH_MAX
 #define MATH_MAX(value_a, value_b) ((value_a) > (value_b) ? (value_a) : (value_b))
 #endif
