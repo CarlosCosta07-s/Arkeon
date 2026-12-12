@@ -749,7 +749,8 @@ mod tests {
 
     use super::{
         MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_DISPCNT, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE,
-        SUB_DISPCNT, g2_bg2_mosaic, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
+        SUB_DISPCNT, arkeon_gx_read_bg_control, g2_bg2_mosaic, g2_set_bg0_control, g2_set_bg0_offset,
+        g2_set_bg0_priority,
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2s_set_bg1_control, g2s_set_bg1_offset, gx_bg_api_failure_count, gx_set_bg_char_offset,
         gx_set_bg_screen_offset, gx_set_graphics_mode, gxs_set_graphics_mode,
