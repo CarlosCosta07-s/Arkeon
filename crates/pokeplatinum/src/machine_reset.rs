@@ -112,6 +112,24 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sArkeonSaveDataInitProbePointer",
         UnitGlobalReset::ClearedByMachineReset,
     ),
+    // Resultados transitórios dos wrappers originais State_Load/Extra_LoadCheck;
+    // o probe os redefine antes de cada execução e os consulta antes do teardown.
+    (
+        "sArkeonSaveDataInitProbeStateLoadResult",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sArkeonSaveDataInitProbeExtraLoadCheckCalled",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sArkeonSaveDataInitProbeFrontierResult",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sArkeonSaveDataInitProbeVideoResult",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
     // narc.c: tabela NarcID -> caminho ROM. Array de ponteiros (seção de
     // dados relocada), apenas indexado para leitura pelo código original.
     ("sNarcPaths", UnitGlobalReset::NeverWrittenInitializedData),
