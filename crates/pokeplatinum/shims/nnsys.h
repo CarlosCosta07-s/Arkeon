@@ -101,6 +101,12 @@ typedef struct NNSG3dRenderObj {
  * host implementations/link closure are still required before overlay 77
  * can be registered or executed.
  */
+NNSG3dAnmObj *NNS_G3dAllocAnmObj(
+    NNSFndAllocator *allocator,
+    const void *animation,
+    const NNSG3dResMdl *model
+);
+void NNS_G3dFreeAnmObj(NNSFndAllocator *allocator, NNSG3dAnmObj *animation);
 void *NNS_G3dGetAnmByIdx(const void *resource, u32 index);
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header);
 void NNS_G3dAnmObjInit(
