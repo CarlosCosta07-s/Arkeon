@@ -203,6 +203,8 @@ void G3X_SetFogColor(GXRgb rgb, int alpha);
 
 
 /* Declarations for original Nitro GX inline entry points used by title_screen. */
+void GX_DispOn(void);
+void GXS_DispOn(void);
 void GX_SetVisiblePlane(int plane);
 void GXS_SetVisiblePlane(int plane);
 void G2S_SetBG0Priority(int priority);
