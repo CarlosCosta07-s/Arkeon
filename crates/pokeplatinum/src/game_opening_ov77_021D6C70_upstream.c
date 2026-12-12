@@ -23,7 +23,14 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
 
+#include <string.h>
 #include <nitro.h>
+
+/* Nitro's legacy source passes NULL as integer zero to integer sentinel parameters. */
+#ifdef NULL
+#undef NULL
+#endif
+#define NULL 0
 
 #include "game_opening/ov77_021D6C70.c"
 
