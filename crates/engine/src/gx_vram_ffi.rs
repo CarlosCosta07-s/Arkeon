@@ -155,7 +155,11 @@ fn update_u32_register_bit(
     let Ok(current) = session.read_u32_le(GuestMemoryDomain::Arm9, guest_address) else {
         return false;
     };
-    let next = if enabled { current | mask } else { current & !mask };
+    let next = if enabled {
+        current | mask
+    } else {
+        current & !mask
+    };
     session
         .write_u32_le(GuestMemoryDomain::Arm9, guest_address, next)
         .is_ok()
@@ -578,8 +582,8 @@ mod tests {
     #[test]
     fn extended_palette_and_texture_bank_apis_toggle_nitro_control_bits() {
         use super::{
-            gx_set_bank_for_sub_bg_ext_pltt, gx_set_bank_for_tex, DISPCNT_BG_EXT_PALETTE,
-            DISP3DCNT, DISP3DCNT_TEXTURE_MAPPING_ENABLE, SUB_DISPCNT,
+            DISP3DCNT, DISP3DCNT_TEXTURE_MAPPING_ENABLE, DISPCNT_BG_EXT_PALETTE, SUB_DISPCNT,
+            gx_set_bank_for_sub_bg_ext_pltt, gx_set_bank_for_tex,
         };
         use crate::guest_memory::GuestAddress;
 
