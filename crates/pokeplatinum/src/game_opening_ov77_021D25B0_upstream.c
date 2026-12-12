@@ -11,7 +11,7 @@
 #pragma GCC diagnostic ignored "-Wignored-qualifiers"
 #endif
 
-#include "src/game_opening/ov77_021D25B0.c"
+#include "game_opening/ov77_021D25B0.c"
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
