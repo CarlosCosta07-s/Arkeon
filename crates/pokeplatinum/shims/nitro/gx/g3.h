@@ -2,26 +2,12 @@
 #define ARKEON_POKEPLATINUM_NITRO_GX_G3_SHIM_H
 
 /*
- * Narrow NitroSDK GX3 type shim for parsing the original Platinum SPL headers.
- * It supplies data declarations and numeric contracts only, not GX hardware
- * behavior or rendering implementations.
+ * Narrow NitroSDK GX3 compatibility declarations for the original Platinum
+ * SPL headers. Existing GXPolygonMode/GXCull/MtxFx43 definitions remain owned
+ * by nitro/gx_types.h; this file adds only the POLYGON_ATTR misc flags needed
+ * by SPLManager. It does not implement GX hardware behavior.
  */
-#include <nitro/gx.h>
-#include <nitro/fx/fx.h>
-
-typedef enum GXPolygonMode {
-    GX_POLYGONMODE_MODULATE = 0,
-    GX_POLYGONMODE_DECAL = 1,
-    GX_POLYGONMODE_TOON = 2,
-    GX_POLYGONMODE_SHADOW = 3
-} GXPolygonMode;
-
-typedef enum GXCull {
-    GX_CULL_ALL = 0,
-    GX_CULL_FRONT = 1,
-    GX_CULL_BACK = 2,
-    GX_CULL_NONE = 3
-} GXCull;
+#include <nitro/gx_types.h>
 
 typedef enum GXPolygonAttrMisc {
     GX_POLYGON_ATTR_MISC_NONE = 0,
