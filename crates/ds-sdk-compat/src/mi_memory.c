@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "arkeon_mi.h"
@@ -260,11 +261,11 @@ static u32 read_u32_le(const u8 *source)
          | ((u32)source[2] << 16) | ((u32)source[3] << 24);
 }
 
-static uint64_t g_mi_decompression_failures;
+static _Atomic uint64_t g_mi_decompression_failures;
 
 uint64_t Arkeon_MiDecompressionFailureCount(void)
 {
-    return g_mi_decompression_failures;
+    return atomic_load_explicit(&g_mi_decompression_failures, memory_order_relaxed);
 }
 
 static int read_mi_stream_byte(
@@ -321,20 +322,20 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
 
     header = (const u8 *)resolve_mi_pointer(srcp, 4u, 1u);
     if (header == NULL || header[0] != 0x10u || destp == NULL) {
-        g_mi_decompression_failures++;
+        atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
         return;
     }
 
     output_size = read_u32_le(header) >> 8;
     if (output_size == 0u || output_size > MAX_MI_LZ8_OUTPUT) {
-        g_mi_decompression_failures++;
+        atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
         return;
     }
 
     input_limit = 4u + output_size + ((output_size + 7u) / 8u);
     staging = (u8 *)malloc((size_t)output_size);
     if (staging == NULL) {
-        g_mi_decompression_failures++;
+        atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
         return;
     }
 
@@ -345,7 +346,7 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
         if (input_offset >= input_limit
             || !read_mi_stream_byte(srcp, input_offset++, &flags)) {
             free(staging);
-            g_mi_decompression_failures++;
+            atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
             return;
         }
 
@@ -356,7 +357,7 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
                 if (input_offset >= input_limit
                     || !read_mi_stream_byte(srcp, input_offset++, &literal)) {
                     free(staging);
-                    g_mi_decompression_failures++;
+                    atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
                     return;
                 }
                 staging[output_offset++] = literal;
@@ -371,7 +372,7 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
                     || !read_mi_stream_byte(srcp, input_offset++, &first)
                     || !read_mi_stream_byte(srcp, input_offset++, &second)) {
                     free(staging);
-                    g_mi_decompression_failures++;
+                    atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
                     return;
                 }
 
@@ -382,7 +383,7 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
                 if (displacement > output_offset
                     || length > output_size - output_offset) {
                     free(staging);
-                    g_mi_decompression_failures++;
+                    atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
                     return;
                 }
 
@@ -397,7 +398,7 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
     destp = resolve_mi_pointer(destp, output_size, 1u);
     if (destp == NULL) {
         free(staging);
-        g_mi_decompression_failures++;
+        atomic_fetch_add_explicit(&g_mi_decompression_failures, 1u, memory_order_relaxed);
         return;
     }
 
