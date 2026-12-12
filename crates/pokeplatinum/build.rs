@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const PINNED_UPSTREAM_REVISION: &str = "79f40c44924565dc1e88a498db9728f633dabe01";
 const PINNED_UPSTREAM_REPOSITORY: &str = "pret/pokeplatinum";
@@ -6602,6 +6603,123 @@ int Arkeon_PCBoxes_Init_Validate(
     Ok(generated_path)
 }
 
+/// Produz um relatório de closure nativa do overlay game_opening (ID 77).
+///
+/// O linker parcial parte dos templates originais de Title Screen e Opening
+/// Cutscene, percorre membros dos arquivos estáticos C desta crate e preserva
+/// referências externas não resolvidas. Não cria executável, não define stubs
+/// e não registra o overlay. O resultado é apenas um inventário de símbolos
+/// para orientar a implementação real dos serviços faltantes.
+fn audit_game_opening_link_closure(out_dir: &Path) {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
+        return;
+    }
+
+    let archives: Vec<PathBuf> = match fs::read_dir(out_dir) {
+        Ok(entries) => entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "a"))
+            .collect(),
+        Err(error) => {
+            println!("cargo:warning=game_opening link audit ignorada: não foi possível listar OUT_DIR: {error}");
+            return;
+        }
+    };
+
+    if archives.is_empty() {
+        println!("cargo:warning=game_opening link audit ignorada: nenhum arquivo estático C em OUT_DIR");
+        return;
+    }
+
+    let partial_object = out_dir.join("game_opening_link_closure.o");
+    let mut linker = Command::new("ld");
+    linker
+        .arg("-r")
+        .arg("--undefined=gTitleScreenAppTemplate")
+        .arg("--undefined=gOpeningCutsceneAppTemplate")
+        .arg("--start-group");
+    for archive in &archives {
+        linker.arg(archive);
+    }
+    linker
+        .arg("--end-group")
+        .arg("-o")
+        .arg(&partial_object);
+
+    let link_output = match linker.output() {
+        Ok(output) => output,
+        Err(error) => {
+            println!("cargo:warning=game_opening link audit ignorada: não foi possível executar ld: {error}");
+            return;
+        }
+    };
+    if !link_output.status.success() {
+        let stderr = String::from_utf8_lossy(&link_output.stderr);
+        let detail = stderr.lines().take(8).collect::<Vec<_>>().join(" | ");
+        println!("cargo:warning=game_opening link audit não pôde produzir objeto parcial: {detail}");
+        return;
+    }
+
+    let nm_output = match Command::new("nm")
+        .arg("--undefined-only")
+        .arg(&partial_object)
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            println!("cargo:warning=game_opening link audit ignorada: não foi possível executar nm: {error}");
+            return;
+        }
+    };
+    if !nm_output.status.success() {
+        let stderr = String::from_utf8_lossy(&nm_output.stderr);
+        let detail = stderr.lines().take(5).collect::<Vec<_>>().join(" | ");
+        println!("cargo:warning=game_opening link audit: nm falhou: {detail}");
+        return;
+    }
+
+    let mut unresolved = BTreeSet::new();
+    for line in String::from_utf8_lossy(&nm_output.stdout).lines() {
+        if let Some(symbol) = line.split_whitespace().last() {
+            unresolved.insert(symbol.to_owned());
+        }
+    }
+
+    let report_path = out_dir.join("game_opening_undefined_symbols.txt");
+    let mut report = String::from(
+        "Arkeon game_opening (overlay 77) partial-link symbol audit\n\
+         Roots: gTitleScreenAppTemplate, gOpeningCutsceneAppTemplate\n\
+         Scope: C static archives in this crate only; workspace Rust providers are not resolved here.\n\
+         This is not proof of a complete link or executable overlay.\n\n",
+    );
+    for symbol in &unresolved {
+        report.push_str(symbol);
+        report.push('\n');
+    }
+    if let Err(error) = fs::write(&report_path, report) {
+        println!("cargo:warning=game_opening link audit: não foi possível gravar relatório: {error}");
+    }
+
+    let preview = unresolved.iter().take(64).cloned().collect::<Vec<_>>().join(", ");
+    let remaining = unresolved.len().saturating_sub(64);
+    println!(
+        "cargo:warning=game_opening partial-link audit: {} símbolos indefinidos após resolver os arquivos C desta crate; relatório: {}",
+        unresolved.len(),
+        report_path.display()
+    );
+    if !preview.is_empty() {
+        println!(
+            "cargo:warning=game_opening unresolved preview: {preview}{}",
+            if remaining == 0 {
+                String::new()
+            } else {
+                format!(", ... +{remaining}")
+            }
+        );
+    }
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -7757,6 +7875,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     }
 
     native_build.compile("arkeon_pokeplatinum");
+
+    audit_game_opening_link_closure(&out_dir);
 
     println!(
         "cargo:warning=main.c foi compilado como objeto host arquivado; NitroMain ainda não está ligado nem executado."
