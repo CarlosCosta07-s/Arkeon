@@ -321,12 +321,10 @@ pub extern "C" fn arkeon_gx_set_bg_affine(
         let [m00, m01, m10, m11] = elements;
         let dx = x1.wrapping_sub(center_x) as i64;
         let dy = y1.wrapping_sub(center_y) as i64;
-        let x2 =
-            (i64::from(m00) * dx + i64::from(m01) * dy + (i64::from(center_x) << FX32_SHIFT))
-                as i32;
-        let y2 =
-            (i64::from(m10) * dx + i64::from(m11) * dy + (i64::from(center_y) << FX32_SHIFT))
-                as i32;
+        let x2 = (i64::from(m00) * dx + i64::from(m01) * dy + (i64::from(center_x) << FX32_SHIFT))
+            as i32;
+        let y2 = (i64::from(m10) * dx + i64::from(m11) * dy + (i64::from(center_y) << FX32_SHIFT))
+            as i32;
 
         let pa = (m00 >> 4) as i16 as u16;
         let pb = (m01 >> 4) as i16 as u16;
@@ -1063,12 +1061,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
-        let matrix = [
-            FX32_ONE,
-            0_i32,
-            0_i32,
-            FX32_ONE,
-        ];
+        let matrix = [FX32_ONE, 0_i32, 0_i32, FX32_ONE];
 
         arkeon_gx_set_bg_affine(1, 3, matrix.as_ptr().cast(), 0, 0, 0, 0);
 
