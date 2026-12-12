@@ -7877,10 +7877,11 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .unwrap_or_else(|error| panic!("bg_window.c original não pôde ser lido: {error}"));
     let old_alignment_check =
         "if ((((u32)src % 4) == 0) && (((u32)dest % 4) == 0) && (((u16)size % 4) == 0)) {";
-    let new_alignment_check =
-        "if ((((uintptr_t)src % 4u) == 0u) && (((uintptr_t)dest % 4u) == 0u) && (((u16)size % 4u) == 0u)) {";
+    let new_alignment_check = "if ((((uintptr_t)src % 4u) == 0u) && (((uintptr_t)dest % 4u) == 0u) && (((u16)size % 4u) == 0u)) {";
     if bg_window_source.matches(old_alignment_check).count() != 1 {
-        panic!("bg_window.c mudou o teste de alinhamento esperado; revisar o patch host antes de compilar");
+        panic!(
+            "bg_window.c mudou o teste de alinhamento esperado; revisar o patch host antes de compilar"
+        );
     }
     let bg_window_host_source = out_dir.join("bg_window_host.c");
     let bg_window_host = format!(
