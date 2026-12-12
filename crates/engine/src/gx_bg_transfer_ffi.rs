@@ -149,7 +149,11 @@ fn copy_source_to_session(
         let Some(address) = base.checked_add(offset) else {
             return false;
         };
-        let window_base = if engine == 0 { MAIN_BG_VRAM } else { SUB_BG_VRAM };
+        let window_base = if engine == 0 {
+            MAIN_BG_VRAM
+        } else {
+            SUB_BG_VRAM
+        };
         let window_size = if engine == 0 {
             MAIN_BG_VRAM_BYTES
         } else {
@@ -204,7 +208,9 @@ pub extern "C" fn arkeon_gx_copy_bg_palette(
         || size > BG_PALETTE_BYTES
         || !offset.is_multiple_of(2)
         || !size.is_multiple_of(2)
-        || offset.checked_add(size).is_none_or(|end| end > BG_PALETTE_BYTES)
+        || offset
+            .checked_add(size)
+            .is_none_or(|end| end > BG_PALETTE_BYTES)
     {
         record_failure();
         return;
@@ -213,7 +219,11 @@ pub extern "C" fn arkeon_gx_copy_bg_palette(
     // SAFETY: the Nitro C caller provides a readable palette buffer for size
     // bytes. The copy is bounded to one 512-byte BG palette bank.
     let input = unsafe { slice::from_raw_parts(source.cast::<u8>(), size as usize) };
-    let base = if engine == 0 { MAIN_BG_PALETTE } else { SUB_BG_PALETTE };
+    let base = if engine == 0 {
+        MAIN_BG_PALETTE
+    } else {
+        SUB_BG_PALETTE
+    };
     let result = with_active_session_mut(|session, domain| {
         domain == GuestMemoryDomain::Arm9
             && session
@@ -233,7 +243,6 @@ pub extern "C" fn arkeon_gx_copy_bg_palette(
 #[allow(non_snake_case)]
 #[unsafe(export_name = "DC_FlushRange")]
 pub extern "C" fn dc_flush_range(_address: *const c_void, _size: u32) {}
-
 
 #[cfg(test)]
 mod tests {
