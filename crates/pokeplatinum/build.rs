@@ -7697,10 +7697,11 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/main_upstream.c")
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
-        // These are four of the five C translation units in Platinum's
-        // game_opening (ov77) LSF section. title_screen.c depends on generated
-        // ROM-derived NARC/text headers and is intentionally not registered
-        // as a complete native overlay until those inputs are available.
+        // All five C translation units in Platinum's game_opening (ov77)
+        // LSF section are now included in the archive. The generated title
+        // NARC/text headers are derived from pinned metadata at build time.
+        // The overlay remains unregistered until its native service/link
+        // closure and repeat-load reset contract are complete.
         .file("src/game_opening_ov77_021D25B0_upstream.c")
         .file("src/game_opening_ov77_021D54B0_upstream.c")
         .file("src/game_opening_ov77_021D6670_upstream.c")
