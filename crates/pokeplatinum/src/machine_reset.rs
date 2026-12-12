@@ -112,6 +112,23 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sArkeonSaveDataInitProbePointer",
         UnitGlobalReset::ClearedByMachineReset,
     ),
+    // Outcomes dos wrappers C de SaveDataState_Load e SaveDataExtra_LoadCheck.
+    (
+        "sArkeonSaveDataInitProbeStateLoadResult",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sArkeonSaveDataInitProbeExtraLoadCheckCalled",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sArkeonSaveDataInitProbeFrontierResult",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sArkeonSaveDataInitProbeVideoResult",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
     // Resultados transitórios dos wrappers originais State_Load/Extra_LoadCheck;
     // o probe os redefine antes de cada execução e os consulta antes do teardown.
     (
