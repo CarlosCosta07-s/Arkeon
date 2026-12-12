@@ -7,6 +7,7 @@
  */
 #include <stdint.h>
 #include <nitro/types.h>
+#include <nitro/fx/fx.h>
 
 /* NitroSDK GXcommon.h defines GXRgb as u16. */
 typedef uint16_t GXRgb;
