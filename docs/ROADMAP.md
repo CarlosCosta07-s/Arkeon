@@ -1004,15 +1004,25 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 **Limite:** `PCBoxes_Init` não é `SaveTable_Clear`; a cobertura está em 37/38. `WiFiList_Init` (ID 29) segue bloqueado pelo contrato Nitro-DWC real, e `SaveData_Init` ainda não é chamado pelo `GameRuntime`.
 
-**Overlay:** `Overlay_LoadByID`/`Overlay_UnloadByID` originais e a API Nitro host já estão implementados/testados para o overlay compilado `game_start` (ID 57). `game_opening` (ID 77) ainda não está compilado/registrado e é recusado pelo loader; o caminho da aplicação inicial continua incompleto.
+**Overlay:** `Overlay_LoadByID`/`Overlay_UnloadByID` originais e a API Nitro host já estão implementados/testados para o overlay compilado e registrado `game_start` (ID 57). As cinco unidades C originais do `game_opening` (ID 77), incluindo `src/applications/title_screen.c`, agora são compiladas para o arquivo estático host. O build gera `titledemo.naix` e `res/text/bank/title_screen.h` a partir dos metadados upstream fixados. As globais C graváveis desse grupo também passaram pelo guarda de reset; três objetos `const` relocados foram classificados como dados inicializados somente de leitura. Apesar disso, `game_opening` **continua sem registro** e o loader o recusa até que a closure de serviços e símbolos esteja implementada.
 
-**NitroMain:** a última auditoria aprovada do primeiro objeto encontrou 28 referências externas alcançáveis sem definição no workspace, além de 13 serviços encontrados noutros arquivos estáticos/rlibs. É um grafo de relocações diretas, não uma closure transitiva nem prova de link/execução.
-### Próximo bloqueio — código executável dos overlays
+**Auditoria parcial de link do game_opening:** o build Linux agora usa `ld -r` com raízes em `gTitleScreenAppTemplate` e `gOpeningCutsceneAppTemplate`, percorre os membros dos arquivos estáticos C desta crate e grava `game_opening_undefined_symbols.txt` em `OUT_DIR`. A primeira lista contém 363 símbolos indefinidos depois de resolver os arquivos C da própria crate. Esse número **não é** a contagem final do workspace: ainda precisa ser cruzado com providers Rust em outras crates e bibliotecas de runtime. A lista inclui grupos de BG/OBJ, câmeras, Easy3D/NNS G3D, GFD/VRAM, sprites, áudio, CARD/OS e outras rotinas de jogo. Não foram criados stubs para fazer os símbolos parecerem resolvidos.
+
+**NitroMain:** a auditoria anterior do primeiro objeto encontrou 28 referências externas alcançáveis sem definição no workspace, além de serviços encontrados em outros arquivos estáticos/rlibs. É um grafo de relocações diretas, não uma closure transitiva nem prova de link/execução.
+### Próximo bloqueio — transformar game_opening compilado em módulo carregável
 
 - [x] Preservar no `OverlaySourceCatalog` os 122 nomes de seção e 662 entradas de objeto da revisão Platinum fixada.
-- [ ] Compilar e registrar os grupos nativos necessários à aplicação inicial, começando por `game_opening` (ID 77) e fechando suas dependências com namespaces/trampolines por overlay e auditoria de símbolos.
-- [ ] Conectar o loader Nitro/Platinum já testado ao caminho ativo de `ApplicationManager`/runtime persistente, com ownership por sessão e reset de globais para cada módulo compilado.
+- [x] Compilar as cinco unidades C da seção `game_opening` (ID 77), gerar os dois headers de recursos/títulos e classificar suas globais graváveis para reset.
+- [x] Adicionar auditoria parcial de link com as raízes dos dois templates de aplicação; salvar a lista de símbolos indefinidos no `OUT_DIR`.
+- [ ] Cruzar os 363 nomes com os símbolos exportados por outras crates Rust/rlibs e separar providers existentes de implementações realmente ausentes.
+- [ ] Implementar, com serviços reais, os contratos usados pelo caminho de inicialização da tela de título e da cutscene; priorizar GX BG/OBJ, câmeras, Easy3D/NNS G3D/GFD, sprites e áudio sem criar funções de sucesso vazio.
+- [ ] Reexecutar a auditoria de link após cada grupo e reduzir os indefinidos; só então criar `reset_globals` completo e registrar `game_opening` no catálogo nativo.
+- [ ] Conectar o loader Nitro/Platinum ao caminho ativo de `ApplicationManager`/runtime persistente, com ownership por sessão e reset de globais em cada unload/reload.
 - [ ] Só ligar `NitroMain` depois de resolver também `SaveData_Init`, áudio e os serviços da aplicação inicial, e provar o primeiro frame real.
 
-**Limite:** o staging de payloads e BSS continua sendo dados guest, não execução de código ARM. O loader host já existe e valida residência, mas apenas `game_start` está registrado como módulo compilado; sem `game_opening` e a ligação ao runtime persistente, `ApplicationManager` ainda não consegue executar o fluxo de abertura/início do jogo.
+**Validação local de recursos:** na ROM Pokémon Platinum USA Rev. 1 fornecida para a auditoria, o arquivo NitroFS `demo/title/titledemo.narc` existe e declara 29 membros. O arquivo upstream `titledemo.order` também enumera 29 membros, na mesma ordem de geração do índice. Essa verificação de contagem/ordem confirma a base dos índices gerados, mas não valida o renderer, animações ou uma tela de título executada. Nenhum asset da ROM foi copiado para o repositório.
+
+**CI:** [#48977891166](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48977891166) passou Linux, Windows, SDL3/OpenGL e Android arm64 para a revisão que compila as cinco unidades. A execução [#48978747982](https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48978747982) passou Linux e SDL3/OpenGL e produziu a auditoria de 363 nomes; o job Windows falhou uma vez por `PermissionDenied` ao gravar defaults no teste não relacionado `settings_store` e está sendo repetido.
+
+**Limite:** os arquivos C de `game_opening` compilarem não significa que o overlay esteja ligado ou carregável. O staging de payloads e BSS continua sendo dados guest, não execução de código ARM. O loader host já existe e valida residência, mas apenas `game_start` está registrado; não há ainda execução da tela de título, `NitroMain` ou primeiro frame real.
 
