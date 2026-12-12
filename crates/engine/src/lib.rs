@@ -23,6 +23,7 @@ pub mod guest_memory;
 #[allow(unsafe_code)]
 mod guest_memory_storage;
 pub mod guest_nitro_fs_file;
+#[allow(unsafe_code)]
 pub mod gx_bg_ffi;
 #[allow(unsafe_code)]
 pub mod gx_vram_ffi;
