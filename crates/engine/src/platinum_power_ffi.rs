@@ -26,6 +26,7 @@ static RESET_REQUEST_PARAMETER: AtomicU32 = AtomicU32::new(0);
 static POWER_OFF_REQUESTED: AtomicBool = AtomicBool::new(false);
 static WAKE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SLEEP_ENTRIES: AtomicU32 = AtomicU32::new(0);
+static SLEEP_WAIT_POLLS: AtomicU32 = AtomicU32::new(0);
 static LAST_SLEEP_TRIGGER: AtomicU32 = AtomicU32::new(0);
 static CARD_PULLED: AtomicBool = AtomicBool::new(false);
 static CTRDG_PULLED: AtomicBool = AtomicBool::new(false);
@@ -109,6 +110,7 @@ pub extern "C" fn pm_go_sleep_mode(trigger: u32, _logic: c_int, _key_pattern: u1
         {
             return;
         }
+        SLEEP_WAIT_POLLS.fetch_add(1, Ordering::AcqRel);
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -168,6 +170,7 @@ pub fn reset_platinum_power_state_for_session() {
     POWER_OFF_REQUESTED.store(false, Ordering::Release);
     WAKE_REQUESTED.store(false, Ordering::Release);
     SLEEP_ENTRIES.store(0, Ordering::Release);
+    SLEEP_WAIT_POLLS.store(0, Ordering::Release);
     LAST_SLEEP_TRIGGER.store(0, Ordering::Release);
     CARD_PULLED.store(false, Ordering::Release);
     CTRDG_PULLED.store(false, Ordering::Release);
@@ -181,16 +184,27 @@ mod tests {
         bind_platinum_boot_api, pad_detect_fold, platinum_pm_backlight_state, pm_get_backlight,
         pm_init, publish_platinum_input_snapshot,
     };
-    use std::sync::Mutex;
+    use std::sync::{Mutex, MutexGuard};
 
     static LOCK: Mutex<()> = Mutex::new(());
 
-    fn guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = LOCK
+    struct TestGuard {
+        _power: MutexGuard<'static, ()>,
+        _global: MutexGuard<'static, ()>,
+    }
+
+    fn guard() -> TestGuard {
+        let power = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let global = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_platinum_power_state_for_session();
-        guard
+        TestGuard {
+            _power: power,
+            _global: global,
+        }
     }
 
     #[test]
@@ -227,14 +241,23 @@ mod tests {
         let _g = guard();
         assert!(publish_platinum_input_snapshot(0, true, false, 0, 0));
         assert_eq!(pad_detect_fold(), 1);
-        let started = std::time::Instant::now();
-        let opener = std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_millis(30));
+        let blocked_polls_before = SLEEP_WAIT_POLLS.load(Ordering::Acquire);
+        let opener = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(1);
+            while SLEEP_WAIT_POLLS.load(Ordering::Acquire) == blocked_polls_before {
+                if std::time::Instant::now() >= deadline {
+                    request_platinum_wake();
+                    return false;
+                }
+                std::thread::yield_now();
+            }
             publish_platinum_input_snapshot(0, false, false, 0, 0)
         });
         pm_go_sleep_mode(PM_TRIGGER_COVER_OPEN | PM_TRIGGER_CARD, 0, 0);
-        assert!(started.elapsed() >= Duration::from_millis(25));
-        assert!(opener.join().unwrap());
+        assert!(
+            opener.join().unwrap(),
+            "the sleep loop must observe a closed lid before the opener publishes it"
+        );
         assert_eq!(
             platinum_sleep_diagnostics(),
             (1, PM_TRIGGER_COVER_OPEN | PM_TRIGGER_CARD)
@@ -268,9 +291,6 @@ mod tests {
     #[test]
     fn backlight_requests_reach_the_arm7_pm_responder() {
         let _g = guard();
-        let _irq = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
         let _binding = bind_platinum_boot_api(&mut session);
