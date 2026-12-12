@@ -7105,6 +7105,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
     println!("cargo:rerun-if-changed=shims/nitro.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
+    println!("cargo:rerun-if-changed=shims/nitro/gx/g3.h");
     println!("cargo:rerun-if-changed=shims/nitro/os.h");
     println!("cargo:rerun-if-changed=shims/nitro/mi.h");
     println!("cargo:rerun-if-changed=shims/nitro/card.h");
