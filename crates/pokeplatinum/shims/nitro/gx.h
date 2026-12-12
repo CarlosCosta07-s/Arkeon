@@ -116,8 +116,103 @@ typedef enum GXDispMode {
     GX_DISPMODE_MMEM = 0x03
 } GXDispMode;
 
+/*
+ * Data-only Nintendo DS GX values used by the original game_opening overlay.
+ * Numeric values follow the pinned NitroSDK contract; implementations remain
+ * in Arkeon's platform/renderer services and are not supplied by this header.
+ */
+#define GX_RGB(r, g, b) ((GXRgb)(((u16)(r) & 0x1Fu) | (((u16)(g) & 0x1Fu) << 5) | (((u16)(b) & 0x1Fu) << 10)))
+
+#define GX_BG_COLORMODE_16  0
+#define GX_BG_COLORMODE_256 1
+#define GX_BG_EXTPLTT_01    0
+#define GX_BG_EXTPLTT_23    1
+
+#define GX_PLANEMASK_BG0 0x01
+#define GX_PLANEMASK_BG1 0x02
+#define GX_PLANEMASK_BG2 0x04
+#define GX_PLANEMASK_BG3 0x08
+#define GX_PLANEMASK_OBJ 0x10
+
+#define GX_WNDMASK_NONE 0x00
+#define GX_WNDMASK_W0   0x01
+#define GX_WNDMASK_W1   0x02
+
+#define GX_VRAM_A 0x0001
+#define GX_VRAM_B 0x0002
+#define GX_VRAM_C 0x0004
+#define GX_VRAM_D 0x0008
+#define GX_VRAM_E 0x0010
+#define GX_VRAM_F 0x0020
+#define GX_VRAM_G 0x0040
+#define GX_VRAM_H 0x0080
+#define GX_VRAM_I 0x0100
+#define GX_VRAM_ALL 0x01FF
+
+#define GX_VRAM_BGEXTPLTT_NONE       0x0000
+#define GX_VRAM_BG_128_B              GX_VRAM_B
+#define GX_VRAM_BG_256_AB             (GX_VRAM_A | GX_VRAM_B)
+#define GX_VRAM_OBJEXTPLTT_NONE      0x0000
+#define GX_VRAM_OBJ_NONE              0x0000
+#define GX_VRAM_OBJ_32_FG             (GX_VRAM_F | GX_VRAM_G)
+#define GX_VRAM_OBJ_80_EF             (GX_VRAM_E | GX_VRAM_F)
+#define GX_VRAM_SUB_BGEXTPLTT_NONE   0x0000
+#define GX_VRAM_SUB_BG_128_C          GX_VRAM_C
+#define GX_VRAM_SUB_OBJEXTPLTT_NONE  0x0000
+#define GX_VRAM_SUB_OBJ_NONE          0x0000
+#define GX_VRAM_SUB_OBJ_16_I          GX_VRAM_I
+#define GX_VRAM_TEXPLTT_NONE          0x0000
+#define GX_VRAM_TEXPLTT_0_G           GX_VRAM_G
+#define GX_VRAM_TEXPLTT_0123_E        GX_VRAM_E
+#define GX_VRAM_TEX_NONE              0x0000
+#define GX_VRAM_TEX_0_A               GX_VRAM_A
+
+#define GX_SHADING_TOON               0
+#define GX_FOGBLEND_COLOR_ALPHA       0
+
 typedef enum GXOBJVRamModeChar {
-    GX_OBJ_VRAM_MODE_CHAR_HOST_PLACEHOLDER = 0
+    GX_OBJVRAMMODE_CHAR_2D      = 0,
+    GX_OBJVRAMMODE_CHAR_1D_32K  = (1 << 4) | (0 << 20),
+    GX_OBJVRAMMODE_CHAR_1D_64K  = (1 << 4) | (1 << 20),
+    GX_OBJVRAMMODE_CHAR_1D_128K = (1 << 4) | (2 << 20),
+    GX_OBJVRAMMODE_CHAR_1D_256K = (1 << 4) | (3 << 20)
 } GXOBJVRamModeChar;
+
+/*
+ * External host ABI declarations for the original SDK inline helpers used by
+ * the opening overlay. These declarations do not claim the functions are
+ * implemented; the native overlay must remain disabled until services exist.
+ */
+void GX_SetVisibleWnd(int window);
+void GXS_SetVisibleWnd(int window);
+void GX_SetOBJVRamModeChar(GXOBJVRamModeChar mode);
+void GXS_SetOBJVRamModeChar(GXOBJVRamModeChar mode);
+
+void G2_SetBG0Priority(int priority);
+void G2_BlendNone(void);
+void G2_SetBlendAlpha(int plane1, int plane2, int ev1, int ev2);
+void G2_SetWnd0InsidePlane(int wnd, BOOL effect);
+void G2_SetWnd0Position(int x1, int y1, int x2, int y2);
+void G2_SetWndOutsidePlane(int wnd, BOOL effect);
+
+void G2S_BlendNone(void);
+void G2S_SetBlendAlpha(int plane1, int plane2, int ev1, int ev2);
+void G2S_SetWnd0InsidePlane(int wnd, BOOL effect);
+void G2S_SetWnd1InsidePlane(int wnd, BOOL effect);
+void G2S_SetWnd0Position(int x1, int y1, int x2, int y2);
+void G2S_SetWnd1Position(int x1, int y1, int x2, int y2);
+void G2S_SetWndOutsidePlane(int wnd, BOOL effect);
+
+void G3_ViewPort(int x1, int y1, int x2, int y2);
+void G3X_SetShading(int shading);
+void G3X_AlphaTest(BOOL enable, int ref);
+void G3X_AlphaBlend(BOOL enable);
+void G3X_AntiAlias(BOOL enable);
+void G3X_EdgeMarking(BOOL enable);
+void G3X_SetFog(BOOL enable, int fogMode, int fogSlope, int fogOffset);
+void G3X_SetEdgeColorTable(const GXRgb *rgb_8);
+void G3X_SetFogTable(const u32 *fogTable);
+void G3X_SetClearColor(GXRgb rgb, int alpha, int depth, int polygonID, BOOL fog);
+void G3X_SetFogColor(GXRgb rgb, int alpha);
 
 #endif
