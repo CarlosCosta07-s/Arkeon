@@ -6,6 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
 const SUB_DISPCNT: u32 = 0x0400_1000;
+const DISPCNT_VISIBLE_PLANES_SHIFT: u32 = 8;
+const DISPCNT_VISIBLE_PLANES_MASK: u32 = 0x1F << DISPCNT_VISIBLE_PLANES_SHIFT;
+const DISPCNT_MODE_MASK: u32 = 0x3 << 16;
+const DISPCNT_MODE_GRAPHICS: u32 = 1 << 16;
 const DISPSTAT: u32 = 0x0400_0004;
 const POWCNT1: u32 = 0x0400_0304;
 const POWCNT_LCD_SWAP: u16 = 1 << 15;
@@ -60,6 +64,37 @@ fn write_u32(
     session
         .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
         .is_ok()
+}
+
+fn set_visible_planes(address: u32, planes: i32) -> bool {
+    if planes < 0 || (planes as u32) & !0x1F != 0 {
+        return false;
+    }
+    let Some(current) = with_active_session_mut(|session| read_u32(session, address)).flatten() else {
+        return false;
+    };
+    with_active_session_mut(|session| {
+        write_u32(
+            session,
+            address,
+            (current & !DISPCNT_VISIBLE_PLANES_MASK)
+                | (((planes as u32) << DISPCNT_VISIBLE_PLANES_SHIFT)
+                    & DISPCNT_VISIBLE_PLANES_MASK),
+        )
+    }) == Some(true)
+}
+
+fn set_display_mode_graphics(address: u32) -> bool {
+    let Some(current) = with_active_session_mut(|session| read_u32(session, address)).flatten() else {
+        return false;
+    };
+    with_active_session_mut(|session| {
+        write_u32(
+            session,
+            address,
+            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
+        )
+    }) == Some(true)
 }
 
 /// Número de chamadas GX que falharam por ausência de binding ou MMIO.
@@ -372,3 +407,58 @@ mod tests {
         );
     }
 }
+
+/// GX_SetVisiblePlane altera somente os cinco bits de habilitação BG0-BG3/OBJ.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetVisiblePlane")]
+pub extern "C" fn gx_set_visible_plane(planes: core::ffi::c_int) {
+    if !set_visible_planes(MAIN_DISPCNT, planes) {
+        record_failure();
+    }
+}
+
+/// GXS_SetVisiblePlane altera somente os cinco bits de habilitação do engine B.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_SetVisiblePlane")]
+pub extern "C" fn gxs_set_visible_plane(planes: core::ffi::c_int) {
+    if !set_visible_planes(SUB_DISPCNT, planes) {
+        record_failure();
+    }
+}
+
+/// GX_DispOn seleciona o modo GRAPHICS sem sobrescrever camadas ou janelas.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_DispOn")]
+pub extern "C" fn gx_disp_on() {
+    if !with_active_session_mut(|session| {
+        let Some(current) = read_u32(session, MAIN_DISPCNT) else {
+            return false;
+        };
+        write_u32(
+            session,
+            MAIN_DISPCNT,
+            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
+        )
+    }).unwrap_or(false) {
+        record_failure();
+    }
+}
+
+/// GXS_DispOn seleciona o modo GRAPHICS do engine B.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_DispOn")]
+pub extern "C" fn gxs_disp_on() {
+    if !with_active_session_mut(|session| {
+        let Some(current) = read_u32(session, SUB_DISPCNT) else {
+            return false;
+        };
+        write_u32(
+            session,
+            SUB_DISPCNT,
+            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
+        )
+    }).unwrap_or(false) {
+        record_failure();
+    }
+}
+
