@@ -227,6 +227,40 @@ fn set_bg_offset(sub_engine: bool, bg: u32, horizontal: i32, vertical: i32) {
 }
 
 /// Configura o modo gráfico, o modo BG e a atribuição 2D/3D de BG0 no engine principal.
+/// Lê o valor bruto de BGxCNT no engine indicado (0=main, 1=sub).
+///
+/// O valor mantém exatamente os 16 bits Nitro. A interpretação dos bitfields é
+/// feita pelo union C compatível com gx_bgcnt.h, evitando duplicar layouts na ABI.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "Arkeon_GX_ReadBGControl")]
+pub extern "C" fn arkeon_gx_read_bg_control(engine: i32, bg: i32) -> u32 {
+    if !(0..=1).contains(&engine) || !(0..=3).contains(&bg) {
+        record_bg_failure();
+        return 0;
+    }
+    let base = if engine == 0 {
+        MAIN_BG_CNT_BASE
+    } else {
+        SUB_BG_CNT_BASE
+    };
+    let address = base + (bg as u32) * 2;
+    let result = with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return None;
+        }
+        read_u16(session, address)
+    })
+    .flatten();
+
+    match result {
+        Some(raw) => u32::from(raw),
+        None => {
+            record_bg_failure();
+            0
+        }
+    }
+}
+
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetGraphicsMode")]
 pub extern "C" fn gx_set_graphics_mode(display_mode: i32, bg_mode: i32, bg0_mode: i32) {
@@ -763,6 +797,19 @@ mod tests {
                 .read_u32_le(GuestMemoryDomain::Arm9, address)
                 .unwrap()
         })
+    }
+
+    #[test]
+    fn bg_control_read_api_returns_exact_register_bits_for_both_engines() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        write_guest_u16(GuestAddress::new(MAIN_BG_CNT_BASE + 4), 0xA55A);
+        write_guest_u16(GuestAddress::new(SUB_BG_CNT_BASE + 6), 0x5AA5);
+
+        assert_eq!(arkeon_gx_read_bg_control(0, 2), 0xA55A);
+        assert_eq!(arkeon_gx_read_bg_control(1, 3), 0x5AA5);
+        assert_eq!(arkeon_gx_read_bg_control(2, 0), 0);
     }
 
     #[test]
