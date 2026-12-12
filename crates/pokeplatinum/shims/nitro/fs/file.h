@@ -15,9 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifndef ARKEON_POKEPLATINUM_NITRO_SHIM_H
-#include <nitro.h>
-#endif
+#include <nitro/types.h>
 
 #define FS_FILE_NAME_MAX 127u
 #define FS_DMA_NOT_USE ((u32)~0u)
