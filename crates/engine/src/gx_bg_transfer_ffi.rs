@@ -120,6 +120,44 @@ fn bg_data_base(
     vram_base.checked_add(block_offset)
 }
 
+fn read_source_buffer(
+    session: &GuestMemorySession,
+    domain: GuestMemoryDomain,
+    source: *const u8,
+    size: u32,
+) -> Option<Vec<u8>> {
+    if source.is_null() || size == 0 {
+        return None;
+    }
+
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size as usize).ok()?;
+    bytes.resize(size as usize, 0);
+
+    let pointer_value = source as usize;
+    let is_guest_address = pointer_value <= u32::MAX as usize
+        && (0x0200_0000..0x0800_0000).contains(&(pointer_value as u32));
+
+    if is_guest_address {
+        // A 32-bit address in a DS guest window is never dereferenced as a
+        // host pointer. Read it through the active ARM9 memory map instead.
+        session
+            .read(
+                domain,
+                GuestAddress::new(pointer_value as u32),
+                &mut bytes,
+            )
+            .ok()?;
+    } else {
+        // SAFETY: for non-guest pointers, the Nitro C caller must provide a
+        // readable host buffer of the requested length for the duration.
+        let host_bytes = unsafe { slice::from_raw_parts(source, size as usize) };
+        bytes.copy_from_slice(host_bytes);
+    }
+
+    Some(bytes)
+}
+
 fn copy_source_to_session(
     engine: i32,
     bg: i32,
@@ -136,13 +174,13 @@ fn copy_source_to_session(
         return false;
     }
 
-    // SAFETY: the Nitro C caller owns a readable source buffer of this bounded
-    // length for the duration of the call.
-    let input = unsafe { slice::from_raw_parts(source, size as usize) };
     let result = with_active_session_mut(|session, domain| {
         if domain != GuestMemoryDomain::Arm9 {
             return false;
         }
+        let Some(input) = read_source_buffer(session, domain, source, size) else {
+            return false;
+        };
         let Some(base) = bg_data_base(session, engine, bg, character_data) else {
             return false;
         };
@@ -169,7 +207,7 @@ fn copy_source_to_session(
             return false;
         }
         session
-            .write(GuestMemoryDomain::Arm9, GuestAddress::new(address), input)
+            .write(GuestMemoryDomain::Arm9, GuestAddress::new(address), &input)
             .is_ok()
     });
     result == Some(true)
@@ -216,23 +254,25 @@ pub extern "C" fn arkeon_gx_copy_bg_palette(
         return;
     }
 
-    // SAFETY: the Nitro C caller provides a readable palette buffer for size
-    // bytes. The copy is bounded to one 512-byte BG palette bank.
-    let input = unsafe { slice::from_raw_parts(source.cast::<u8>(), size as usize) };
     let base = if engine == 0 {
         MAIN_BG_PALETTE
     } else {
         SUB_BG_PALETTE
     };
     let result = with_active_session_mut(|session, domain| {
-        domain == GuestMemoryDomain::Arm9
-            && session
-                .write(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(base + offset),
-                    input,
-                )
-                .is_ok()
+        if domain != GuestMemoryDomain::Arm9 {
+            return false;
+        }
+        let Some(input) = read_source_buffer(session, domain, source.cast::<u8>(), size) else {
+            return false;
+        };
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(base + offset),
+                &input,
+            )
+            .is_ok()
     });
     if result != Some(true) {
         record_failure();
@@ -326,6 +366,48 @@ mod tests {
         let mut actual = [0; 2];
         read_guest(0x0620_0800, &mut actual);
         assert_eq!(actual, map);
+    }
+
+    #[test]
+    fn bg_transfer_reads_guest_source_pointers_through_the_session() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0240),
+                &[0x81],
+            )
+            .unwrap();
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0400_0008),
+                (1_u16 << 2) | (2_u16 << 8),
+            )
+            .unwrap();
+        let source_bytes = [0x91_u8, 0x82, 0x73, 0x64];
+        session
+            .write(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0100),
+                &source_bytes,
+            )
+            .unwrap();
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        arkeon_gx_copy_bg_data(
+            0,
+            0,
+            0,
+            0x20,
+            0x0200_0100usize as *const c_void,
+            source_bytes.len() as u32,
+        );
+
+        let mut actual = [0; 4];
+        read_guest(0x0600_4020, &mut actual);
+        assert_eq!(actual, source_bytes);
     }
 
     #[test]
