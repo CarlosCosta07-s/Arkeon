@@ -282,6 +282,7 @@ pub extern "C" fn dc_flush_range(_address: *const c_void, _size: u32) {}
 
 #[cfg(test)]
 mod tests {
+    use core::ffi::c_void;
     use std::sync::Mutex;
 
     use super::{arkeon_gx_copy_bg_data, arkeon_gx_copy_bg_palette, gx_bg_transfer_failure_count};
