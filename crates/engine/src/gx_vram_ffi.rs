@@ -460,7 +460,6 @@ pub extern "C" fn gx_reset_bank_for_tex_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::TexPltt)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{
