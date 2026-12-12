@@ -4,6 +4,7 @@
 //! tiles/tilemaps, transferências DMA, scanout e rasterização são serviços
 //! separados e não são simulados por estas funções.
 
+use core::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ds_address_ffi::with_active_session_mut;
@@ -261,6 +262,103 @@ pub extern "C" fn arkeon_gx_read_bg_control(engine: i32, bg: i32) -> u32 {
             record_bg_failure();
             0
         }
+    }
+}
+
+const MAIN_BG_AFFINE_BASE: u32 = 0x0400_0020;
+const SUB_BG_AFFINE_BASE: u32 = 0x0400_1020;
+const FX32_SHIFT: i32 = 12;
+const FX32_ONE: i32 = 1 << FX32_SHIFT;
+
+/// Adapta G2x_SetBGyAffine_ aos registradores guest BG2/BG3.
+///
+/// A matriz C de quatro fx32 é lida pelo helper de sessão, aceitando memória
+/// local host ou um endereço guest válido. Os registradores PA..PD recebem
+/// fx16 (fx32 >> 4), seguidos dos centros X/Y em 20.12 >> 4.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "Arkeon_GX_SetBG_Affine")]
+pub extern "C" fn arkeon_gx_set_bg_affine(
+    engine: i32,
+    bg: i32,
+    matrix: *const c_void,
+    center_x: i32,
+    center_y: i32,
+    x1: i32,
+    y1: i32,
+) {
+    if !(0..=1).contains(&engine) || !(2..=3).contains(&bg) || matrix.is_null() {
+        record_bg_failure();
+        return;
+    }
+
+    let result = with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return false;
+        }
+        let Some(bytes) = crate::gx_bg_transfer_ffi::read_source_buffer(
+            session,
+            domain,
+            matrix.cast::<u8>(),
+            16,
+        ) else {
+            return false;
+        };
+
+        let mut elements = [0_i32; 4];
+        for (index, element) in elements.iter_mut().enumerate() {
+            let start = index * 4;
+            *element = i32::from_le_bytes([
+                bytes[start],
+                bytes[start + 1],
+                bytes[start + 2],
+                bytes[start + 3],
+            ]);
+        }
+        if elements.iter().any(|value| {
+            *value < -128 * FX32_ONE || *value >= 128 * FX32_ONE
+        }) {
+            return false;
+        }
+
+        let [m00, m01, m10, m11] = elements;
+        let dx = x1.wrapping_sub(center_x) as i64;
+        let dy = y1.wrapping_sub(center_y) as i64;
+        let x2 = (i64::from(m00) * dx
+            + i64::from(m01) * dy
+            + (i64::from(center_x) << FX32_SHIFT)) as i32;
+        let y2 = (i64::from(m10) * dx
+            + i64::from(m11) * dy
+            + (i64::from(center_y) << FX32_SHIFT)) as i32;
+
+        let pa = (m00 >> 4) as i16 as u16;
+        let pb = (m01 >> 4) as i16 as u16;
+        let pc = (m10 >> 4) as i16 as u16;
+        let pd = (m11 >> 4) as i16 as u16;
+        let packed = [
+            u32::from(pa) | (u32::from(pb) << 16),
+            u32::from(pc) | (u32::from(pd) << 16),
+            (x2 >> 4) as u32,
+            (y2 >> 4) as u32,
+        ];
+
+        let base = if engine == 0 {
+            MAIN_BG_AFFINE_BASE
+        } else {
+            SUB_BG_AFFINE_BASE
+        };
+        let address = base + if bg == 3 { 0x10 } else { 0 };
+        let mut register_bytes = [0_u8; 16];
+        for (index, value) in packed.into_iter().enumerate() {
+            register_bytes[index * 4..index * 4 + 4]
+                .copy_from_slice(&value.to_le_bytes());
+        }
+        session
+            .write(GuestMemoryDomain::Arm9, GuestAddress::new(address), &register_bytes)
+            .is_ok()
+    });
+
+    if result != Some(true) {
+        record_bg_failure();
     }
 }
 
@@ -924,6 +1022,76 @@ mod tests {
         g2_set_blend_alpha(0x40, 0x01, 10, 10);
 
         assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), before);
+        assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
+    }
+
+    #[test]
+    fn nitro_affine_adapter_writes_pa_pd_and_transformed_centers() {
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let matrix = [
+            FX32_ONE,
+            0_i32,
+            0_i32,
+            FX32_ONE,
+        ];
+
+        arkeon_gx_set_bg_affine(
+            0,
+            2,
+            matrix.as_ptr().cast(),
+            10,
+            20,
+            5,
+            7,
+        );
+
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BG_AFFINE_BASE)), 0x0000_0100);
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BG_AFFINE_BASE + 4)), 0x0100_0000);
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BG_AFFINE_BASE + 8)), 0x0000_0500);
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BG_AFFINE_BASE + 12)), 0x0000_0700);
+    }
+
+    #[test]
+    fn affine_adapter_routes_bg3_to_sub_engine_registers() {
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let matrix = [
+            FX32_ONE,
+            0_i32,
+            0_i32,
+            FX32_ONE,
+        ];
+
+        arkeon_gx_set_bg_affine(1, 3, matrix.as_ptr().cast(), 0, 0, 0, 0);
+
+        assert_eq!(read_guest_u32(GuestAddress::new(SUB_BG_AFFINE_BASE + 0x10)), 0x0000_0100);
+        assert_eq!(read_guest_u32(GuestAddress::new(SUB_BG_AFFINE_BASE + 0x14)), 0x0100_0000);
+        assert_eq!(read_guest_u32(GuestAddress::new(SUB_BG_AFFINE_BASE + 0x18)), 0);
+        assert_eq!(read_guest_u32(GuestAddress::new(SUB_BG_AFFINE_BASE + 0x1C)), 0);
+    }
+
+    #[test]
+    fn invalid_affine_matrix_is_rejected_without_register_changes() {
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let matrix = [128 * FX32_ONE, 0_i32, 0_i32, FX32_ONE];
+        let before = 0xA5A5_5A5A_u32;
+        write_guest_u32(GuestAddress::new(MAIN_BG_AFFINE_BASE), before);
+        let failures_before = gx_bg_api_failure_count();
+
+        arkeon_gx_set_bg_affine(0, 2, matrix.as_ptr().cast(), 0, 0, 0, 0);
+
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BG_AFFINE_BASE)), before);
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
     }
 
