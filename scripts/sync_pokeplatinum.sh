@@ -37,6 +37,10 @@ printf '%s\n' \
     '/src/math_util.c' \
     '/src/main.c' \
     '/src/game_start.c' \
+    '/src/game_opening/ov77_021D25B0.c' \
+    '/src/game_opening/ov77_021D54B0.c' \
+    '/src/game_opening/ov77_021D6670.c' \
+    '/src/game_opening/ov77_021D6C70.c' \
     '/src/overlay_manager.c' \
     '/src/game_overlay.c' \
     '/src/system.c' \
@@ -238,6 +242,10 @@ for path in \
     src/math_util.c \
     src/main.c \
     src/game_start.c \
+    src/game_opening/ov77_021D25B0.c \
+    src/game_opening/ov77_021D54B0.c \
+    src/game_opening/ov77_021D6670.c \
+    src/game_opening/ov77_021D6C70.c \
     src/overlay_manager.c \
     src/system.c \
     src/narc.c \
