@@ -15,6 +15,9 @@ const MAIN_BG_CNT_BASE: u32 = 0x0400_0008;
 const SUB_BG_CNT_BASE: u32 = 0x0400_1008;
 const MAIN_BG_OFFSET_BASE: u32 = 0x0400_0010;
 const SUB_BG_OFFSET_BASE: u32 = 0x0400_1010;
+const MAIN_BLDCNT: u32 = 0x0400_0050;
+const SUB_BLDCNT: u32 = 0x0400_1050;
+const BLEND_ALPHA_EFFECT: u16 = 0x0040;
 
 const BG_CNT_PRESERVE_MASK: u16 = 0x0043; // priority[1:0] + mosaic[6]
 const BG_CNT_PRIORITY_MASK: u16 = 0x0003;
@@ -259,6 +262,68 @@ pub extern "C" fn arkeon_gx_read_bg_control(engine: i32, bg: i32) -> u32 {
             0
         }
     }
+}
+
+/// Desativa BLDCNT no engine principal, conforme G2_BlendNone do NitroSDK.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_BlendNone")]
+pub extern "C" fn g2_blend_none() {
+    if !with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9 && write_u16(session, MAIN_BLDCNT, 0)
+    })
+    .unwrap_or(false)
+    {
+        record_bg_failure();
+    }
+}
+
+/// Desativa BLDCNT no engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_BlendNone")]
+pub extern "C" fn g2s_blend_none() {
+    if !with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9 && write_u16(session, SUB_BLDCNT, 0)
+    })
+    .unwrap_or(false)
+    {
+        record_bg_failure();
+    }
+}
+
+fn set_blend_alpha(address: u32, plane1: i32, plane2: i32, ev1: i32, ev2: i32) {
+    // NitroSDK limits: plane1 < 0x20, plane2 < 0x40, EVA/EVB <= 31.
+    if !(0..0x20).contains(&plane1)
+        || !(0..0x40).contains(&plane2)
+        || !(0..=31).contains(&ev1)
+        || !(0..=31).contains(&ev2)
+    {
+        record_bg_failure();
+        return;
+    }
+    let blend_control = BLEND_ALPHA_EFFECT | (plane1 as u16) | ((plane2 as u16) << 8);
+    let blend_alpha = (ev1 as u16) | ((ev2 as u16) << 8);
+    let packed = u32::from(blend_control) | (u32::from(blend_alpha) << 16);
+    if !with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9 && write_u32(session, address, packed)
+    })
+    .unwrap_or(false)
+    {
+        record_bg_failure();
+    }
+}
+
+/// Configura BLDCNT e BLDALPHA do engine principal com os parâmetros Nitro.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBlendAlpha")]
+pub extern "C" fn g2_set_blend_alpha(plane1: i32, plane2: i32, ev1: i32, ev2: i32) {
+    set_blend_alpha(MAIN_BLDCNT, plane1, plane2, ev1, ev2);
+}
+
+/// Configura DB_BLDCNT e DB_BLDALPHA do engine secundário com os parâmetros Nitro.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBlendAlpha")]
+pub extern "C" fn g2s_set_blend_alpha(plane1: i32, plane2: i32, ev1: i32, ev2: i32) {
+    set_blend_alpha(SUB_BLDCNT, plane1, plane2, ev1, ev2);
 }
 
 /// Configura o modo de display, o modo BG e a atribuição 2D/3D de BG0.
@@ -812,6 +877,51 @@ mod tests {
         assert_eq!(arkeon_gx_read_bg_control(0, 2), 0xA55A);
         assert_eq!(arkeon_gx_read_bg_control(1, 3), 0x5AA5);
         assert_eq!(arkeon_gx_read_bg_control(2, 0), 0);
+    }
+
+    #[test]
+    fn blend_none_clears_only_blend_control_and_preserves_alpha_coefficients() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        write_guest_u32(GuestAddress::new(MAIN_BLDCNT), 0x1234_5678);
+        write_guest_u32(GuestAddress::new(SUB_BLDCNT), 0xABCD_EF01);
+
+        g2_blend_none();
+        g2s_blend_none();
+
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_BLDCNT)), 0);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_BLDCNT)), 0);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_BLDCNT + 2)), 0x1234);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_BLDCNT + 2)), 0xABCD);
+    }
+
+    #[test]
+    fn blend_alpha_matches_nitro_bldcnt_and_bldalpha_register_layout() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        g2_set_blend_alpha(0x12, 0x21, 10, 20);
+        g2s_set_blend_alpha(0x03, 0x30, 26, 10);
+
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), 0x140A_2152);
+        assert_eq!(read_guest_u32(GuestAddress::new(SUB_BLDCNT)), 0x0A1A_3043);
+    }
+
+    #[test]
+    fn invalid_blend_alpha_parameters_fail_closed_without_register_changes() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let before = 0xFACE_B00C_u32;
+        write_guest_u32(GuestAddress::new(MAIN_BLDCNT), before);
+        let failures_before = gx_bg_api_failure_count();
+
+        g2_set_blend_alpha(0x20, 0x01, 10, 10);
+
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), before);
+        assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
     }
 
     #[test]
