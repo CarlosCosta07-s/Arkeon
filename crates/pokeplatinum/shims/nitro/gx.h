@@ -179,6 +179,23 @@ void G2_SetWndOutsidePlane(int wnd, BOOL effect);
 
 void G2S_BlendNone(void);
 void G2S_SetBlendAlpha(int plane1, int plane2, int ev1, int ev2);
+
+void Arkeon_GX_SetBG_Affine(
+    int engine, int bg, const MtxFx22 *matrix,
+    int center_x, int center_y, int x1, int y1
+);
+static inline void G2_SetBG2Affine(const MtxFx22 *mtx, int cx, int cy, int x1, int y1) {
+    Arkeon_GX_SetBG_Affine(0, 2, mtx, cx, cy, x1, y1);
+}
+static inline void G2_SetBG3Affine(const MtxFx22 *mtx, int cx, int cy, int x1, int y1) {
+    Arkeon_GX_SetBG_Affine(0, 3, mtx, cx, cy, x1, y1);
+}
+static inline void G2S_SetBG2Affine(const MtxFx22 *mtx, int cx, int cy, int x1, int y1) {
+    Arkeon_GX_SetBG_Affine(1, 2, mtx, cx, cy, x1, y1);
+}
+static inline void G2S_SetBG3Affine(const MtxFx22 *mtx, int cx, int cy, int x1, int y1) {
+    Arkeon_GX_SetBG_Affine(1, 3, mtx, cx, cy, x1, y1);
+}
 void G2S_SetWnd0InsidePlane(int wnd, BOOL effect);
 void G2S_SetWnd1InsidePlane(int wnd, BOOL effect);
 void G2S_SetWnd0Position(int x1, int y1, int x2, int y2);
