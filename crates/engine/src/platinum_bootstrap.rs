@@ -1022,8 +1022,65 @@ mod tests {
             "the original block loader must restore the Boxes block from CARD"
         );
 
-        // SAFETY: the SaveData pointer belongs to this test's Rust-owned aligned
-        // storage; all CARD calls have ended before machine-global teardown.
+        drop(storage);
+
+        // The complete original SaveData_Init path must accept the same valid
+        // image after its disposable LoadCheck preflight, load both main blocks
+        // and the extras, and return an object owned by GameRuntime.
+        let mut save_data = runtime
+            .with_platinum_save_bindings(|| unsafe {
+                arkeon_pokeplatinum::save_data_init::SaveDataInitSession::initialize_supported()
+            })
+            .expect("run original SaveData_Init with CARD and guest bindings")
+            .expect("original SaveData_Init must accept the validated save image");
+        let load_result_ok = unsafe { Arkeon_SaveData_LoadStateProbe_LoadResultOk() };
+        assert_eq!(save_data.load_result(), load_result_ok);
+        assert_eq!(save_data.frontier_load_result(), Some(load_result_ok));
+        assert_eq!(save_data.video_load_result(), Some(load_result_ok));
+        assert!(save_data.backup_exists());
+        assert!(save_data.data_exists());
+        assert!(!save_data.is_new_game_data());
+        assert!(!save_data.full_save_required());
+
+        let player_page = save_data.page_mut(1).expect("loaded Player SaveTable page");
+        assert_eq!(
+            arkeon_pokeplatinum::PlayerSaveView::new(player_page)
+                .expect("validate SaveData_Init Player page")
+                .coin_balance(),
+            EXPECTED_COINS
+        );
+        let boxes_page = save_data.page_mut(37).expect("loaded Boxes SaveTable page");
+        assert_eq!(boxes_page[0], 0x5A);
+
+        runtime
+            .attach_platinum_save_data(save_data)
+            .expect("GameRuntime takes ownership of the valid original SaveData");
+        assert!(runtime.has_platinum_save_data());
+        runtime
+            .with_platinum_save_data(|save| {
+                assert!(
+                    arkeon_pokeplatinum::savedata_session::is_current_thread_bound(),
+                    "GameRuntime must bind the valid SaveData during C access"
+                );
+                assert!(save.data_exists());
+            })
+            .expect("bind the GameRuntime-owned valid SaveData");
+        runtime
+            .load_player_economy(0)
+            .expect("prepare the minimum runtime state for orderly stop");
+        runtime
+            .transition_to(EnginePhase::Ready)
+            .expect("make the valid-save runtime ready");
+        runtime
+            .transition_to(EnginePhase::Stopped)
+            .expect("stop before releasing valid SaveData");
+        assert!(runtime
+            .release_platinum_save_data()
+            .expect("release valid SaveData only after Stopped"));
+        assert!(!runtime.has_platinum_save_data());
+
+        // SAFETY: the SaveData owner has released its heap allocation and all
+        // CARD calls/bindings have ended before machine-global teardown.
         unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
         drop(runtime);
         drop(guest_ram);
