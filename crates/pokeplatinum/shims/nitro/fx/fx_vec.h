@@ -7,4 +7,7 @@
  */
 #include <nitro/fx/fx.h>
 
+void VEC_Subtract(const VecFx32 *a, const VecFx32 *b, VecFx32 *ab);
+void VEC_Normalize(const VecFx32 *source, VecFx32 *destination);
+
 #endif
