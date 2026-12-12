@@ -6622,13 +6622,17 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
             .filter(|path| path.extension().is_some_and(|extension| extension == "a"))
             .collect(),
         Err(error) => {
-            println!("cargo:warning=game_opening link audit ignorada: não foi possível listar OUT_DIR: {error}");
+            println!(
+                "cargo:warning=game_opening link audit ignorada: não foi possível listar OUT_DIR: {error}"
+            );
             return;
         }
     };
 
     if archives.is_empty() {
-        println!("cargo:warning=game_opening link audit ignorada: nenhum arquivo estático C em OUT_DIR");
+        println!(
+            "cargo:warning=game_opening link audit ignorada: nenhum arquivo estático C em OUT_DIR"
+        );
         return;
     }
 
@@ -6642,22 +6646,23 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     for archive in &archives {
         linker.arg(archive);
     }
-    linker
-        .arg("--end-group")
-        .arg("-o")
-        .arg(&partial_object);
+    linker.arg("--end-group").arg("-o").arg(&partial_object);
 
     let link_output = match linker.output() {
         Ok(output) => output,
         Err(error) => {
-            println!("cargo:warning=game_opening link audit ignorada: não foi possível executar ld: {error}");
+            println!(
+                "cargo:warning=game_opening link audit ignorada: não foi possível executar ld: {error}"
+            );
             return;
         }
     };
     if !link_output.status.success() {
         let stderr = String::from_utf8_lossy(&link_output.stderr);
         let detail = stderr.lines().take(8).collect::<Vec<_>>().join(" | ");
-        println!("cargo:warning=game_opening link audit não pôde produzir objeto parcial: {detail}");
+        println!(
+            "cargo:warning=game_opening link audit não pôde produzir objeto parcial: {detail}"
+        );
         return;
     }
 
@@ -6668,7 +6673,9 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     {
         Ok(output) => output,
         Err(error) => {
-            println!("cargo:warning=game_opening link audit ignorada: não foi possível executar nm: {error}");
+            println!(
+                "cargo:warning=game_opening link audit ignorada: não foi possível executar nm: {error}"
+            );
             return;
         }
     };
@@ -6698,10 +6705,17 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
         report.push('\n');
     }
     if let Err(error) = fs::write(&report_path, report) {
-        println!("cargo:warning=game_opening link audit: não foi possível gravar relatório: {error}");
+        println!(
+            "cargo:warning=game_opening link audit: não foi possível gravar relatório: {error}"
+        );
     }
 
-    let preview = unresolved.iter().take(64).cloned().collect::<Vec<_>>().join(", ");
+    let preview = unresolved
+        .iter()
+        .take(64)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
     let remaining = unresolved.len().saturating_sub(64);
     println!(
         "cargo:warning=game_opening partial-link audit: {} símbolos indefinidos após resolver os arquivos C desta crate; relatório: {}",
