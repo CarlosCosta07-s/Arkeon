@@ -122,6 +122,9 @@ typedef enum GXDispMode {
  * in Arkeon's platform/renderer services and are not supplied by this header.
  */
 #define GX_RGB(r, g, b) ((GXRgb)(((u16)(r) & 0x1Fu) | (((u16)(g) & 0x1Fu) << 5) | (((u16)(b) & 0x1Fu) << 10)))
+#define GX_RGB_R_MASK 0x001F
+#define GX_RGB_G_MASK 0x03E0
+#define GX_RGB_B_MASK 0x7C00
 
 #define GX_BG_COLORMODE_16  0
 #define GX_BG_COLORMODE_256 1
@@ -144,6 +147,8 @@ typedef enum GXDispMode {
 #define GX_VRAM_H 0x0080
 #define GX_VRAM_I 0x0100
 #define GX_VRAM_ALL 0x01FF
+
+#include <nitro/gx/gx_bgcnt.h>
 
 /* Typed bank enums used by Platinum's GXBanks structure. */
 #include <nitro/gx/gx_vramcnt.h>
@@ -195,5 +200,14 @@ void G3X_SetEdgeColorTable(const GXRgb *rgb_8);
 void G3X_SetFogTable(const u32 *fogTable);
 void G3X_SetClearColor(GXRgb rgb, int alpha, int depth, int polygonID, BOOL fog);
 void G3X_SetFogColor(GXRgb rgb, int alpha);
+
+
+/* Declarations for original Nitro GX inline entry points used by title_screen. */
+void GX_SetVisiblePlane(int plane);
+void GXS_SetVisiblePlane(int plane);
+void G2S_SetBG0Priority(int priority);
+void G2S_SetBG1Priority(int priority);
+void G2S_SetBG2Priority(int priority);
+void G2S_SetBG3Priority(int priority);
 
 #endif
