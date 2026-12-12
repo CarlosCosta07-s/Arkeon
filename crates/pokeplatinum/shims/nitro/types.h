@@ -8,6 +8,11 @@
  */
 #include <stdint.h>
 
+/* NitroSDK file-scope compiler assertion, preserved as a real compile-time check. */
+#ifndef SDK_COMPILER_ASSERT
+#define SDK_COMPILER_ASSERT(expression) _Static_assert((expression), "SDK_COMPILER_ASSERT")
+#endif
+
 typedef uint8_t u8;
 typedef int8_t s8;
 typedef uint16_t u16;
