@@ -6615,7 +6615,7 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
         return;
     }
 
-    let archives: Vec<PathBuf> = match fs::read_dir(out_dir) {
+    let mut archives: Vec<PathBuf> = match fs::read_dir(out_dir) {
         Ok(entries) => entries
             .filter_map(Result::ok)
             .map(|entry| entry.path())
@@ -6628,6 +6628,39 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
             return;
         }
     };
+
+    // O crate Platinum depende diretamente de arkeon-ds-sdk-compat. Sua
+    // biblioteca C é um provider real de MI/FX/MTX, mas fica no OUT_DIR do
+    // crate dependente e não deve ser contado como indefinido da closure.
+    let mut dependency_archives = 0usize;
+    if let Some(target_profile_dir) = out_dir.ancestors().nth(4) {
+        let dependency_build_root = target_profile_dir.join("build");
+        if let Ok(entries) = fs::read_dir(dependency_build_root) {
+            for entry in entries.filter_map(Result::ok) {
+                let name = entry.file_name();
+                if !name
+                    .to_str()
+                    .is_some_and(|value| value.starts_with("arkeon-ds-sdk-compat-"))
+                {
+                    continue;
+                }
+
+                let dependency_out = entry.path().join("out");
+                let Ok(outputs) = fs::read_dir(dependency_out) else {
+                    continue;
+                };
+                for output in outputs.filter_map(Result::ok) {
+                    let archive = output.path();
+                    if archive.extension().is_some_and(|extension| extension == "a") {
+                        archives.push(archive);
+                        dependency_archives += 1;
+                    }
+                }
+            }
+        }
+    }
+    archives.sort();
+    archives.dedup();
 
     if archives.is_empty() {
         println!(
@@ -6697,7 +6730,7 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     let mut report = String::from(
         "Arkeon game_opening (overlay 77) partial-link symbol audit\n\
          Roots: gTitleScreenAppTemplate, gOpeningCutsceneAppTemplate\n\
-         Scope: C static archives in this crate only; workspace Rust providers are not resolved here.\n\
+         Scope: this crate C archives plus discovered arkeon-ds-sdk-compat C archives; other Rust/workspace providers are not resolved here.\n\
          This is not proof of a complete link or executable overlay.\n\n",
     );
     for symbol in &unresolved {
@@ -6718,8 +6751,9 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
         .join(", ");
     let remaining = unresolved.len().saturating_sub(64);
     println!(
-        "cargo:warning=game_opening partial-link audit: {} símbolos indefinidos após resolver os arquivos C desta crate; relatório: {}",
+        "cargo:warning=game_opening partial-link audit: {} símbolos indefinidos após resolver arquivos C locais e {} arquivos C de arkeon-ds-sdk-compat; relatório: {}",
         unresolved.len(),
+        dependency_archives,
         report_path.display()
     );
     if !preview.is_empty() {
