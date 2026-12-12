@@ -303,7 +303,9 @@ mod tests {
 
     #[test]
     fn main_bg_char_and_screen_transfers_use_bgcnt_bases() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         // Bank A is assigned to main BG VRAM (MST=1, enabled).
         session
@@ -338,7 +340,9 @@ mod tests {
 
     #[test]
     fn sub_bg_screen_transfer_uses_sub_engine_and_c_bank_mapping() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         // Bank C is assigned to sub BG VRAM (MST=4, enabled).
         session
@@ -367,8 +371,17 @@ mod tests {
 
     #[test]
     fn bg_transfer_reads_guest_source_pointers_through_the_session() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
+        session
+            .allocate_region(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(0x0200_0000),
+                0x1000,
+            )
+            .unwrap();
         session
             .write(
                 GuestMemoryDomain::Arm9,
@@ -409,7 +422,9 @@ mod tests {
 
     #[test]
     fn bg_palette_transfer_selects_the_requested_engine() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let main = [0x11_u8, 0x22];
@@ -428,7 +443,9 @@ mod tests {
 
     #[test]
     fn invalid_engine_or_unaligned_transfer_fails_without_a_memory_write() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let bytes = [0xCC_u8; 4];
