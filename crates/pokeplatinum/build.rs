@@ -6470,6 +6470,10 @@ fn main() {
         upstream_source_dir.join("tv_segment.c"),
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
+        upstream_source_dir.join("game_opening/ov77_021D25B0.c"),
+        upstream_source_dir.join("game_opening/ov77_021D54B0.c"),
+        upstream_source_dir.join("game_opening/ov77_021D6670.c"),
+        upstream_source_dir.join("game_opening/ov77_021D6C70.c"),
         upstream_source_dir.join("system.c"),
         upstream_source_dir.join("narc.c"),
         upstream_source_dir.join("message.c"),
@@ -7436,6 +7440,14 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
         .file("src/game_start_upstream.c")
+        // These are four of the five C translation units in Platinum's
+        // game_opening (ov77) LSF section. title_screen.c depends on generated
+        // ROM-derived NARC/text headers and is intentionally not registered
+        // as a complete native overlay until those inputs are available.
+        .file(upstream_source_dir.join("game_opening/ov77_021D25B0.c"))
+        .file(upstream_source_dir.join("game_opening/ov77_021D54B0.c"))
+        .file(upstream_source_dir.join("game_opening/ov77_021D6670.c"))
+        .file(upstream_source_dir.join("game_opening/ov77_021D6C70.c"))
         .file("src/overlay_manager_upstream.c")
         .file("src/game_overlay_upstream.c")
         .file("src/nitro_fs_overlay.c")
