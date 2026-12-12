@@ -694,7 +694,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        BG_API_FAILURES, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_DISPCNT, SUB_BG_CNT_BASE,
+        MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_DISPCNT, SUB_BG_CNT_BASE,
         SUB_BG_OFFSET_BASE, SUB_DISPCNT, g2_set_bg0_control, g2_set_bg0_offset,
         g2_set_bg0_priority, g2_set_bg2_control_affine, g2_set_bg2_control_256x16_palette,
         g2_set_bg2_control_text, g2_set_bg2_mosaic, g2s_set_bg1_control, g2s_set_bg1_offset,
@@ -797,7 +797,6 @@ mod tests {
                 .unwrap(),
             (2 << 14) | (1 << 7) | (3 << 8) | (4 << 2) | (1 << 13)
         );
-        g2_set_bg2_control_text(0, 0, 0, 0);
         assert_eq!(session.read_u16_le(GuestMemoryDomain::Arm9, bg3).unwrap(), 0);
     }
 
@@ -875,8 +874,7 @@ mod tests {
         let actual = session
             .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
             .unwrap();
-        let expected =
-            (initial & !0x3F00_0000) | (5 << 24) | (3 << 27);
+        let expected = (initial & !0x3F00_0000) | (5 << 24) | (3 << 27);
         assert_eq!(actual, expected);
     }
 }
