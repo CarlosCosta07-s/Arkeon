@@ -937,6 +937,9 @@ mod tests {
                 )
             })
             .expect("run original SaveData_LoadCheck/SaveDataState_Load with CARD bound");
+        eprintln!(
+            "[SaveDataProbe] Rust footer diagnostics before asserts: {footer_diagnostics:?}"
+        );
         assert_eq!(
             footer_diagnostics[0..2],
             [1, 1],
