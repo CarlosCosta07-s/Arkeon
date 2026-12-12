@@ -6633,7 +6633,7 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     // biblioteca C é um provider real de MI/FX/MTX, mas fica no OUT_DIR do
     // crate dependente e não deve ser contado como indefinido da closure.
     let mut dependency_archives = 0usize;
-    if let Some(target_profile_dir) = out_dir.ancestors().nth(4) {
+    if let Some(target_profile_dir) = out_dir.ancestors().nth(3) {
         let dependency_build_root = target_profile_dir.join("build");
         if let Ok(entries) = fs::read_dir(dependency_build_root) {
             for entry in entries.filter_map(Result::ok) {
