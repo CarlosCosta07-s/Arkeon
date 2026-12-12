@@ -27,6 +27,9 @@ void func_02082D44(const void *srcp, void *dstp, u32 size);
 void sub_02082D44(const void *srcp, void *dstp, u32 size);
 void MI_CpuCopy16(const void *src, void *dst, u32 size);
 void MI_CpuCopy32(const void *src, void *dst, u32 size);
+u32 MI_GetUncompressedSize(const void *srcp);
+void MI_UncompressLZ8(const void *srcp, void *destp);
+uint64_t Arkeon_MiDecompressionFailureCount(void);
 void MI_CpuCopyFast(const void *src, void *dst, u32 size);
 
 void MIi_CpuClear16(u16 data, void *dst, u32 size);
