@@ -204,6 +204,22 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "Unk_ov77_021D79A4",
         UnitGlobalReset::NeverWrittenInitializedData,
     ),
+    // game_opening: tabela const de callbacks de partículas; relocations a
+    // colocam em .data no host, mas o código original só consulta os ponteiros.
+    (
+        "Unk_ov77_021D7940",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    // application templates const da tela de título e da cutscene; também
+    // contêm ponteiros relocados e nunca são escritos pelo jogo.
+    (
+        "gOpeningCutsceneAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "gTitleScreenAppTemplate",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
 ];
 
 #[allow(unsafe_code)]
