@@ -265,7 +265,7 @@ impl SaveDataInitSession {
     }
 }
 
-impl Drop for SaveDataInitSession {}
+impl Drop for SaveDataInitSession {
     fn drop(&mut self) {
         // SAFETY: o owner só é acessível exclusivamente, sob o mutex do runtime;
         // a guard de TLS não pode sobreviver ao empréstimo mutável de self. A
