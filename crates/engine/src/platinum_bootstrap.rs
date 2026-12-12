@@ -860,9 +860,7 @@ mod tests {
         unsafe { Arkeon_Pokeplatinum_InitCRC16TableForTest() };
         let crc_vector = *b"123456789";
         assert_eq!(
-            unsafe {
-                Arkeon_Pokeplatinum_Crc16Probe(crc_vector.as_ptr(), crc_vector.len() as u32)
-            },
+            unsafe { Arkeon_Pokeplatinum_Crc16Probe(crc_vector.as_ptr(), crc_vector.len() as u32) },
             0x29B1,
             "Nitro CRC16/CCITT table must match the original 0xFFFF-seeded result"
         );
