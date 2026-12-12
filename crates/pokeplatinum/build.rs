@@ -5072,8 +5072,8 @@ int Arkeon_SaveData_LoadCheckFooterProbe(void *storage, u32 *values)
         r#"
 
 /* Run the original LoadCheck on disposable metadata before entering
- * SaveData_Init. Until SaveDataState_Load and the extra-save path are linked,
- * valid/corrupt images must be rejected rather than reaching fail-closed stubs.
+ * SaveData_Init. EMPTY and OK are accepted only after the complete original
+ * body succeeds; CORRUPT/ERROR remain fail-closed until recovery is integrated.
  */
 static int Arkeon_SaveData_Init_Preflight(void)
 {
