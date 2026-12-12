@@ -6651,7 +6651,10 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
                 };
                 for output in outputs.filter_map(Result::ok) {
                     let archive = output.path();
-                    if archive.extension().is_some_and(|extension| extension == "a") {
+                    if archive
+                        .extension()
+                        .is_some_and(|extension| extension == "a")
+                    {
                         archives.push(archive);
                         dependency_archives += 1;
                     }
