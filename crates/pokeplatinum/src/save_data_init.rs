@@ -165,7 +165,9 @@ impl SaveDataInitSession {
         let session = unsafe { Self::initialize_supported()? };
         let expected_empty = unsafe { Arkeon_SaveData_Init_EmptySaveProbe_LoadResultEmpty() };
         if session.load_result != expected_empty {
-            return Err(SaveDataInitError::UnsupportedLoadResult(session.load_result));
+            return Err(SaveDataInitError::UnsupportedLoadResult(
+                session.load_result,
+            ));
         }
         Ok(session)
     }
