@@ -12,6 +12,24 @@ void Arkeon_GX_CopyBGData(int engine, int bg, int kind,
                           u32 offset, const void *source, u32 size);
 void Arkeon_GX_CopyBGPalette(int engine, const void *source,
                              u32 offset, u32 size);
+u32 Arkeon_GX_GetBGCharAddress(int engine, int bg);
+
+/*
+ * Nitro BG pointer getters return guest VRAM addresses. They are intentionally
+ * encoded as 32-bit pointer tokens on the host; MI_CpuCopy/Fill/Uncompress
+ * resolve them through the active session and never dereference them directly.
+ */
+#define ARKEON_GX_BG_CHAR_PTR(engine, bg) \
+    ((void *)(uintptr_t)Arkeon_GX_GetBGCharAddress((engine), (bg)))
+
+static inline void *G2_GetBG0CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(0, 0); }
+static inline void *G2_GetBG1CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(0, 1); }
+static inline void *G2_GetBG2CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(0, 2); }
+static inline void *G2_GetBG3CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(0, 3); }
+static inline void *G2S_GetBG0CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(1, 0); }
+static inline void *G2S_GetBG1CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(1, 1); }
+static inline void *G2S_GetBG2CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(1, 2); }
+static inline void *G2S_GetBG3CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(1, 3); }
 void DC_FlushRange(const void *address, u32 size);
 
 #define ARKEON_GX_DEFINE_BG_LOADS(prefix, engine) \
