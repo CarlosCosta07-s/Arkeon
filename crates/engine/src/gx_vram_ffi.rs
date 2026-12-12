@@ -175,7 +175,11 @@ fn update_u16_register_bit(
     let Ok(current) = session.read_u16_le(GuestMemoryDomain::Arm9, guest_address) else {
         return false;
     };
-    let next = if enabled { current | mask } else { current & !mask };
+    let next = if enabled {
+        current | mask
+    } else {
+        current & !mask
+    };
     session
         .write_u16_le(GuestMemoryDomain::Arm9, guest_address, next)
         .is_ok()
