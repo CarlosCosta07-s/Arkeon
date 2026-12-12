@@ -781,7 +781,7 @@ mod tests {
 
         assert_eq!(
             read_guest_u32(GuestAddress::new(MAIN_DISPCNT)),
-            (initial_main & !0x000F_000F) | (1 << 16) | (2 << 0) | (1 << 3)
+            (initial_main & !0x000F_000F) | (1 << 16) | 2 | (1 << 3)
         );
         assert_eq!(
             read_guest_u32(GuestAddress::new(SUB_DISPCNT)),
