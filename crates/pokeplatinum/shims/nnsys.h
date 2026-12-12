@@ -63,6 +63,9 @@ typedef struct NNSG2dImageAttr NNSG2dImageAttr;
 typedef u32 NNSGfdTexKey;
 typedef u32 NNSGfdPlttKey;
 
+#define NNS_GFD_ALLOC_ERROR_TEXKEY ((u32)0x00000000)
+#define NNS_GFD_ALLOC_ERROR_PLTTKEY ((u32)0x00000000)
+
 /* NitroSystem G3D binary resource headers/containers used by title_screen. */
 typedef struct NNSG3dResFileHeader_ {
     union { char signature[4]; u32 sigVal; };
@@ -297,6 +300,7 @@ typedef struct NNSG2dOamManagerInstance {
 } NNSG2dOamManagerInstance;
 
 void NNS_G2dInitOamManagerModule(void);
+void NNS_G2dSetupSoftwareSpriteCamera(void);
 
 typedef enum NNSG2dSurfaceType {
     NNS_G2D_SURFACE_TYPE_HOST_PLACEHOLDER = 0
