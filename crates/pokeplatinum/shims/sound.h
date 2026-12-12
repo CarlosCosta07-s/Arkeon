@@ -14,6 +14,7 @@
  * ID allows the original source to compile; it does not provide audio data
  * or an implementation of the sound service.
  */
+#define SEQ_TITLE00_sseq 1172u
 #define SEQ_TITLE01_sseq 1173u
 
 enum SoundScene {
