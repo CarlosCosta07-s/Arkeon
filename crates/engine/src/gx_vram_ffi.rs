@@ -459,3 +459,63 @@ pub extern "C" fn gx_reset_bank_for_tex() -> i32 {
 pub extern "C" fn gx_reset_bank_for_tex_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::TexPltt)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        gx_reset_bank_for_bg, gx_set_bank_for_bg, gx_vram_lcdc_api_failure_count,
+        read_vram_bank_control,
+    };
+    use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
+    use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+
+    #[test]
+    fn bg_bank_assignment_and_reset_update_the_guest_vramcnt_registers() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        gx_set_bank_for_bg(0x003);
+
+        let mapped = with_active_session_mut(|active, _| {
+            [
+                read_vram_bank_control(active, 0).expect("VRAMCNT_A deve ser legível"),
+                read_vram_bank_control(active, 1).expect("VRAMCNT_B deve ser legível"),
+                read_vram_bank_control(active, 2).expect("VRAMCNT_C deve ser legível"),
+            ]
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_eq!(mapped, [0x81, 0x89, 0x00]);
+
+        assert_eq!(gx_reset_bank_for_bg(), 0x003);
+
+        let reset = with_active_session_mut(|active, _| {
+            [
+                read_vram_bank_control(active, 0).expect("VRAMCNT_A deve ser legível"),
+                read_vram_bank_control(active, 1).expect("VRAMCNT_B deve ser legível"),
+                read_vram_bank_control(active, 2).expect("VRAMCNT_C deve ser legível"),
+            ]
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_eq!(reset, [0x80, 0x80, 0x00]);
+    }
+
+    #[test]
+    fn unsupported_bg_bank_enum_fails_without_changing_vramcnt() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let before = gx_vram_lcdc_api_failure_count();
+
+        gx_set_bank_for_bg(0x100);
+
+        let controls = with_active_session_mut(|active, _| {
+            [
+                read_vram_bank_control(active, 0).expect("VRAMCNT_A deve ser legível"),
+                read_vram_bank_control(active, 1).expect("VRAMCNT_B deve ser legível"),
+            ]
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_eq!(controls, [0, 0]);
+        assert!(gx_vram_lcdc_api_failure_count() > before);
+    }
+}
