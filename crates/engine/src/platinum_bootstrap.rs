@@ -818,6 +818,8 @@ mod tests {
         );
         fn Arkeon_Underground_Init_SetVBlankCounter(value: u32) -> u32;
         fn MTRNG_SetSeed(seed: u32);
+        fn Arkeon_Pokeplatinum_InitCRC16TableForTest();
+        fn Arkeon_Pokeplatinum_Crc16Probe(data: *const u8, data_length: u32) -> u16;
     }
 
     #[test]
@@ -851,6 +853,21 @@ mod tests {
             Arkeon_InitializePlatinumHeapSystem(0),
             1,
             "initialize the original Platinum heaps for SaveData_LoadCheck"
+        );
+
+        // InitSystem calls this original math_util.c routine after creating
+        // HEAP_ID_SYSTEM. Establish the same prerequisite before SaveData C.
+        unsafe { Arkeon_Pokeplatinum_InitCRC16TableForTest() };
+        let crc_vector = *b"123456789";
+        assert_eq!(
+            unsafe {
+                Arkeon_Pokeplatinum_Crc16Probe(
+                    crc_vector.as_ptr(),
+                    crc_vector.len() as u32,
+                )
+            },
+            0x29B1,
+            "Nitro CRC16/CCITT table must match the original 0xFFFF-seeded result"
         );
 
         let save_path = RuntimeSavePath::new();
