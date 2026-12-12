@@ -913,8 +913,9 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT, MAIN_DISPCNT, SUB_BG_CNT_BASE,
-        SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_DISPCNT, arkeon_gx_read_bg_control, g2_bg2_mosaic,
+        FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
+        MAIN_DISPCNT, SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT,
+        SUB_DISPCNT, arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic,
         g2_blend_none, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2_set_blend_alpha, g2s_blend_none, g2s_set_bg1_control, g2s_set_bg1_offset,
