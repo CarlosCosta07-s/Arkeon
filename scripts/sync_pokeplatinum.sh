@@ -41,6 +41,7 @@ printf '%s\n' \
     '/src/game_opening/ov77_021D54B0.c' \
     '/src/game_opening/ov77_021D6670.c' \
     '/src/game_opening/ov77_021D6C70.c' \
+    '/lib/spl/include/' \
     '/src/overlay_manager.c' \
     '/src/game_overlay.c' \
     '/src/system.c' \
@@ -246,6 +247,16 @@ for path in \
     src/game_opening/ov77_021D54B0.c \
     src/game_opening/ov77_021D6670.c \
     src/game_opening/ov77_021D6C70.c \
+    lib/spl/include/spl.h \
+    lib/spl/include/spl_manager.h \
+    lib/spl/include/spl_emitter.h \
+    lib/spl/include/spl_particle.h \
+    lib/spl/include/spl_resource.h \
+    lib/spl/include/spl_texture.h \
+    lib/spl/include/spl_behavior.h \
+    lib/spl/include/spl_random.h \
+    lib/spl/include/spl_list.h \
+    lib/spl/include/spl_internal.h \
     src/overlay_manager.c \
     src/system.c \
     src/narc.c \
