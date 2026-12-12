@@ -1,12 +1,11 @@
-//! Orquestra a inicialização original de SaveData para um novo jogo.
+//! Orquestra a inicialização original de SaveData para backups vazios e válidos.
 //!
-//! Esta etapa só aceita backup classificado como vazio pelo LoadCheck original.
-//! Saves existentes precisam passar pela implementação de SaveDataState_Load e
-//! SaveDataExtra_LoadCheck, ainda não conectadas ao runtime.
+//! LOAD_RESULT_OK exige que as rotinas originais State_Load e Extra_LoadCheck
+//! concluam; Corrupt/Error permanecem bloqueados até a recuperação ser integrada.
 
 use arkeon_pokeplatinum::dwc_user_data::DwcUserDataThreadBinding;
 use arkeon_pokeplatinum::pc_boxes_session::PcBoxesInitThreadBinding;
-use arkeon_pokeplatinum::save_data_init::SaveDataInitEmptySession;
+use arkeon_pokeplatinum::save_data_init::SaveDataInitSession;
 
 use crate::{EnginePhase, GameRuntime, GameRuntimeError};
 
@@ -23,10 +22,10 @@ unsafe extern "C" {
 /// OS tick inicializado. O callback PCBoxes original e a identidade DWC local
 /// são vinculados somente durante a chamada síncrona às 38 initFunc.
 ///
-/// Saves classificados como Ok, Corrupt ou Error são recusados de forma
-/// recuperável; o wrapper não permite que alcancem os caminhos C de recuperação
-/// que ainda não foram implementados.
-pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), GameRuntimeError> {
+/// Saves válidos são aceitos após os dois blocos e os extras serem carregados
+/// pelas rotinas originais. Corrupt/Error continuam recusados antes dos caminhos
+/// C de recuperação, que ainda não foram implementados.
+pub(crate) fn initialize_save_data(runtime: &mut GameRuntime) -> Result<(), GameRuntimeError> {
     let actual = runtime.phase();
     if actual != EnginePhase::LoadingGameData {
         return Err(GameRuntimeError::PlatinumSaveDataAttachOutsideLoadingPhase { actual });
@@ -74,11 +73,16 @@ pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), Gam
     let initialized = runtime.with_platinum_save_bindings(|| {
         // SAFETY: todas as pré-condições verificadas acima permanecem ativas
         // durante esta chamada síncrona e as bindings são RAII.
-        unsafe { SaveDataInitEmptySession::initialize_empty() }
+        unsafe { SaveDataInitSession::initialize_supported() }
     })?;
     let save_data = initialized.map_err(GameRuntimeError::PlatinumSaveDataInitialization)?;
 
     runtime.attach_platinum_save_data(save_data)
+}
+
+/// Compatibilidade para callers que ainda especificam explicitamente um novo jogo.
+pub(crate) fn initialize_empty_save(runtime: &mut GameRuntime) -> Result<(), GameRuntimeError> {
+    initialize_save_data(runtime)
 }
 
 #[cfg(test)]
