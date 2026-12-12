@@ -265,8 +265,38 @@ u32 NNS_GfdGetTexKeyAddr(NNSGfdTexKey key);
 u32 NNS_GfdGetPlttKeyAddr(NNSGfdPlttKey key);
 
 typedef enum NNS_G2D_VRAM_TYPE {
-    NNS_G2D_VRAM_TYPE_HOST_PLACEHOLDER = 0
+    NNS_G2D_VRAM_TYPE_3DMAIN = 0,
+    NNS_G2D_VRAM_TYPE_2DMAIN = 1,
+    NNS_G2D_VRAM_TYPE_2DSUB = 2,
+    NNS_G2D_VRAM_TYPE_2DBOTH = 3,
+    NNS_G2D_VRAM_TYPE_MAX = 3
 } NNS_G2D_VRAM_TYPE;
+
+typedef enum NNSG2dOamType {
+    NNS_G2D_OAMTYPE_MAIN = 0,
+    NNS_G2D_OAMTYPE_SUB,
+    NNS_G2D_OAMTYPE_SOFTWAREEMULATION,
+    NNS_G2D_OAMTYPE_INVALID,
+    NNS_G2D_OAMTYPE_MAX
+} NNSG2dOamType;
+
+typedef struct NNSG2dOAMManageArea {
+    u16 fromIdx;
+    u16 toIdx;
+    u16 currentIdx;
+} NNSG2dOAMManageArea;
+
+typedef struct NNSG2dOamManagerInstance {
+    NNSG2dOamType type;
+    NNSG2dOAMManageArea managedAttrArea;
+    NNSG2dOAMManageArea managedAffineArea;
+    u16 GUID;
+    u16 pad16_;
+    BOOL bFastTransferEnable;
+    fx32 spriteZoffsetStep;
+} NNSG2dOamManagerInstance;
+
+void NNS_G2dInitOamManagerModule(void);
 
 typedef enum NNSG2dSurfaceType {
     NNS_G2D_SURFACE_TYPE_HOST_PLACEHOLDER = 0
