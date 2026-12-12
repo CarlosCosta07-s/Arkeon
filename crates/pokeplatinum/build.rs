@@ -6855,6 +6855,9 @@ fn main() {
         upstream_source_dir.join("tv_segment.c"),
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
+        upstream_source_dir.join("gx_layers.c"),
+        upstream_include_dir.join("gx_layers.h"),
+        upstream_include_dir.join("constants/graphics.h"),
         upstream_source_dir.join("applications/title_screen.c"),
         upstream_root.join("res/graphics/title_screen/titledemo.order"),
         upstream_root.join("res/text/title_screen.json"),
@@ -7492,6 +7495,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src/save_data_layout.c");
     println!("cargo:rerun-if-changed=src/nitro_fs_host_layout_probe.c");
     println!("cargo:rerun-if-changed=shims/nitro.h");
+    println!("cargo:rerun-if-changed=src/gx_layers.c");
+    println!("cargo:rerun-if-changed=include/gx_layers.h");
+    println!("cargo:rerun-if-changed=include/constants/graphics.h");
+    println!("cargo:rerun-if-changed=include/system.h");
     println!("cargo:rerun-if-changed=shims/nitro/types.h");
     println!("cargo:rerun-if-changed=src/game_opening_ov77_021D25B0_upstream.c");
     println!("cargo:rerun-if-changed=shims/nitro/hw/ARM9/mmap_global.h");
@@ -7868,6 +7875,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
+        // Original GXLayers_SetBanks/plane toggles use the per-session GX providers.
+        .file(upstream_source_dir.join("gx_layers.c"))
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // All five C translation units in Platinum's game_opening (ov77)
