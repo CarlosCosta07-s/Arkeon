@@ -7882,7 +7882,6 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(upstream_source_dir.join("gx_layers.c"))
         // Original Platinum BG/window implementation; section GC keeps only
         // functions reachable from the native title/opening roots in final links.
-        .file(upstream_source_dir.join("bg_window.c"))
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // All five C translation units in Platinum's game_opening (ov77)
