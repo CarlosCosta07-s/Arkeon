@@ -1701,10 +1701,7 @@ fn write_upstream_rng_unit(
 }
 
 /// Gera as funções CRC16 originais de Platinum e liga a superfície MATH CRC do NitroSDK.
-fn write_upstream_crc16_unit(
-    math_source_path: &Path,
-    out_dir: &Path,
-) -> Result<(), String> {
+fn write_upstream_crc16_unit(math_source_path: &Path, out_dir: &Path) -> Result<(), String> {
     let source = fs::read_to_string(math_source_path).map_err(|error| {
         format!(
             "não foi possível ler {}: {error}",
@@ -7483,10 +7480,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     .unwrap_or_else(|error| {
         panic!("rotinas RNG originais de Platinum não puderam ser preparadas: {error}")
     });
-    write_upstream_crc16_unit(&upstream_source_dir.join("math_util.c"), &out_dir)
-        .unwrap_or_else(|error| {
-            panic!("rotinas CRC16 originais de Platinum não puderam ser preparadas: {error}")
-        });
+    write_upstream_crc16_unit(&upstream_source_dir.join("math_util.c"), &out_dir).unwrap_or_else(
+        |error| panic!("rotinas CRC16 originais de Platinum não puderam ser preparadas: {error}"),
+    );
 
     let string_upstream_unit =
         write_upstream_message_string_unit(&upstream_source_dir.join("string_gf.c"), &out_dir)
