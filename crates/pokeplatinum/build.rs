@@ -7106,6 +7106,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/g3.h");
+    println!("cargo:rerun-if-changed=shims/nitro/gx/gxcommon.h");
     println!("cargo:rerun-if-changed=shims/nitro/os.h");
     println!("cargo:rerun-if-changed=shims/nitro/mi.h");
     println!("cargo:rerun-if-changed=shims/nitro/card.h");
@@ -7113,6 +7114,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/pm.h");
     println!("cargo:rerun-if-changed=shims/nitro/math.h");
     println!("cargo:rerun-if-changed=shims/nitro/fx/fx.h");
+    println!("cargo:rerun-if-changed=shims/nitro/fx/fx_vec.h");
     println!("cargo:rerun-if-changed=shims/nitro/pad/common/pad.h");
     println!("cargo:rerun-if-changed=shims/heap.h");
     println!("cargo:rerun-if-changed=shims/arkeon/ds_address.h");
