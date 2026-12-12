@@ -63,3 +63,383 @@ pub extern "C" fn gx_disable_bank_for_lcdc() -> u32 {
         }
     }
 }
+
+
+const VRAMCNT_BASE: u32 = 0x0400_0240;
+const VRAMCNT_REGISTER_OFFSETS: [u32; 9] = [0, 1, 2, 3, 4, 5, 6, 8, 9];
+
+#[derive(Clone, Copy)]
+enum VramBankGroup {
+    Bg,
+    BgExtPltt,
+    SubBg,
+    SubBgExtPltt,
+    Obj,
+    ObjExtPltt,
+    SubObj,
+    SubObjExtPltt,
+    Tex,
+    TexPltt,
+}
+
+impl VramBankGroup {
+    fn owns(self, bank: usize, control: u8) -> bool {
+        let master = match bank {
+            0 | 1 => control & 0x03,
+            _ => control & 0x07,
+        };
+        if control & 0x80 == 0 {
+            return false;
+        }
+        match self {
+            Self::Bg => (bank <= 6) && master == 1,
+            Self::BgExtPltt => (4..=6).contains(&bank) && master == 4,
+            Self::SubBg => (bank == 2 && master == 4) || ((bank == 7 || bank == 8) && master == 1),
+            Self::SubBgExtPltt => bank == 7 && master == 2,
+            Self::Obj => (bank <= 1 || (4..=6).contains(&bank)) && master == 2,
+            Self::ObjExtPltt => (5..=6).contains(&bank) && master == 5,
+            Self::SubObj => (bank == 3 && master == 4) || (bank == 8 && master == 2),
+            Self::SubObjExtPltt => bank == 8 && master == 3,
+            Self::Tex => bank <= 3 && master == 3,
+            Self::TexPltt => (4..=6).contains(&bank) && master == 3,
+        }
+    }
+}
+
+fn read_vram_bank_control(
+    session: &crate::guest_memory::GuestMemorySession,
+    bank: usize,
+) -> Option<u8> {
+    let offset = *VRAMCNT_REGISTER_OFFSETS.get(bank)?;
+    let mut value = [0_u8; 1];
+    session
+        .read(
+            GuestMemoryDomain::Arm9,
+            crate::guest_memory::GuestAddress::new(VRAMCNT_BASE + offset),
+            &mut value,
+        )
+        .ok()?;
+    Some(value[0])
+}
+
+fn write_vram_bank_control(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    bank: usize,
+    value: u8,
+) -> bool {
+    let Some(offset) = VRAMCNT_REGISTER_OFFSETS.get(bank).copied() else {
+        return false;
+    };
+    session
+        .write(
+            GuestMemoryDomain::Arm9,
+            crate::guest_memory::GuestAddress::new(VRAMCNT_BASE + offset),
+            &[value],
+        )
+        .is_ok()
+}
+
+fn reset_vram_bank_group(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    group: VramBankGroup,
+) -> Option<u16> {
+    let mut mask = 0_u16;
+    for bank in 0..9 {
+        let control = read_vram_bank_control(session, bank)?;
+        if group.owns(bank, control) {
+            mask |= 1 << bank;
+        }
+    }
+    for bank in 0..9 {
+        if mask & (1 << bank) != 0 && !write_vram_bank_control(session, bank, 0x80) {
+            return None;
+        }
+    }
+    Some(mask)
+}
+
+fn set_vram_bank_group(
+    group: VramBankGroup,
+    value: i32,
+    mappings: Option<&[(u8, u8)]>,
+) {
+    let Some(mappings) = mappings else {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return;
+    };
+    let result = with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9
+            || reset_vram_bank_group(session, group).is_none()
+        {
+            return false;
+        }
+        for &(bank, control) in mappings {
+            if !write_vram_bank_control(session, usize::from(bank), control) {
+                return false;
+            }
+        }
+        true
+    });
+    if result != Some(true) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn reset_vram_bank_group_ffi(group: VramBankGroup) -> i32 {
+    let result = with_active_session_mut(|session, domain| {
+        if domain == GuestMemoryDomain::Arm9 {
+            reset_vram_bank_group(session, group)
+        } else {
+            None
+        }
+    });
+    match result {
+        Some(Some(mask)) => i32::from(mask),
+        Some(None) | None => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
+const NONE: &[(u8, u8)] = &[];
+
+fn bg_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x020 => &[(5, 0x81)],
+        0x040 => &[(6, 0x81)],
+        0x060 => &[(5, 0x81), (6, 0x89)],
+        0x010 => &[(4, 0x81)],
+        0x030 => &[(4, 0x81), (5, 0x91)],
+        0x070 => &[(4, 0x81), (5, 0x91), (6, 0x99)],
+        0x001 => &[(0, 0x81)],
+        0x002 => &[(1, 0x81)],
+        0x004 => &[(2, 0x81)],
+        0x008 => &[(3, 0x81)],
+        0x003 => &[(0, 0x81), (1, 0x89)],
+        0x006 => &[(1, 0x81), (2, 0x89)],
+        0x00C => &[(2, 0x81), (3, 0x89)],
+        0x007 => &[(0, 0x81), (1, 0x89), (2, 0x91)],
+        0x00E => &[(1, 0x81), (2, 0x89), (3, 0x91)],
+        0x00F => &[(0, 0x81), (1, 0x89), (2, 0x91), (3, 0x99)],
+        0x050 => &[(4, 0x81), (6, 0x91)],
+        0x005 => &[(0, 0x81), (2, 0x89)],
+        0x009 => &[(0, 0x81), (3, 0x89)],
+        0x00A => &[(1, 0x81), (3, 0x89)],
+        0x00B => &[(0, 0x81), (1, 0x89), (3, 0x91)],
+        0x00D => &[(0, 0x81), (2, 0x89), (3, 0x91)],
+        _ => return None,
+    })
+}
+
+fn bg_ext_pltt_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x020 => &[(5, 0x84)],
+        0x040 => &[(6, 0x8C)],
+        0x010 => &[(4, 0x84)],
+        0x060 => &[(5, 0x84), (6, 0x8C)],
+        _ => return None,
+    })
+}
+
+fn sub_bg_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x004 => &[(2, 0x84)],
+        0x080 => &[(7, 0x81)],
+        0x180 => &[(7, 0x81), (8, 0x81)],
+        _ => return None,
+    })
+}
+
+fn sub_bg_ext_pltt_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x080 => &[(7, 0x82)],
+        _ => return None,
+    })
+}
+
+fn obj_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x020 => &[(5, 0x82)],
+        0x040 => &[(6, 0x82)],
+        0x060 => &[(5, 0x82), (6, 0x8A)],
+        0x010 => &[(4, 0x82)],
+        0x030 => &[(4, 0x82), (5, 0x92)],
+        0x050 => &[(4, 0x82), (6, 0x92)],
+        0x070 => &[(4, 0x82), (5, 0x92), (6, 0x9A)],
+        0x001 => &[(0, 0x82)],
+        0x002 => &[(1, 0x82)],
+        0x003 => &[(0, 0x82), (1, 0x8A)],
+        _ => return None,
+    })
+}
+
+fn obj_ext_pltt_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x020 => &[(5, 0x85)],
+        0x040 => &[(6, 0x85)],
+        _ => return None,
+    })
+}
+
+fn sub_obj_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x008 => &[(3, 0x84)],
+        0x100 => &[(8, 0x82)],
+        _ => return None,
+    })
+}
+
+fn sub_obj_ext_pltt_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x100 => &[(8, 0x83)],
+        _ => return None,
+    })
+}
+
+fn tex_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x001 => &[(0, 0x83)],
+        0x002 => &[(1, 0x83)],
+        0x004 => &[(2, 0x83)],
+        0x008 => &[(3, 0x83)],
+        0x003 => &[(0, 0x83), (1, 0x8B)],
+        0x006 => &[(1, 0x83), (2, 0x8B)],
+        0x00C => &[(2, 0x83), (3, 0x8B)],
+        0x007 => &[(0, 0x83), (1, 0x8B), (2, 0x93)],
+        0x00E => &[(1, 0x83), (2, 0x8B), (3, 0x93)],
+        0x00F => &[(0, 0x83), (1, 0x8B), (2, 0x93), (3, 0x9B)],
+        0x005 => &[(0, 0x83), (2, 0x8B)],
+        0x009 => &[(0, 0x83), (3, 0x8B)],
+        0x00A => &[(1, 0x83), (3, 0x8B)],
+        0x00B => &[(0, 0x83), (1, 0x8B), (3, 0x93)],
+        0x00D => &[(0, 0x83), (2, 0x8B), (3, 0x93)],
+        _ => return None,
+    })
+}
+
+fn tex_pltt_mapping(value: i32) -> Option<&'static [(u8, u8)]> {
+    Some(match value {
+        0x000 => NONE,
+        0x020 => &[(5, 0x83)],
+        0x040 => &[(6, 0x83)],
+        0x060 => &[(5, 0x83), (6, 0x8B)],
+        0x010 => &[(4, 0x83)],
+        0x030 => &[(4, 0x83), (5, 0x93)],
+        0x070 => &[(4, 0x83), (5, 0x93), (6, 0x9B)],
+        _ => return None,
+    })
+}
+
+/* Every exported function preserves the original Nitro enum-width C ABI. */
+
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForBG")]
+pub extern "C" fn gx_set_bank_for_bg(value: i32) {
+    set_vram_bank_group(VramBankGroup::Bg, value, bg_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForBGExtPltt")]
+pub extern "C" fn gx_set_bank_for_bg_ext_pltt(value: i32) {
+    set_vram_bank_group(VramBankGroup::BgExtPltt, value, bg_ext_pltt_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForSubBG")]
+pub extern "C" fn gx_set_bank_for_sub_bg(value: i32) {
+    set_vram_bank_group(VramBankGroup::SubBg, value, sub_bg_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForSubBGExtPltt")]
+pub extern "C" fn gx_set_bank_for_sub_bg_ext_pltt(value: i32) {
+    set_vram_bank_group(VramBankGroup::SubBgExtPltt, value, sub_bg_ext_pltt_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForOBJ")]
+pub extern "C" fn gx_set_bank_for_obj(value: i32) {
+    set_vram_bank_group(VramBankGroup::Obj, value, obj_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForOBJExtPltt")]
+pub extern "C" fn gx_set_bank_for_obj_ext_pltt(value: i32) {
+    set_vram_bank_group(VramBankGroup::ObjExtPltt, value, obj_ext_pltt_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForSubOBJ")]
+pub extern "C" fn gx_set_bank_for_sub_obj(value: i32) {
+    set_vram_bank_group(VramBankGroup::SubObj, value, sub_obj_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForSubOBJExtPltt")]
+pub extern "C" fn gx_set_bank_for_sub_obj_ext_pltt(value: i32) {
+    set_vram_bank_group(VramBankGroup::SubObjExtPltt, value, sub_obj_ext_pltt_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForTex")]
+pub extern "C" fn gx_set_bank_for_tex(value: i32) {
+    set_vram_bank_group(VramBankGroup::Tex, value, tex_mapping(value));
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetBankForTexPltt")]
+pub extern "C" fn gx_set_bank_for_tex_pltt(value: i32) {
+    set_vram_bank_group(VramBankGroup::TexPltt, value, tex_pltt_mapping(value));
+}
+
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForBG")]
+pub extern "C" fn gx_reset_bank_for_bg() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::Bg)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForBGExtPltt")]
+pub extern "C" fn gx_reset_bank_for_bg_ext_pltt() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::BgExtPltt)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForSubBG")]
+pub extern "C" fn gx_reset_bank_for_sub_bg() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::SubBg)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForSubBGExtPltt")]
+pub extern "C" fn gx_reset_bank_for_sub_bg_ext_pltt() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::SubBgExtPltt)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForOBJ")]
+pub extern "C" fn gx_reset_bank_for_obj() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::Obj)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForOBJExtPltt")]
+pub extern "C" fn gx_reset_bank_for_obj_ext_pltt() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::ObjExtPltt)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForSubOBJ")]
+pub extern "C" fn gx_reset_bank_for_sub_obj() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::SubObj)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForSubOBJExtPltt")]
+pub extern "C" fn gx_reset_bank_for_sub_obj_ext_pltt() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::SubObjExtPltt)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForTex")]
+pub extern "C" fn gx_reset_bank_for_tex() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::Tex)
+}
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_ResetBankForTexPltt")]
+pub extern "C" fn gx_reset_bank_for_tex_pltt() -> i32 {
+    reset_vram_bank_group_ffi(VramBankGroup::TexPltt)
+}
