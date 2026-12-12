@@ -312,6 +312,65 @@ pub extern "C" fn g3_swap_buffers(sort_mode: core::ffi::c_int, buffer_mode: core
     }
 }
 
+/// GX_SetVisiblePlane altera somente os cinco bits de habilitação BG0-BG3/OBJ.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetVisiblePlane")]
+pub extern "C" fn gx_set_visible_plane(planes: core::ffi::c_int) {
+    if !set_visible_planes(MAIN_DISPCNT, planes) {
+        record_failure();
+    }
+}
+
+/// GXS_SetVisiblePlane altera somente os cinco bits de habilitação do engine B.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_SetVisiblePlane")]
+pub extern "C" fn gxs_set_visible_plane(planes: core::ffi::c_int) {
+    if !set_visible_planes(SUB_DISPCNT, planes) {
+        record_failure();
+    }
+}
+
+/// GX_DispOn seleciona o modo GRAPHICS sem sobrescrever camadas ou janelas.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_DispOn")]
+pub extern "C" fn gx_disp_on() {
+    if !with_active_session_mut(|session| {
+        let Some(current) = read_u32(session, MAIN_DISPCNT) else {
+            return false;
+        };
+        write_u32(
+            session,
+            MAIN_DISPCNT,
+            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
+        )
+    })
+    .unwrap_or(false)
+    {
+        record_failure();
+    }
+}
+
+/// GXS_DispOn seleciona o modo GRAPHICS do engine B.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_DispOn")]
+pub extern "C" fn gxs_disp_on() {
+    if !with_active_session_mut(|session| {
+        let Some(current) = read_u32(session, SUB_DISPCNT) else {
+            return false;
+        };
+        write_u32(
+            session,
+            SUB_DISPCNT,
+            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
+        )
+    })
+    .unwrap_or(false)
+    {
+        record_failure();
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -494,63 +553,5 @@ mod tests {
             gx_status_before,
             "um enum inválido não pode alterar os registradores GX"
         );
-    }
-}
-
-/// GX_SetVisiblePlane altera somente os cinco bits de habilitação BG0-BG3/OBJ.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_SetVisiblePlane")]
-pub extern "C" fn gx_set_visible_plane(planes: core::ffi::c_int) {
-    if !set_visible_planes(MAIN_DISPCNT, planes) {
-        record_failure();
-    }
-}
-
-/// GXS_SetVisiblePlane altera somente os cinco bits de habilitação do engine B.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GXS_SetVisiblePlane")]
-pub extern "C" fn gxs_set_visible_plane(planes: core::ffi::c_int) {
-    if !set_visible_planes(SUB_DISPCNT, planes) {
-        record_failure();
-    }
-}
-
-/// GX_DispOn seleciona o modo GRAPHICS sem sobrescrever camadas ou janelas.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_DispOn")]
-pub extern "C" fn gx_disp_on() {
-    if !with_active_session_mut(|session| {
-        let Some(current) = read_u32(session, MAIN_DISPCNT) else {
-            return false;
-        };
-        write_u32(
-            session,
-            MAIN_DISPCNT,
-            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
-        )
-    })
-    .unwrap_or(false)
-    {
-        record_failure();
-    }
-}
-
-/// GXS_DispOn seleciona o modo GRAPHICS do engine B.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GXS_DispOn")]
-pub extern "C" fn gxs_disp_on() {
-    if !with_active_session_mut(|session| {
-        let Some(current) = read_u32(session, SUB_DISPCNT) else {
-            return false;
-        };
-        write_u32(
-            session,
-            SUB_DISPCNT,
-            (current & !DISPCNT_MODE_MASK) | DISPCNT_MODE_GRAPHICS,
-        )
-    })
-    .unwrap_or(false)
-    {
-        record_failure();
     }
 }
