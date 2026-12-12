@@ -1493,6 +1493,212 @@ fn write_pl_font_naix(order_path: &Path, out_dir: &Path) -> Result<(), String> {
         .map_err(|error| format!("não foi possível gerar pl_font.naix: {error}"))
 }
 
+/// Converte um nome de membro no identificador produzido por `nitroarc --index`.
+///
+/// Nitroarc troca cada caractere que não seja alfanumérico ASCII por underscore.
+/// A função não recebe caminhos arbitrários: os nomes vêm do .order versionado.
+fn nitroarc_index_identifier(name: &str) -> Result<String, String> {
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.' || byte == b'-')
+    {
+        return Err(format!("nome inválido no arquivo .order: {name:?}"));
+    }
+
+    let identifier: String = name
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() {
+                byte as char
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    if identifier
+        .as_bytes()
+        .first()
+        .is_some_and(|byte| byte.is_ascii_digit())
+    {
+        return Err(format!("identificador NAIX começa com dígito: {identifier}"));
+    }
+    Ok(identifier)
+}
+
+/// Gera o NAIX de title_screen com a mesma regra de nomes/duplicatas do nitroarc.
+///
+/// O arquivo .order é metadado textual. Os assets NDS continuam exclusivamente
+/// dentro da ROM escolhida pelo usuário; nenhum conteúdo gráfico é copiado.
+fn write_title_screen_naix(order_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let order = fs::read_to_string(order_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", order_path.display()))?;
+    println!("cargo:rerun-if-changed={}", order_path.display());
+
+    let mut generated = String::from(
+        "/* Gerado de res/graphics/title_screen/titledemo.order; regra compatível com nitroarc --index. */\n#ifndef ARKEON_GENERATED_TITLE_SCREEN_NAIX\n#define ARKEON_GENERATED_TITLE_SCREEN_NAIX\n",
+    );
+    let mut occurrences = BTreeMap::<String, usize>::new();
+    let mut count = 0_usize;
+
+    for name in order.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let base = nitroarc_index_identifier(name)?;
+        let occurrence = occurrences.entry(base.clone()).or_insert(0);
+        let identifier = if *occurrence == 0 {
+            base
+        } else {
+            format!("{base}_{}", *occurrence)
+        };
+        *occurrence += 1;
+        generated.push_str(&format!("#define {identifier} {count}\n"));
+        count += 1;
+    }
+
+    if count == 0 {
+        return Err("titledemo.order não contém membros".to_owned());
+    }
+
+    generated.push_str("#endif\n");
+    let directory = out_dir.join("res").join("graphics").join("title_screen");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("não foi possível criar {}: {error}", directory.display()))?;
+    fs::write(directory.join("titledemo.naix"), generated)
+        .map_err(|error| format!("não foi possível gerar titledemo.naix: {error}"))
+}
+
+/// Lê valores de propriedades JSON string simples, sem interpretar texto/bytes de assets.
+///
+/// O banco de título é pequeno e os IDs são identificadores ASCII. A função
+/// valida o formato da propriedade e rejeita escapes em IDs em vez de alterar
+/// silenciosamente seus nomes.
+fn json_string_properties(source: &str, property: &str) -> Result<Vec<String>, String> {
+    let needle = format!("\"{property}\"");
+    let mut offset = 0_usize;
+    let mut values = Vec::new();
+
+    while let Some(relative) = source
+        .get(offset..)
+        .and_then(|remaining| remaining.find(&needle))
+    {
+        let key_end = offset + relative + needle.len();
+        let remaining = source
+            .get(key_end..)
+            .ok_or_else(|| "offset inválido ao ler banco JSON".to_owned())?;
+        let colon_offset = remaining
+            .find(':')
+            .ok_or_else(|| format!("propriedade JSON {property} sem ':'"))?;
+        if !remaining[..colon_offset].trim().is_empty() {
+            return Err(format!("conteúdo inesperado após propriedade JSON {property}"));
+        }
+
+        let value_start = key_end + colon_offset + 1;
+        let after_colon = source
+            .get(value_start..)
+            .ok_or_else(|| "valor JSON ausente".to_owned())?;
+        let leading_ws = after_colon.len() - after_colon.trim_start().len();
+        let string_start = value_start + leading_ws;
+        if source.as_bytes().get(string_start) != Some(&b'"') {
+            return Err(format!("propriedade JSON {property} não contém string"));
+        }
+
+        let bytes = source.as_bytes();
+        let mut cursor = string_start + 1;
+        let content_start = cursor;
+        let mut closed = false;
+        while cursor < bytes.len() {
+            match bytes[cursor] {
+                b'\\' => {
+                    return Err(format!(
+                        "escape JSON não suportado no identificador {property}"
+                    ));
+                }
+                b'"' => {
+                    let value = source
+                        .get(content_start..cursor)
+                        .ok_or_else(|| "string JSON inválida".to_owned())?;
+                    values.push(value.to_owned());
+                    cursor += 1;
+                    offset = cursor;
+                    closed = true;
+                    break;
+                }
+                byte if byte < 0x20 => {
+                    return Err(format!("caractere de controle em string JSON {property}"));
+                }
+                _ => cursor += 1,
+            }
+        }
+        if !closed {
+            return Err(format!("string JSON {property} não foi fechada"));
+        }
+    }
+
+    Ok(values)
+}
+
+/// Gera o header msgenc de title_screen a partir do JSON versionado.
+fn write_title_screen_text_header(json_path: &Path, out_dir: &Path) -> Result<(), String> {
+    let source = fs::read_to_string(json_path)
+        .map_err(|error| format!("não foi possível ler {}: {error}", json_path.display()))?;
+    if source.len() > 2 * 1024 * 1024 || !source.contains("\"messages\"") {
+        return Err("res/text/title_screen.json excede o limite ou não contém messages".to_owned());
+    }
+    println!("cargo:rerun-if-changed={}", json_path.display());
+
+    let ids = json_string_properties(&source, "id")?;
+    if ids.is_empty() {
+        return Err("title_screen.json não contém IDs de mensagem".to_owned());
+    }
+
+    let mut seen = BTreeSet::new();
+    for id in &ids {
+        let mut bytes = id.bytes();
+        let first = bytes.next();
+        if !first.is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+            || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(format!("ID de mensagem não é identificador C: {id:?}"));
+        }
+        if !seen.insert(id) {
+            return Err(format!("ID de mensagem duplicado em title_screen.json: {id}"));
+        }
+    }
+
+    let mut guard = String::from("res/text/bank/title_screen.h");
+    guard = guard
+        .bytes()
+        .map(|byte| match byte {
+            b'/' | b'.' | b'-' => '_',
+            other => (other as char).to_ascii_uppercase(),
+        })
+        .collect();
+    let count_macro = guard
+        .strip_prefix("RES_")
+        .and_then(|value| value.strip_suffix("_H"))
+        .ok_or_else(|| "não foi possível derivar a guarda de title_screen.h".to_owned())?;
+
+    let mut generated = String::from(
+        "/***************************************************\n * WARNING: This file was autogenerated by msgenc. *\n *               DO NOT MODIFY                     *\n ***************************************************/\n\n",
+    );
+    generated.push_str(&format!(
+        "#ifndef MSGENC_{guard}\n#define MSGENC_{guard}\n\n"
+    ));
+    for (index, id) in ids.iter().enumerate() {
+        generated.push_str(&format!("#define {id} {index}\n"));
+    }
+    generated.push_str(&format!(
+        "#define {count_macro}_ENTRY_COUNT {}\n\n#endif // MSGENC_{guard}\n",
+        ids.len()
+    ));
+
+    let directory = out_dir.join("res").join("text").join("bank");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("não foi possível criar {}: {error}", directory.display()))?;
+    fs::write(directory.join("title_screen.h"), generated)
+        .map_err(|error| format!("não foi possível gerar title_screen.h: {error}"))
+}
+
 /// Gera a unidade C das fontes originais de Platinum.
 ///
 /// font.c e text.c inteiros puxariam TextPrinter, janelas de BG, paletas e
@@ -6470,6 +6676,9 @@ fn main() {
         upstream_source_dir.join("tv_segment.c"),
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
+        upstream_source_dir.join("applications/title_screen.c"),
+        upstream_root.join("res/graphics/title_screen/titledemo.order"),
+        upstream_root.join("res/text/title_screen.json"),
         upstream_source_dir.join("game_opening/ov77_021D25B0.c"),
         upstream_source_dir.join("game_opening/ov77_021D54B0.c"),
         upstream_source_dir.join("game_opening/ov77_021D6670.c"),
@@ -7414,6 +7623,20 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         &out_dir,
     )
     .unwrap_or_else(|error| panic!("índice pl_font.naix não pôde ser gerado: {error}"));
+    write_title_screen_naix(
+        &upstream_root
+            .join("res")
+            .join("graphics")
+            .join("title_screen")
+            .join("titledemo.order"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("índice titledemo.naix não pôde ser gerado: {error}"));
+    write_title_screen_text_header(
+        &upstream_root.join("res").join("text").join("title_screen.json"),
+        &out_dir,
+    )
+    .unwrap_or_else(|error| panic!("header title_screen.h não pôde ser gerado: {error}"));
     write_upstream_font_unit(
         &upstream_source_dir.join("font.c"),
         &upstream_source_dir.join("text.c"),
@@ -7452,6 +7675,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
+        .file(upstream_source_dir.join("applications/title_screen.c"))
         .file("src/game_start_upstream.c")
         // These are four of the five C translation units in Platinum's
         // game_opening (ov77) LSF section. title_screen.c depends on generated
