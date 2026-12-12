@@ -357,10 +357,7 @@ pub extern "C" fn gx_set_bank_for_sub_bg(value: i32) {
 /// Mapeia a paleta estendida de background do engine secundário.
 #[unsafe(export_name = "GX_SetBankForSubBGExtPltt")]
 pub extern "C" fn gx_set_bank_for_sub_bg_ext_pltt(value: i32) {
-    set_vram_bank_group(
-        VramBankGroup::SubBgExtPltt,
-        sub_bg_ext_pltt_mapping(value),
-    );
+    set_vram_bank_group(VramBankGroup::SubBgExtPltt, sub_bg_ext_pltt_mapping(value));
 }
 #[allow(non_snake_case)]
 /// Mapeia bancos de tiles OBJ do engine principal.
@@ -372,10 +369,7 @@ pub extern "C" fn gx_set_bank_for_obj(value: i32) {
 /// Mapeia paletas estendidas OBJ do engine principal.
 #[unsafe(export_name = "GX_SetBankForOBJExtPltt")]
 pub extern "C" fn gx_set_bank_for_obj_ext_pltt(value: i32) {
-    set_vram_bank_group(
-        VramBankGroup::ObjExtPltt,
-        obj_ext_pltt_mapping(value),
-    );
+    set_vram_bank_group(VramBankGroup::ObjExtPltt, obj_ext_pltt_mapping(value));
 }
 #[allow(non_snake_case)]
 /// Mapeia bancos de tiles OBJ do engine secundário.
