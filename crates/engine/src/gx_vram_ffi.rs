@@ -67,6 +67,13 @@ pub extern "C" fn gx_disable_bank_for_lcdc() -> u32 {
 const VRAMCNT_BASE: u32 = 0x0400_0240;
 const VRAMCNT_REGISTER_OFFSETS: [u32; 9] = [0, 1, 2, 3, 4, 5, 6, 8, 9];
 
+const MAIN_DISPCNT: u32 = 0x0400_0000;
+const SUB_DISPCNT: u32 = 0x0400_1000;
+const DISP3DCNT: u32 = 0x0400_0060;
+const DISPCNT_BG_EXT_PALETTE: u32 = 0x4000_0000;
+const DISPCNT_OBJ_EXT_PALETTE: u32 = 0x8000_0000;
+const DISP3DCNT_TEXTURE_MAPPING_ENABLE: u16 = 0x0001;
+
 #[derive(Clone, Copy)]
 enum VramBankGroup {
     Bg,
@@ -138,6 +145,71 @@ fn write_vram_bank_control(
         .is_ok()
 }
 
+fn update_u32_register_bit(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    address: u32,
+    mask: u32,
+    enabled: bool,
+) -> bool {
+    let guest_address = crate::guest_memory::GuestAddress::new(address);
+    let Ok(current) = session.read_u32_le(GuestMemoryDomain::Arm9, guest_address) else {
+        return false;
+    };
+    let next = if enabled { current | mask } else { current & !mask };
+    session
+        .write_u32_le(GuestMemoryDomain::Arm9, guest_address, next)
+        .is_ok()
+}
+
+fn update_u16_register_bit(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    address: u32,
+    mask: u16,
+    enabled: bool,
+) -> bool {
+    let guest_address = crate::guest_memory::GuestAddress::new(address);
+    let Ok(current) = session.read_u16_le(GuestMemoryDomain::Arm9, guest_address) else {
+        return false;
+    };
+    let next = if enabled { current | mask } else { current & !mask };
+    session
+        .write_u16_le(GuestMemoryDomain::Arm9, guest_address, next)
+        .is_ok()
+}
+
+/// Atualiza os bits de controle paralelos ao mapeamento de bancos no NitroSDK.
+fn update_group_register_enable_state(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    group: VramBankGroup,
+    enabled: bool,
+) -> bool {
+    match group {
+        VramBankGroup::BgExtPltt => {
+            update_u32_register_bit(session, MAIN_DISPCNT, DISPCNT_BG_EXT_PALETTE, enabled)
+        }
+        VramBankGroup::ObjExtPltt => {
+            update_u32_register_bit(session, MAIN_DISPCNT, DISPCNT_OBJ_EXT_PALETTE, enabled)
+        }
+        VramBankGroup::SubBgExtPltt => {
+            update_u32_register_bit(session, SUB_DISPCNT, DISPCNT_BG_EXT_PALETTE, enabled)
+        }
+        VramBankGroup::SubObjExtPltt => {
+            update_u32_register_bit(session, SUB_DISPCNT, DISPCNT_OBJ_EXT_PALETTE, enabled)
+        }
+        VramBankGroup::Tex => update_u16_register_bit(
+            session,
+            DISP3DCNT,
+            DISP3DCNT_TEXTURE_MAPPING_ENABLE,
+            enabled,
+        ),
+        VramBankGroup::Bg
+        | VramBankGroup::SubBg
+        | VramBankGroup::Obj
+        | VramBankGroup::SubObj
+        | VramBankGroup::TexPltt => true,
+    }
+}
+
 fn reset_vram_bank_group(
     session: &mut crate::guest_memory::GuestMemorySession,
     group: VramBankGroup,
@@ -171,7 +243,7 @@ fn set_vram_bank_group(group: VramBankGroup, mappings: Option<&[(u8, u8)]>) {
                 return false;
             }
         }
-        true
+        update_group_register_enable_state(session, group, !mappings.is_empty())
     });
     if result != Some(true) {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
@@ -180,8 +252,12 @@ fn set_vram_bank_group(group: VramBankGroup, mappings: Option<&[(u8, u8)]>) {
 
 fn reset_vram_bank_group_ffi(group: VramBankGroup) -> i32 {
     let result = with_active_session_mut(|session, domain| {
-        if domain == GuestMemoryDomain::Arm9 {
-            reset_vram_bank_group(session, group)
+        if domain != GuestMemoryDomain::Arm9 {
+            return None;
+        }
+        let mask = reset_vram_bank_group(session, group)?;
+        if update_group_register_enable_state(session, group, false) {
+            Some(mask)
         } else {
             None
         }
@@ -497,6 +573,54 @@ mod tests {
         })
         .expect("sessão ARM9 deve permanecer vinculada");
         assert_eq!(reset, [0x80, 0x80, 0x00]);
+    }
+
+    #[test]
+    fn extended_palette_and_texture_bank_apis_toggle_nitro_control_bits() {
+        use super::{
+            gx_set_bank_for_sub_bg_ext_pltt, gx_set_bank_for_tex, DISPCNT_BG_EXT_PALETTE,
+            DISP3DCNT, DISP3DCNT_TEXTURE_MAPPING_ENABLE, SUB_DISPCNT,
+        };
+        use crate::guest_memory::GuestAddress;
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        gx_set_bank_for_sub_bg_ext_pltt(0x080);
+        let sub_display = with_active_session_mut(|active, _| {
+            active
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_DISPCNT))
+                .expect("SUB_DISPCNT deve ser legível")
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_ne!(sub_display & DISPCNT_BG_EXT_PALETTE, 0);
+
+        gx_set_bank_for_sub_bg_ext_pltt(0x000);
+        let sub_display = with_active_session_mut(|active, _| {
+            active
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(SUB_DISPCNT))
+                .expect("SUB_DISPCNT deve ser legível")
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_eq!(sub_display & DISPCNT_BG_EXT_PALETTE, 0);
+
+        gx_set_bank_for_tex(0x001);
+        let texture_control = with_active_session_mut(|active, _| {
+            active
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISP3DCNT))
+                .expect("DISP3DCNT deve ser legível")
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_ne!(texture_control & DISP3DCNT_TEXTURE_MAPPING_ENABLE, 0);
+
+        gx_set_bank_for_tex(0x000);
+        let texture_control = with_active_session_mut(|active, _| {
+            active
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISP3DCNT))
+                .expect("DISP3DCNT deve ser legível")
+        })
+        .expect("sessão ARM9 deve permanecer vinculada");
+        assert_eq!(texture_control & DISP3DCNT_TEXTURE_MAPPING_ENABLE, 0);
     }
 
     #[test]
