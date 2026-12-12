@@ -11,6 +11,7 @@
 #include <arkeon/ds_address.h>
 
 #include <nitro/gx.h>
+#include <nitro/gx/g3.h>
 #include <nitro/os.h>
 #include <nitro/mi.h>
 #include <nitro/card.h>
