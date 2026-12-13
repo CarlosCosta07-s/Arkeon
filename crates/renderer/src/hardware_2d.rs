@@ -998,4 +998,50 @@ mod tests {
 
         assert!(render_display_pair(&memory, PresentationLayout::default()).is_err());
     }
+
+    #[test]
+    fn master_brightness_register_changes_final_3d_frame_and_preserves_alpha() {
+        use super::{REG_DISPCNT, REG_MASTER_BRIGHT, render_display_engine_with_3d};
+        use crate::g3d::G3dFrameBuffer;
+
+        fn render_pixel(master_brightness: u16) -> [u8; 4] {
+            let mut main_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+            main_registers[REG_DISPCNT..REG_DISPCNT + 4]
+                .copy_from_slice(&0x0001_0108_u32.to_le_bytes());
+            main_registers[REG_MASTER_BRIGHT..REG_MASTER_BRIGHT + 2]
+                .copy_from_slice(&master_brightness.to_le_bytes());
+
+            let sub_registers = vec![0_u8; DS_DISPLAY_REGISTER_BYTES];
+            let palette_ram = vec![0_u8; DS_DISPLAY_PALETTE_BYTES];
+            let oam = vec![0_u8; DS_DISPLAY_OAM_BYTES];
+            let physical_vram = vec![0_u8; VRAM_TOTAL_SIZE];
+            let controls = [0_u8; 9];
+            let memory = Hardware2dMemory {
+                main_registers: &main_registers,
+                sub_registers: &sub_registers,
+                palette_ram: &palette_ram,
+                oam: &oam,
+                vram_physical_bytes: &physical_vram,
+                vram_bank_controls: controls,
+            };
+
+            let mut vram = crate::vram::Vram::new();
+            vram.sync_physical_snapshot(&physical_vram, controls).unwrap();
+            let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
+            bg0.clear([24, 64, 112, 73], u32::MAX);
+
+            render_display_engine_with_3d(
+                &vram,
+                &memory,
+                DisplayEngine::Main,
+                Some(&bg0),
+            )
+            .unwrap()
+            .pixels[0]
+        }
+
+        assert_eq!(render_pixel(0x8010), [0, 0, 0, 73]);
+        assert_eq!(render_pixel(0x4010), [255, 255, 255, 73]);
+    }
+
 }

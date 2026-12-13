@@ -1,6 +1,6 @@
-//! APIs Nitro GX para controle 2D BG0-BG3 sobre o MMIO da sessão ARM9.
+//! APIs Nitro GX para configuração 2D e brilho mestre sobre o MMIO ARM9.
 //!
-//! Este módulo implementa apenas registradores de configuração 2D. Cópia de
+//! Este módulo escreve os registradores de estado dos engines 2D. Cópia de
 //! tiles/tilemaps, transferências DMA, scanout e rasterização são serviços
 //! separados e não são simulados por estas funções.
 
@@ -18,6 +18,10 @@ const MAIN_BG_OFFSET_BASE: u32 = 0x0400_0010;
 const SUB_BG_OFFSET_BASE: u32 = 0x0400_1010;
 const MAIN_BLDCNT: u32 = 0x0400_0050;
 const SUB_BLDCNT: u32 = 0x0400_1050;
+const MAIN_MASTER_BRIGHT: u32 = 0x0400_006C;
+const SUB_MASTER_BRIGHT: u32 = 0x0400_106C;
+const MASTER_BRIGHT_MODE_UP: u16 = 1 << 14;
+const MASTER_BRIGHT_MODE_DOWN: u16 = 2 << 14;
 const BLEND_ALPHA_EFFECT: u16 = 0x0040;
 const BLEND_BRIGHTEN_EFFECT: u16 = 0x0080;
 const BLEND_DARKEN_EFFECT: u16 = 0x00C0;
@@ -447,6 +451,42 @@ pub extern "C" fn g2_set_blend_brightness(plane: i32, brightness: i32) {
 #[unsafe(export_name = "G2S_SetBlendBrightness")]
 pub extern "C" fn g2s_set_blend_brightness(plane: i32, brightness: i32) {
     set_blend_brightness(SUB_BLDCNT, plane, brightness);
+}
+
+/// Escreve o registrador MASTER_BRIGHT de um dos engines DS.
+///
+/// O sinal seleciona clarear (positivo/zero) ou escurecer (negativo); a
+/// magnitude é limitada ao fator físico de 0..16. saturating_abs evita
+/// overflow para i32::MIN recebido através da ABI C.
+fn set_master_brightness(address: u32, brightness: i32) {
+    let mode = if brightness < 0 {
+        MASTER_BRIGHT_MODE_DOWN
+    } else {
+        MASTER_BRIGHT_MODE_UP
+    };
+    let factor = brightness.saturating_abs().min(16) as u16;
+    let register = mode | factor;
+    if !with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9 && write_u16(session, address, register)
+    })
+    .unwrap_or(false)
+    {
+        record_bg_failure();
+    }
+}
+
+/// Define o brilho mestre da tela principal (-16 preto, 0 normal, +16 branco).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetMasterBrightness")]
+pub extern "C" fn gx_set_master_brightness(brightness: i32) {
+    set_master_brightness(MAIN_MASTER_BRIGHT, brightness);
+}
+
+/// Define o brilho mestre da tela secundária (-16 preto, 0 normal, +16 branco).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_SetMasterBrightness")]
+pub extern "C" fn gxs_set_master_brightness(brightness: i32) {
+    set_master_brightness(SUB_MASTER_BRIGHT, brightness);
 }
 
 /// Configura BLDCNT e BLDALPHA do engine principal com os parâmetros Nitro.
@@ -952,8 +992,10 @@ mod tests {
 
     use super::{
         FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
-        MAIN_DISPCNT, SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT,
-        SUB_DISPCNT, arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic,
+        MAIN_MASTER_BRIGHT, MAIN_DISPCNT, SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE,
+        SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_MASTER_BRIGHT, SUB_DISPCNT,
+        arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic,
+        gx_set_master_brightness, gxs_set_master_brightness,
         g2_blend_none, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2_set_blend_alpha, g2s_blend_none, g2s_set_bg1_control, g2s_set_bg1_offset,
@@ -1062,6 +1104,35 @@ mod tests {
 
         assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), before);
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
+    }
+
+    #[test]
+    fn master_brightness_writes_signed_modes_to_independent_engine_registers() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        gx_set_master_brightness(-7);
+        gxs_set_master_brightness(9);
+
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)), 0x8007);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_MASTER_BRIGHT)), 0x4009);
+
+        gx_set_master_brightness(0);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)), 0x4000);
+    }
+
+    #[test]
+    fn master_brightness_clamps_to_hardware_range_without_signed_overflow() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        gx_set_master_brightness(99);
+        gxs_set_master_brightness(i32::MIN);
+
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)), 0x4010);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_MASTER_BRIGHT)), 0x8010);
     }
 
     #[test]

@@ -1062,3 +1062,17 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [ ] Validar build/testes/Clippy em Linux e Windows, compilação SDL3/OpenGL e cross-compile Android arm64 na CI.
 
 **Limite:** o arquivo de fade é compilado e armazenado separadamente, mas continua deliberadamente fora do caminho de link ativo. As declarações de GX/FX não são implementações nem stubs. `ExecScreenFade` não está ligado ao loop de frames e ainda não há transição de tela funcional para testar.
+
+
+## Subetapa 1.60 — Providers C ABI de brilho mestre (13/12/2026)
+
+- [x] Implementar GX_SetMasterBrightness e GXS_SetMasterBrightness sobre MASTER_BRIGHT da sessão ARM9 (0x0400006C e 0x0400106C), sem confundir esse controle com G2_SetBlendBrightness/BLDY.
+- [x] Reproduzir o contrato de sinal e fator: negativo escurece, zero/positivo clareia, magnitude limitada a 16; o cálculo usa saturating_abs para não transbordar com entradas C extremas.
+- [x] Testar os dois registradores independentemente, os modos de clarear/escurecer, zero e saturação.
+- [x] Acrescentar teste do renderer que comprova a aplicação do registrador ao frame 3D composto e preserva alpha.
+- [ ] Ligar o arquivo estático arkeon_screen_fade ao reset e ao runtime somente depois dos providers de HBlank/VCount e janelas de hardware estarem implementados e testados.
+- [ ] Executar e validar StartScreenFade/ExecScreenFade originais nos dois engines a partir do loop de Platinum.
+
+Referências verificadas: Eidos main HEAD c2624cf264163c4746adf4f370f443485cc692a9, consultado em 13/12/2026 (docs/boot.md, docs/runtime.md); fonte de hardware devkitPro/libnds (include/nds/arm9/video.h e source/arm9/video.c, consultados em 13/12/2026); callsites originais de Platinum na revisão fixada 79f40c44924565dc1e88a498db9728f633dabe01.
+
+Limite: os providers escrevem os registradores reais do modelo guest, e o renderer já aplica MASTER_BRIGHT no frame final. Isso não torna o módulo original de fade carregável: HBlank/VCount, callbacks de IRQ, janelas e sua agenda VBlank continuam bloqueios independentes. Nenhuma ROM ou asset foi adicionado ao repositório.

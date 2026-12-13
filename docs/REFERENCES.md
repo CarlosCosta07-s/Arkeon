@@ -20,6 +20,14 @@ A documentação de arquitetura do Eidos descreve um modelo de integração que 
 
 **Licença e limite:** o repositório Eidos declara MIT. O usuário autorizou expressamente a reutilização dos módulos genéricos de engine do Eidos para acelerar o port nativo do Arkeon. A incorporação está limitada ao código coberto pela licença MIT do próprio Eidos e é governada por [EIDOS_REUSE_POLICY.md](EIDOS_REUSE_POLICY.md): preservar avisos, registrar revisão/arquivos/alterações, auditar dependências e adaptar as fronteiras para Platinum. Essa autorização não cobre o repositório separado `aletheia`, gameplay de Black/White, ROMs, assets, textos ou dados de jogo. O código específico de Pokémon Platinum continua vindo de `pret/pokeplatinum`, conforme `docs/UPSTREAM_ATTRIBUTION.md`. A lista histórica de primitivas MI e rotinas matemáticas já reutilizadas permanece registrada em [SDK_REUSE.md](SDK_REUSE.md).
 
+## Brilho mestre DS e transições de tela
+
+- A revisão autorizada de pret/pokeplatinum (79f40c44924565dc1e88a498db9728f633dabe01) usa GX_SetMasterBrightness e GXS_SetMasterBrightness em src/screen_fade.c, por meio de SetScreenMasterBrightness.
+- [devkitPro/libnds — video.h](https://github.com/devkitPro/libnds/blob/master/include/nds/arm9/video.h) confirma os registradores MASTER_BRIGHT em 0x0400006C e 0x0400106C. [video.c](https://github.com/devkitPro/libnds/blob/master/source/arm9/video.c) foi consultado em 13/12/2026 apenas como conferência técnica: valor negativo seleciona o modo de escurecimento, zero/positivo seleciona clareamento, e a magnitude é limitada a 16. Nenhum código libnds foi incorporado.
+- Eidos main HEAD consultado em 13/12/2026: c2624cf264163c4746adf4f370f443485cc692a9. docs/boot.md e docs/runtime.md foram revisados para confirmar o contrato de reset e a regra de parar as threads antes de reconstruir o estado da máquina; nenhum código Eidos foi incorporado nesta etapa.
+- O Arkeon implementa os providers C ABI GX_SetMasterBrightness/GXS_SetMasterBrightness em arkeon-engine::gx_bg_ffi, escrevendo os registradores da sessão ARM9 com limite seguro de 0..16. arkeon-renderer::hardware_2d já consome MASTER_BRIGHT; o teste novo verifica clareamento/escurecimento no frame final e preservação do alpha.
+- Limite: isso completa apenas o controle de brilho mestre. screen_fade.c continua em arquivo estático separado até existirem providers reais para HBlank/VCount e janelas de hardware; ainda não há transição de fade original executando no loop do jogo.
+
 ## pret — pokeplatinum (fonte autorizada do código do jogo)
 
 **Repositório:** https://github.com/pret/pokeplatinum  
