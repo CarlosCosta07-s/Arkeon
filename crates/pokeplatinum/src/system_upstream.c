@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Rust bridge to the validated host-native SysTaskManager binding. */
-extern int Arkeon_Pokeplatinum_BindSystemTaskManagers(void *system);
+/* Engine-owned callback dispatcher; no dependency on runtime service crates. */
+extern int Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(void *system);
 void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void);
 
 #if defined(__clang__)
@@ -31,7 +31,7 @@ void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void);
  */
 void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void)
 {
-    if (Arkeon_Pokeplatinum_BindSystemTaskManagers(&gSystem) != 1) {
+    if (Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(&gSystem) != 1) {
         abort();
     }
 }
