@@ -181,6 +181,10 @@ where
     let heap_failures_before =
         arkeon_ds_services::platinum_heap_ffi::Arkeon_PlatinumHeapErrorCount();
 
+    arkeon_pokeplatinum::system_abi::set_system_task_manager_bind_callback(
+        arkeon_ds_services::sys_task_ffi::Arkeon_BindPlatinumSystemTaskManagers,
+    );
+
     reset_platinum_boot_api_state_for_session();
     reset_platinum_gx_api_state_for_session();
 
