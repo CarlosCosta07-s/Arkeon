@@ -83,8 +83,92 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
 /// stable memory. The call must be serialized with machine initialization.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Arkeon_Pokeplatinum_BindSystemTaskManagers(system: *mut c_void) -> i32 {
+pub unsafe extern "C" fn Arkeon_Pokeplatinum_BindSystemTaskManagers(
+    system: *mut c_void,
+) -> i32 {
     // SAFETY: the C caller supplies gSystem immediately after InitSystem has
     // created and published the four valid manager pointers.
     unsafe { arkeon_ds_services::sys_task_ffi::Arkeon_BindPlatinumSystemTaskManagers(system) }
+}
+
+
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod tests {
+    use super::Arkeon_Pokeplatinum_BindSystemTaskManagers;
+    use arkeon_ds_services::sys_task_ffi::{
+        SysTaskManager_GetRequiredSize, SysTaskManager_Init, SysTaskManagerWire,
+    };
+    use core::ffi::c_void;
+    use std::alloc::{Layout, alloc_zeroed, dealloc};
+    use std::mem::align_of;
+    use std::ptr;
+
+    #[repr(C)]
+    struct SystemTaskBindingFixture {
+        callback_fields: [*mut c_void; 6],
+        manager_fields: [*mut SysTaskManagerWire; 4],
+    }
+
+    struct ManagerBlocks(Vec<(*mut u8, Layout)>);
+
+    impl Drop for ManagerBlocks {
+        fn drop(&mut self) {
+            for (block, layout) in self.0.drain(..) {
+                // SAFETY: each block was allocated with this exact layout and
+                // all global task-manager bindings have been torn down first.
+                unsafe { dealloc(block, layout) };
+            }
+        }
+    }
+
+    struct UnbindOnDrop;
+
+    impl Drop for UnbindOnDrop {
+        fn drop(&mut self) {
+            arkeon_ds_services::sys_task_ffi::Arkeon_UnbindSysTaskManagers();
+        }
+    }
+
+    #[test]
+    fn system_init_bridge_binds_the_four_original_task_managers() {
+        let capacities = [160_u32, 32, 32, 4];
+        let mut blocks = ManagerBlocks(Vec::with_capacity(capacities.len()));
+        let mut managers = [ptr::null_mut(); 4];
+
+        for (index, capacity) in capacities.into_iter().enumerate() {
+            let required_size = SysTaskManager_GetRequiredSize(capacity);
+            assert_ne!(required_size, 0);
+            let layout = Layout::from_size_align(
+                required_size as usize,
+                align_of::<SysTaskManagerWire>(),
+            )
+            .expect("layout do SysTaskManager original");
+            let block = unsafe { alloc_zeroed(layout) };
+            assert!(!block.is_null());
+            blocks.0.push((block, layout));
+
+            managers[index] = unsafe { SysTaskManager_Init(capacity, block.cast()) };
+            assert!(!managers[index].is_null());
+        }
+
+        let mut system = SystemTaskBindingFixture {
+            callback_fields: [ptr::null_mut(); 6],
+            manager_fields: managers,
+        };
+        let _unbind = UnbindOnDrop;
+
+        let result = unsafe {
+            Arkeon_Pokeplatinum_BindSystemTaskManagers(
+                (&mut system as *mut SystemTaskBindingFixture).cast(),
+            )
+        };
+
+        assert_eq!(result, 1);
+        assert_eq!(system.manager_fields, managers);
+        assert!(system.callback_fields.iter().all(|field| field.is_null()));
+
+        arkeon_ds_services::sys_task_ffi::Arkeon_UnbindSysTaskManagers();
+        assert!(system.manager_fields.iter().all(|manager| manager.is_null()));
+    }
 }
