@@ -49,18 +49,54 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // screen_fade_funcs.c: 12 objetos locais v1 persistentes. Cada algoritmo
     // reatribui o ponteiro de tabela antes da rotina consumidora; os outros
     // campos conservam os initializers da revisão original.
-    ("v1.1", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.11", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.3", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.35", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.37", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.39", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.41", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.45", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.47", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.49", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.51", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
-    ("v1.9", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    (
+        "v1.1",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.11",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.3",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.35",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.37",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.39",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.41",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.45",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.47",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.49",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.51",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "v1.9",
+        UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse,
+    ),
     // Tabela const de callbacks dos algoritmos originais de fade.
     (
         "sScreenFadeFuncs",
