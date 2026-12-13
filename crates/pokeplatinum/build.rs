@@ -6908,6 +6908,8 @@ fn main() {
         upstream_source_dir.join("brightness_controller.c"),
         upstream_source_dir.join("screen_fade.c"),
         upstream_source_dir.join("screen_fade_funcs.c"),
+        upstream_source_dir.join("hardware_window.c"),
+        upstream_include_dir.join("hardware_window.h"),
         upstream_include_dir.join("play_time_manager.h"),
         upstream_include_dir.join("brightness_controller.h"),
         upstream_include_dir.join("screen_fade.h"),
@@ -8051,6 +8053,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     let mut screen_fade_build = cc::Build::new();
     screen_fade_build
         .file("src/screen_fade_upstream.c")
+        .file(upstream_source_dir.join("hardware_window.c"))
         .include("shims")
         .include(&out_dir)
         .include(&upstream_include_dir)

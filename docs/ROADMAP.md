@@ -1051,7 +1051,7 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 - [x] Incluir `screen_fade.c`, `screen_fade_funcs.c` e seus headers na sincronização sparse da revisão Platinum fixada.
 - [x] Reutilizar o gerador existente de `generated/fade_types.txt` para produzir o enum `FadeType` no build host.
-- [x] Compilar os dois arquivos originais juntos em um arquivo estático separado, mantendo a tabela privada de callbacks e o manager originais.
+- [x] Compilar `screen_fade.c`, `screen_fade_funcs.c` e `hardware_window.c` originais no mesmo arquivo estático separado; a camada de janelas continua usando a fila `SysTask_ExecuteAfterVBlank` original.
 - [x] Acrescentar as declarações NitroSDK GX/FX necessárias para compilar a unidade sem implementações fictícias.
 - [x] Manter `-Werror`; suprimir somente as categorias de warning legadas identificadas nessa unidade original (`unused-parameter`, `unused-variable`, `unused-but-set-variable` e `switch`).
 - [x] Classificar `sScreenFadeManager` e `sScreenFadeFuncs` na auditoria de globais.
