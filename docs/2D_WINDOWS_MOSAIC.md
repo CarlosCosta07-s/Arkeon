@@ -2,7 +2,7 @@
 
 ## Referência e escopo
 
-A implementação segue o comportamento documentado no Eidos HEAD `44ce859d5039dd8f17afd01de1aa5b829b4a0331`, especialmente `docs/engine-2d.md`, `engine/g2d/window.c`, `engine/g2d/hwcompose.c` e os testes de hardware compositor em `tests/test_hwcompose.c`. Nenhum código ou asset foi copiado; as APIs e os testes de Arkeon são independentes.
+A implementação segue o comportamento documentado no Eidos HEAD `c2624cf264163c4746adf4f370f443485cc692a9`, consultado em 13/12/2026, especialmente `docs/engine-2d.md`, `engine/g2d/window.c`, `engine/g2d/hwcompose.c` e os testes do compositor. A referência foi usada para validar a prioridade de WIN0/WIN1/OBJ/outside, as máscaras de seis bits e os efeitos por pixel. Nenhum código ou asset foi copiado; as APIs e os testes do Arkeon são independentes.
 
 ## WIN0, WIN1, OBJ window e outside
 
@@ -41,6 +41,14 @@ Os testes cobrem prioridade das regiões, retângulos semiabertos e limites que 
 
 A validação CI 1785 passou em Linux e Windows (formatação, workspace tests, SaveTable, ABI C/Rust, Clippy e SVG) e em Android arm64 (cross-compilação/link de runtime e crates ABI). A implementação de MOSAIC passou integralmente na CI 1799 em Linux/Windows e no cross-compile Android arm64. A geração OBJ mode 2 foi acrescentada depois; CI 1800 está verificando esse último incremento. Nenhum teste usa ROM, NARC, NCGR/NCLR ou dado de jogo de Pokémon Platinum.
 
+## Integração com os registradores do DS
+
+`render_display_engine_with_3d` já lê `DISPCNT`, `WIN0H/WIN0V`, `WIN1H/WIN1V`, `WININ/WINOUT`, `MOSAIC` e `MASTER_BRIGHT` dos snapshots dos registradores de cada engine e aplica essas configurações no compositor host.
+
+`arkeon_engine::gx_bg_ffi` agora fornece as entradas C ABI `GX_SetVisibleWnd`/`GXS_SetVisibleWnd`, `G2/G2S_SetWnd0/1InsidePlane`, `G2/G2S_SetWndOutsidePlane` e `G2/G2S_SetWnd0/1Position`. As rotinas atualizam os bits WIN0/WIN1/OBJ de `DISPCNT`, as máscaras de região e os limites de 8 bits dos retângulos, preservando os demais campos e o outro engine. Testes sintéticos verificam o packing de coordenadas, o isolamento dos dois engines, as máscaras de efeitos e a rejeição de entradas inválidas.
+
+A unidade original `hardware_window.c` já está compilada no arquivo estático separado. Suas funções de escrita direta podem usar esses providers; as funções `Request*` continuam agendando a aplicação por `SysTask_ExecuteAfterVBlank`, cujo dispatcher ainda não está ligado ao runtime ativo.
+
 ## Limites
 
-As APIs são host-side e headless. Ainda não leem WIN0H/WIN0V, WIN1H/WIN1V, WININ/WINOUT, MOSAIC ou DISPCNT da memória de registradores/VRAM do jogo. A máscara OBJ window é gerada por `ObjLayer::render_frame_with_mosaic`; o chamador só conecta o buffer retornado ao `WindowSystem`. Também permanecem pendentes OBJ semitransparente, bitmap OBJ, extended affine BG com mapa de 16 bits, paletas estendidas e o caminho integrado de estado VRAM → compositor → apresentação. Portanto, windows/mosaic por APIs não significam renderer 2D completo nem primeiro boot visual.
+As APIs de janela/mosaico e o compositor continuam headless: a leitura dos registradores e a composição de frames sintéticos não equivalem a uma janela de jogo ou a um boot de Platinum. A fila `SysTask_ExecuteAfterVBlank`, os providers e despacho reais de HBlank/VCount/IRQ e a execução de `ExecScreenFade` no loop original continuam pendentes. Também permanecem pendentes OBJ semitransparente, bitmap OBJ, extended affine BG com mapa de 16 bits, paletas estendidas e a apresentação integrada do frame do runtime. Portanto, suporte a janelas/mosaico nos registradores não significa renderer 2D completo nem primeiro boot visual.
