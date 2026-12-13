@@ -1057,7 +1057,8 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Classificar `sScreenFadeManager`, `sScreenFadeFuncs` e os 12 objetos locais `v1` como dados parcialmente reinicializados pelos fluxos originais antes de uso.
 - [x] Preservar o helper de reset integral do manager, que limpa também `savedColor`.
 - [ ] Conectar o helper ao reset de máquina quando o arquivo puder ser ligado sem dependências GX pendentes.
-- [ ] Implementar providers reais de master brightness, HBlank/VCount e hardware windows; ligar o arquivo no runtime somente depois.
+- [x] Implementar providers reais de master brightness (subetapa 1.60) e dos registradores WIN0/WIN1 (subetapa 1.61).
+- [ ] Implementar providers reais de HBlank/VCount/IRQ e conectar a fila VBlank (`SysTask_ExecuteAfterVBlank`) ao scheduler do runtime antes de ligar o arquivo no loop.
 - [ ] Adicionar teste de reset executável e validação funcional de fade-in/fade-out nos dois ecrãs.
 - [ ] Validar build/testes/Clippy em Linux e Windows, compilação SDL3/OpenGL e cross-compile Android arm64 na CI.
 
@@ -1070,9 +1071,24 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Reproduzir o contrato de sinal e fator: negativo escurece, zero/positivo clareia, magnitude limitada a 16; o cálculo usa saturating_abs para não transbordar com entradas C extremas.
 - [x] Testar os dois registradores independentemente, os modos de clarear/escurecer, zero e saturação.
 - [x] Acrescentar teste do renderer que comprova a aplicação do registrador ao frame 3D composto e preserva alpha.
-- [ ] Ligar o arquivo estático arkeon_screen_fade ao reset e ao runtime somente depois dos providers de HBlank/VCount e janelas de hardware estarem implementados e testados.
+- [ ] Ligar o arquivo estático `arkeon_screen_fade` ao reset e ao runtime somente depois dos providers de HBlank/VCount/IRQ e da fila VBlank (`SysTask_ExecuteAfterVBlank`) estarem implementados e testados; os providers de registradores de janelas estão na subetapa 1.61.
 - [ ] Executar e validar StartScreenFade/ExecScreenFade originais nos dois engines a partir do loop de Platinum.
 
 Referências verificadas: Eidos main HEAD c2624cf264163c4746adf4f370f443485cc692a9, consultado em 13/12/2026 (docs/boot.md, docs/runtime.md); fonte de hardware devkitPro/libnds (include/nds/arm9/video.h e source/arm9/video.c, consultados em 13/12/2026); callsites originais de Platinum na revisão fixada 79f40c44924565dc1e88a498db9728f633dabe01.
 
 Limite: os providers escrevem os registradores reais do modelo guest, e o renderer já aplica MASTER_BRIGHT no frame final. Isso não torna o módulo original de fade carregável: HBlank/VCount, callbacks de IRQ, janelas e sua agenda VBlank continuam bloqueios independentes. Nenhuma ROM ou asset foi adicionado ao repositório.
+
+
+## Subetapa 1.61 — providers C ABI de janelas físicas DS (13/12/2026)
+
+- [x] Implementar `GX_SetVisibleWnd`/`GXS_SetVisibleWnd`, controlando os bits WIN0/WIN1/OBJ em `DISPCNT` sem alterar os demais modos.
+- [x] Implementar máscaras internas WIN0/WIN1 e máscara outside para os dois engines, incluindo a permissão de efeito de cor e preservando o byte da outra região.
+- [x] Implementar posições WIN0/WIN1 para os dois engines, codificando os limites X/Y em oito bits no formato dos registradores físicos.
+- [x] Adicionar quatro testes sintéticos: seleção de janelas e preservação de `DISPCNT`; packing de coordenadas nos dois engines; máscaras/efeitos e preservação das regiões; rejeição de máscaras inválidas sem mutação.
+- [ ] Validar `cargo fmt`, `cargo test --workspace`, Clippy e CI Linux/Windows/SDL3/OpenGL/Android arm64 para esta revisão.
+- [ ] Reexecutar a auditoria de símbolos do arquivo estático original e classificar os providers de janela agora resolvidos.
+- [ ] Implementar o dispatcher VBlank de `SysTask_ExecuteAfterVBlank` e os serviços HBlank/VCount/IRQ antes de conectar `hardware_window.c`/`screen_fade.c` ao runtime original.
+
+Referências: Eidos `main` HEAD `c2624cf264163c4746adf4f370f443485cc692a9`, consultado em 13/12/2026 (`docs/engine-2d.md`, `engine/g2d/window.c`); contrato de callsites do código autorizado de Platinum na revisão fixada `79f40c44924565dc1e88a498db9728f633dabe01`. Nenhum código do Eidos, ROM ou asset foi incorporado.
+
+Limite: os providers gravam os registradores da sessão guest e o renderer host já consome os registradores WINx. As solicitações adiadas por VBlank ainda não são executadas pelo runtime; fade original e primeiro boot continuam indisponíveis.
