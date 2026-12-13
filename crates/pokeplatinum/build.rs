@@ -6903,6 +6903,11 @@ fn main() {
         upstream_include_dir.join("save_player.h"),
         upstream_include_dir.join("game_options.h"),
         upstream_include_dir.join("play_time.h"),
+        upstream_source_dir.join("play_time.c"),
+        upstream_source_dir.join("play_time_manager.c"),
+        upstream_source_dir.join("brightness_controller.c"),
+        upstream_include_dir.join("play_time_manager.h"),
+        upstream_include_dir.join("brightness_controller.h"),
         upstream_include_dir.join("savedata.h"),
         upstream_include_dir.join("savedata_misc.h"),
         upstream_include_dir.join("constants/tv_broadcast.h"),
@@ -7618,6 +7623,12 @@ int Arkeon_SaveData_IsThreadBound(void)
     save_data_thread_binding.push_str("\n\n");
     save_data_thread_binding.push_str(&original_set_full_save_required);
     save_data_thread_binding.push_str("\n\n");
+    for name in ["SaveData_Ptr", "SaveData_BackupExists"] {
+        let body = extract_c_function_named(&savedata_source, name)
+            .unwrap_or_else(|error| panic!("{name} original não pôde ser extraída: {error}"));
+        save_data_thread_binding.push_str(&body);
+        save_data_thread_binding.push_str("\n\n");
+    }
     save_data_thread_binding.push_str(
         r#"int Arkeon_SaveData_FullSaveRequiredSessionProbe(void)
 {
@@ -7678,6 +7689,61 @@ int Arkeon_SaveData_IsFullSaveRequired(const SaveData *saveData)
         save_data_thread_binding,
     )
     .expect("gerar binding host thread-local da flag SaveData");
+
+    // Acessores originais de entradas da SaveTable usados por NitroMain.
+    let mut save_data_accessors = String::from(
+        "/* Gerado de pret/pokeplatinum na revisão fixada; corpos originais. */\n\
+         #include <nitro.h>\n\
+         #include \"chatot_cry.h\"\n\
+         #include \"save_player.h\"\n\
+         #include \"savedata.h\"\n\n",
+    );
+    for (source_name, name) in [
+        ("save_player.c", "SaveData_GetOptions"),
+        ("chatot_cry.c", "SaveData_GetChatotCry"),
+    ] {
+        let path = upstream_source_dir.join(source_name);
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} não pôde ser lido: {error}", path.display()));
+        let body = extract_c_function_named(&source, name)
+            .unwrap_or_else(|error| panic!("{name} original não pôde ser extraída: {error}"));
+        save_data_accessors.push_str(&body);
+        save_data_accessors.push_str("\n\n");
+    }
+    save_data_accessors.push_str(
+        r#"#include <stddef.h>
+#include <stdlib.h>
+
+SaveData *Arkeon_SaveData_BindThread(SaveData *saveData);
+void Arkeon_SaveData_RestoreThread(SaveData *previous);
+
+/* Harness host: executa os acessores originais sobre um SaveData sintético. */
+int Arkeon_SaveData_AccessorsProbe(void)
+{
+    SaveData *saveData = calloc(1, sizeof(SaveData));
+    if (saveData == NULL) {
+        return 0;
+    }
+    saveData->pageInfo[SAVE_TABLE_ENTRY_PLAYER].location = 0x100;
+    saveData->pageInfo[SAVE_TABLE_ENTRY_CHATOT].location = 0x400;
+    saveData->backupExists = TRUE;
+
+    PlayerSave *player = (PlayerSave *)&saveData->body.data[0x100];
+    int ok = SaveData_GetOptions(saveData) == &player->options
+        && (const void *)SaveData_GetChatotCry(saveData) == (const void *)&saveData->body.data[0x400]
+        && SaveData_BackupExists(saveData) == TRUE;
+
+    SaveData *previous = Arkeon_SaveData_BindThread(saveData);
+    ok = ok && SaveData_Ptr() == saveData;
+    Arkeon_SaveData_RestoreThread(previous);
+
+    free(saveData);
+    return ok;
+}
+"#,
+    );
+    fs::write(out_dir.join("savedata_accessors.c"), save_data_accessors)
+        .expect("gerar acessores originais de SaveData");
 
     let mut card_backup_probe = String::from(
         r#"/* Funções originais de backup CARD da revisão pret/pokeplatinum fixada. */
@@ -7925,6 +7991,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/narc_upstream.c")
         .file("src/message_upstream.c")
         .file("src/rtc_upstream.c")
+        .file("src/brightness_controller_upstream.c")
+        .file("src/play_time_upstream.c")
+        .file(out_dir.join("savedata_accessors.c"))
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))
         .file(out_dir.join("platinum_font_upstream.c"))

@@ -19,6 +19,8 @@ const SUB_BG_OFFSET_BASE: u32 = 0x0400_1010;
 const MAIN_BLDCNT: u32 = 0x0400_0050;
 const SUB_BLDCNT: u32 = 0x0400_1050;
 const BLEND_ALPHA_EFFECT: u16 = 0x0040;
+const BLEND_BRIGHTEN_EFFECT: u16 = 0x0080;
+const BLEND_DARKEN_EFFECT: u16 = 0x00C0;
 
 const BG_CNT_PRESERVE_MASK: u16 = 0x0043; // priority[1:0] + mosaic[6]
 const BG_CNT_PRIORITY_MASK: u16 = 0x0003;
@@ -408,6 +410,43 @@ fn set_blend_alpha(address: u32, plane1: i32, plane2: i32, ev1: i32, ev2: i32) {
     {
         record_bg_failure();
     }
+}
+
+/// Escreve BLDCNT (efeito e primeiro alvo) e BLDY como G2x_SetBlendBrightness_
+/// do NitroSDK: valores negativos escurecem, os demais clareiam.
+fn set_blend_brightness(address: u32, plane: i32, brightness: i32) {
+    if !(0..0x40).contains(&plane) || !(-16..=16).contains(&brightness) {
+        record_bg_failure();
+        return;
+    }
+    let effect = if brightness < 0 {
+        BLEND_DARKEN_EFFECT
+    } else {
+        BLEND_BRIGHTEN_EFFECT
+    };
+    if !with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && write_u16(session, address, effect | (plane as u16))
+            && write_u16(session, address + 4, brightness.unsigned_abs() as u16)
+    })
+    .unwrap_or(false)
+    {
+        record_bg_failure();
+    }
+}
+
+/// Clareia ou escurece as camadas selecionadas do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetBlendBrightness")]
+pub extern "C" fn g2_set_blend_brightness(plane: i32, brightness: i32) {
+    set_blend_brightness(MAIN_BLDCNT, plane, brightness);
+}
+
+/// Clareia ou escurece as camadas selecionadas do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetBlendBrightness")]
+pub extern "C" fn g2s_set_blend_brightness(plane: i32, brightness: i32) {
+    set_blend_brightness(SUB_BLDCNT, plane, brightness);
 }
 
 /// Configura BLDCNT e BLDALPHA do engine principal com os parâmetros Nitro.

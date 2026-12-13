@@ -1026,3 +1026,22 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 
 **Limite:** os arquivos C de `game_opening` compilarem não significa que o overlay esteja ligado ou carregável. O staging de payloads e BSS continua sendo dados guest, não execução de código ARM. O loader host já existe e valida residência, mas apenas `game_start` está registrado; não há ainda execução da tela de título, `NitroMain` ou primeiro frame real.
 
+
+### Subetapa 1.58 — brilho, tempo de jogo e acessores de SaveData originais (13/12/2026)
+
+- [x] Compilar `brightness_controller.c`, `play_time.c` e `play_time_manager.c` originais sem alterações e classificar as globais para o reset de máquina.
+- [x] Implementar `G2_SetBlendBrightness`/`G2S_SetBlendBrightness` sobre `BLDCNT`/`BLDY` da sessão ARM9. Referência: Eidos `main` `c2624cf264163c4746adf4f370f443485cc692a9` (10/12/2026), usada só para conferir o contrato de chamada.
+- [x] Extrair `SaveData_Ptr`, `SaveData_BackupExists`, `SaveData_GetOptions` e `SaveData_GetChatotCry` originais.
+- [x] Testes que executam o C original: transições de brilho nos dois engines, acúmulo de tempo pelo Timer 3 e acessores sobre um `SaveData` sintético.
+
+**Verificação local (Linux x64):** `cargo test --workspace --all-targets` e `cargo fmt --check` passaram. `cargo clippy -D warnings` falha em `arkeon-renderer` (`needless_range_loop`, crate não alterado nesta etapa, Rust 1.97); passa ao permitir apenas esse lint. Windows, Android e CI não foram verificados.
+
+**Auditoria de `NitroMain`:** as referências alcançáveis sem definição caíram de 27 para 19 (2 são da libc). Restam, por grupo:
+
+- SaveData: `SaveData_Init` (faltam os caminhos Corrupt/Error), `SaveData_SaveStateCancel`;
+- transições de tela: `ExecScreenFade`, `SetScreenColorBrightness` (`screen_fade.c`, `screen_fade_funcs.c`);
+- touch/sleep: `BeforeSleep`, `AfterSleep` (exigem os serviços TP de amostragem automática);
+- áudio: `SoundSystem_Init`, `SoundSystem_Tick`;
+- comunicação e erros: `CommSys_Update`, quatro `CommManager_*`, `NetworkError_DisplayNetworkError`, `sub_02038FFC`, `sub_02039A64`, `sub_0209A74C`.
+
+**Próxima tarefa:** `screen_fade.c` + `screen_fade_funcs.c`, depois os caminhos Corrupt/Error de `SaveData_Init`. `NitroMain` continua não ligado nem executado.

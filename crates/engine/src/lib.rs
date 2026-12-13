@@ -92,6 +92,8 @@ pub mod platinum_save_init;
 #[allow(unsafe_code)]
 pub mod platinum_scene_ffi;
 pub mod platinum_system_session;
+#[cfg(test)]
+mod platinum_timekeeping_tests;
 pub mod pxi_ffi;
 pub mod save_data_session;
 pub mod save_file_store;

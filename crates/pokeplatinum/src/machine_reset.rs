@@ -37,6 +37,15 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
     // Subconjunto original de rtc.c.
     ("sRTCState", UnitGlobalReset::ClearedByMachineReset),
+    // brightness_controller.c original: transições das telas superior e inferior.
+    ("controllerMain", UnitGlobalReset::ClearedByMachineReset),
+    ("controllerSub", UnitGlobalReset::ClearedByMachineReset),
+    // play_time_manager.c original.
+    ("sStarted", UnitGlobalReset::ClearedByMachineReset),
+    ("sDummy", UnitGlobalReset::ClearedByMachineReset),
+    ("sLastTimestamp", UnitGlobalReset::ClearedByMachineReset),
+    ("sCurrentTimestamp", UnitGlobalReset::ClearedByMachineReset),
+    ("sPlayTime", UnitGlobalReset::ClearedByMachineReset),
     // Estado original de cena/swap de unk_0202419C.c.
     (
         "sPlatinumSceneSwapState",
@@ -256,6 +265,8 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
 unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
@@ -282,6 +293,8 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
     unsafe {
         Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
+        Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
+        Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();

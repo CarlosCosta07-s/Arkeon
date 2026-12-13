@@ -136,6 +136,12 @@ printf '%s\n' \
     '/src/game_options.c' \
     '/src/trainer_info.c' \
     '/src/play_time.c' \
+    '/include/constants/graphics.h' \
+    '/include/timer.h' \
+    '/include/play_time_manager.h' \
+    '/include/brightness_controller.h' \
+    '/src/play_time_manager.c' \
+    '/src/brightness_controller.c' \
     '/src/game_version.c' \
     '/src/charcode_util.c' \
     '/src/easy_chat_sentence.c' \
@@ -346,6 +352,12 @@ for path in \
     src/game_options.c \
     src/trainer_info.c \
     src/play_time.c \
+    include/constants/graphics.h \
+    include/timer.h \
+    include/play_time_manager.h \
+    include/brightness_controller.h \
+    src/play_time_manager.c \
+    src/brightness_controller.c \
     src/game_version.c \
     src/charcode_util.c \
     src/easy_chat_sentence.c \

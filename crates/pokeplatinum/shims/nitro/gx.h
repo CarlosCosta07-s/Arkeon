@@ -179,6 +179,8 @@ void G2_SetWnd0Position(int x1, int y1, int x2, int y2);
 void G2_SetWndOutsidePlane(int wnd, BOOL effect);
 
 void G2S_BlendNone(void);
+void G2_SetBlendBrightness(int plane, int brightness);
+void G2S_SetBlendBrightness(int plane, int brightness);
 void G2S_SetBlendAlpha(int plane1, int plane2, int ev1, int ev2);
 
 void Arkeon_GX_SetBG_Affine(

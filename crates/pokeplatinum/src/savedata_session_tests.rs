@@ -63,3 +63,13 @@ fn rust_scope_binds_original_save_data_and_restores_on_drop() {
         "dropping the Rust scope must restore the previous null thread context"
     );
 }
+
+#[test]
+#[allow(unsafe_code)]
+fn original_save_accessors_resolve_table_entries_and_the_bound_context() {
+    unsafe extern "C" {
+        fn Arkeon_SaveData_AccessorsProbe() -> i32;
+    }
+    // SAFETY: a fixture C aloca, usa e libera o próprio SaveData sintético.
+    assert_eq!(unsafe { Arkeon_SaveData_AccessorsProbe() }, 1);
+}
