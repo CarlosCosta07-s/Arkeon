@@ -110,16 +110,21 @@ O build host gera `system_without_global.c` a partir da revisão fixada de
 `pret/pokeplatinum` e insere uma única chamada a
 `Arkeon_Pokeplatinum_RequireSysTaskManagerBinding` imediatamente após a
 inicialização dos quatro managers, ainda dentro de `InitSystem` e antes de
-`OS_SetIrqFunction`/habilitação da IRQ VBlank. O helper C chama a ponte Rust
-`Arkeon_BindPlatinumSystemTaskManagers(&gSystem)`, que valida capacidades
-160/32/32/4, alinhamento, arrays internos e identidade distinta. Uma falha
-faz o processo parar por `abort()`; o jogo não continua com wrappers
+`OS_SetIrqFunction`/habilitação da IRQ VBlank. O módulo do jogo não depende
+diretamente de `arkeon-ds-services`: o engine registra, antes de chamar
+`InitSystem`, o callback C ABI
+`Arkeon_BindPlatinumSystemTaskManagers` através de
+`set_system_task_manager_bind_callback`. O helper C invoca o dispatcher
+Rust, que encaminha ao callback registrado e valida capacidades 160/32/32/4,
+alinhamento, arrays internos e identidade distinta. Uma falha ou callback
+ausente faz o processo parar por `abort()`; o jogo não continua com wrappers
 globais sem binding.
 
-O teste `system_init_bridge_binds_the_four_original_task_managers` monta os
-quatro managers reais através de `SysTaskManager_Init`, chama a mesma ponte
-C ABI, confirma o binding e verifica que `Arkeon_UnbindSysTaskManagers`
-limpa os campos de `System`.
+O teste `original_init_system_hook_uses_engine_supplied_task_manager_binder`
+executa o helper C com um callback sintético e verifica o endereço real de
+`gSystem`. A validação real dos quatro managers continua coberta por
+`arkeon-ds-services` e pelo teste de arena Main que inicializa os managers
+160/32/32/4 e confirma o unbind que zera os campos de `System`.
 
 Os callsites originais permanecem intactos: `VBlankIntr` executa o manager
 VBlank, `DummyVBlankIntr` apenas sinaliza a interrupção e espera DMA, e
