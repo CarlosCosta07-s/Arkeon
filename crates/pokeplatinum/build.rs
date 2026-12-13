@@ -7033,16 +7033,18 @@ fn main() {
         "gSystem.printTaskMgr = SysTaskManager_Init(PRINT_TASK_MAX, OS_AllocFromMainArenaLo(SysTaskManager_GetRequiredSize(PRINT_TASK_MAX), 4));\n    Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();",
         1,
     );
-    if !system_with_task_manager_binding.contains(
-        "Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();",
-    ) {
+    if !system_with_task_manager_binding
+        .contains("Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();")
+    {
         panic!("hook de binding dos SysTaskManagers não foi inserido em InitSystem");
     }
     fs::write(
         out_dir.join("system_without_global.c"),
         system_with_task_manager_binding,
     )
-    .unwrap_or_else(|error| panic!("system.c sem storage e com binding não pôde ser gerado: {error}"));
+    .unwrap_or_else(|error| {
+        panic!("system.c sem storage e com binding não pôde ser gerado: {error}")
+    });
     write_size_contest_save_layout(&generated_vars_path, &vars_flags_header_path, &out_dir)
         .unwrap_or_else(|error| {
             panic!("layout VarsFlags do concurso não pôde ser gerado: {error}")
