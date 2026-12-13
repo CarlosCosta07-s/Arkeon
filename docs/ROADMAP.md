@@ -1058,8 +1058,8 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Preservar o helper de reset integral do manager, que limpa também `savedColor`.
 - [ ] Conectar o helper ao reset de máquina quando o arquivo puder ser ligado sem dependências GX pendentes.
 - [x] Implementar providers reais de master brightness (subetapa 1.60) e dos registradores WIN0/WIN1 (subetapa 1.61).
-- [x] Integrar `Arkeon_BindPlatinumSystemTaskManagers` ao `InitSystem` gerado para host, imediatamente após a criação dos quatro managers e antes de habilitar a IRQ VBlank; falha de binding interrompe o processo.
-- [x] Testar a ponte C/Rust com quatro managers inicializados por `SysTaskManager_Init`, confirmando binding e limpeza dos campos em `System` no unbind.
+- [x] Inserir o hook no `InitSystem` host após criar os quatro managers e antes de habilitar VBlank; o engine injeta o callback validador antes da chamada original, sem dependência direta do crate do jogo para `arkeon-ds-services`.
+- [x] Testar o dispatcher C/Rust do hook com callback sintético e validar a limpeza do callback durante reset; a validação real dos managers 160/32/32/4 permanece coberta pelos testes de `arkeon-ds-services`.
 - [ ] Ligar `NitroMain` ao runtime ativo e exercitar os callsites originais de main/print/post-VBlank e `VBlankIntr`; manter `DummyVBlankIntr` sem execução do manager VBlank.
 - [ ] Implementar e despachar HBlank/VCount/IRQ reais; só então ativar as solicitações adiadas das janelas no fluxo do jogo.
 - [ ] Adicionar teste de reset executável e validação funcional de fade-in/fade-out nos dois ecrãs.
