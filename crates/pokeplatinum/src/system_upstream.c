@@ -5,7 +5,12 @@
  * checkout. This wrapper supplies only the audited SDK declaration surface.
  */
 #include <nitro.h>
+#include <stdlib.h>
 #include <string.h>
+
+/* Rust bridge to the validated host-native SysTaskManager binding. */
+extern int Arkeon_Pokeplatinum_BindSystemTaskManagers(void *system);
+void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void);
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -18,6 +23,18 @@
 #endif
 
 #include "system_without_global.c"
+
+/*
+ * InitSystem calls this immediately after creating all four managers and
+ * before it enables the VBlank interrupt. A failed host ABI binding must stop
+ * boot: continuing would let task APIs dereference unbound global pointers.
+ */
+void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void)
+{
+    if (Arkeon_Pokeplatinum_BindSystemTaskManagers(&gSystem) != 1) {
+        abort();
+    }
+}
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
