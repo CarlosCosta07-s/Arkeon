@@ -83,14 +83,11 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
 /// stable memory. The call must be serialized with machine initialization.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn Arkeon_Pokeplatinum_BindSystemTaskManagers(
-    system: *mut c_void,
-) -> i32 {
+pub unsafe extern "C" fn Arkeon_Pokeplatinum_BindSystemTaskManagers(system: *mut c_void) -> i32 {
     // SAFETY: the C caller supplies gSystem immediately after InitSystem has
     // created and published the four valid manager pointers.
     unsafe { arkeon_ds_services::sys_task_ffi::Arkeon_BindPlatinumSystemTaskManagers(system) }
 }
-
 
 #[cfg(test)]
 #[allow(unsafe_code)]
@@ -139,11 +136,9 @@ mod tests {
         for (index, capacity) in capacities.into_iter().enumerate() {
             let required_size = SysTaskManager_GetRequiredSize(capacity);
             assert_ne!(required_size, 0);
-            let layout = Layout::from_size_align(
-                required_size as usize,
-                align_of::<SysTaskManagerWire>(),
-            )
-            .expect("layout do SysTaskManager original");
+            let layout =
+                Layout::from_size_align(required_size as usize, align_of::<SysTaskManagerWire>())
+                    .expect("layout do SysTaskManager original");
             let block = unsafe { alloc_zeroed(layout) };
             assert!(!block.is_null());
             blocks.0.push((block, layout));
@@ -169,6 +164,11 @@ mod tests {
         assert!(system.callback_fields.iter().all(|field| field.is_null()));
 
         arkeon_ds_services::sys_task_ffi::Arkeon_UnbindSysTaskManagers();
-        assert!(system.manager_fields.iter().all(|manager| manager.is_null()));
+        assert!(
+            system
+                .manager_fields
+                .iter()
+                .all(|manager| manager.is_null())
+        );
     }
 }
