@@ -101,9 +101,7 @@ pub fn reset_system_task_manager_bind_callback() {
 /// result other than one as a fatal boot error.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(
-    system: *mut c_void,
-) -> i32 {
+pub extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(system: *mut c_void) -> i32 {
     let address = SYSTEM_TASK_MANAGER_BIND_CALLBACK.load(Ordering::Acquire);
     if address == 0 {
         return 0;
@@ -123,8 +121,8 @@ mod tests {
         reset_system_task_manager_bind_callback, set_system_task_manager_bind_callback,
     };
     use core::ffi::c_void;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
     static CALLBACK_CALLS: AtomicUsize = AtomicUsize::new(0);
