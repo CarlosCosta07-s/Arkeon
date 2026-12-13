@@ -7024,11 +7024,25 @@ fn main() {
         "extern System gSystem; /* storage isolated in system_global_upstream.c */",
         1,
     );
+    let print_manager_init = "gSystem.printTaskMgr = SysTaskManager_Init(PRINT_TASK_MAX, OS_AllocFromMainArenaLo(SysTaskManager_GetRequiredSize(PRINT_TASK_MAX), 4));";
+    if system_without_global.matches(print_manager_init).count() != 1 {
+        panic!("system.c deve conter exatamente uma inicialização do print SysTaskManager");
+    }
+    let system_with_task_manager_binding = system_without_global.replacen(
+        print_manager_init,
+        "gSystem.printTaskMgr = SysTaskManager_Init(PRINT_TASK_MAX, OS_AllocFromMainArenaLo(SysTaskManager_GetRequiredSize(PRINT_TASK_MAX), 4));\n    Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();",
+        1,
+    );
+    if !system_with_task_manager_binding.contains(
+        "Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();",
+    ) {
+        panic!("hook de binding dos SysTaskManagers não foi inserido em InitSystem");
+    }
     fs::write(
         out_dir.join("system_without_global.c"),
-        system_without_global,
+        system_with_task_manager_binding,
     )
-    .unwrap_or_else(|error| panic!("system.c sem storage não pôde ser gerado: {error}"));
+    .unwrap_or_else(|error| panic!("system.c sem storage e com binding não pôde ser gerado: {error}"));
     write_size_contest_save_layout(&generated_vars_path, &vars_flags_header_path, &out_dir)
         .unwrap_or_else(|error| {
             panic!("layout VarsFlags do concurso não pôde ser gerado: {error}")
