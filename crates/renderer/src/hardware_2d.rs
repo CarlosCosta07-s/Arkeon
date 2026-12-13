@@ -1026,22 +1026,17 @@ mod tests {
             };
 
             let mut vram = crate::vram::Vram::new();
-            vram.sync_physical_snapshot(&physical_vram, controls).unwrap();
+            vram.sync_physical_snapshot(&physical_vram, controls)
+                .unwrap();
             let mut bg0 = G3dFrameBuffer::new(256, 192).unwrap();
             bg0.clear([24, 64, 112, 73], u32::MAX);
 
-            render_display_engine_with_3d(
-                &vram,
-                &memory,
-                DisplayEngine::Main,
-                Some(&bg0),
-            )
-            .unwrap()
-            .pixels[0]
+            render_display_engine_with_3d(&vram, &memory, DisplayEngine::Main, Some(&bg0))
+                .unwrap()
+                .pixels[0]
         }
 
         assert_eq!(render_pixel(0x8010), [0, 0, 0, 73]);
         assert_eq!(render_pixel(0x4010), [255, 255, 255, 73]);
     }
-
 }

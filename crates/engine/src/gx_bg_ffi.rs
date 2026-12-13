@@ -992,15 +992,14 @@ mod tests {
 
     use super::{
         FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
-        MAIN_MASTER_BRIGHT, MAIN_DISPCNT, SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE,
-        SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_MASTER_BRIGHT, SUB_DISPCNT,
-        arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic,
-        gx_set_master_brightness, gxs_set_master_brightness,
-        g2_blend_none, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
-        g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
-        g2_set_blend_alpha, g2s_blend_none, g2s_set_bg1_control, g2s_set_bg1_offset,
-        g2s_set_blend_alpha, gx_bg_api_failure_count, gx_set_bg_char_offset,
-        gx_set_bg_screen_offset, gx_set_graphics_mode, gxs_set_graphics_mode,
+        MAIN_DISPCNT, MAIN_MASTER_BRIGHT, SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE,
+        SUB_BLDCNT, SUB_DISPCNT, SUB_MASTER_BRIGHT, arkeon_gx_read_bg_control,
+        arkeon_gx_set_bg_affine, g2_bg2_mosaic, g2_blend_none, g2_set_bg0_control,
+        g2_set_bg0_offset, g2_set_bg0_priority, g2_set_bg2_control_256x16_palette,
+        g2_set_bg2_control_affine, g2_set_bg2_control_text, g2_set_blend_alpha, g2s_blend_none,
+        g2s_set_bg1_control, g2s_set_bg1_offset, g2s_set_blend_alpha, gx_bg_api_failure_count,
+        gx_set_bg_char_offset, gx_set_bg_screen_offset, gx_set_graphics_mode,
+        gx_set_master_brightness, gxs_set_graphics_mode, gxs_set_master_brightness,
     };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -1115,11 +1114,17 @@ mod tests {
         gx_set_master_brightness(-7);
         gxs_set_master_brightness(9);
 
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)), 0x8007);
+        assert_eq!(
+            read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)),
+            0x8007
+        );
         assert_eq!(read_guest_u16(GuestAddress::new(SUB_MASTER_BRIGHT)), 0x4009);
 
         gx_set_master_brightness(0);
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)), 0x4000);
+        assert_eq!(
+            read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)),
+            0x4000
+        );
     }
 
     #[test]
@@ -1131,7 +1136,10 @@ mod tests {
         gx_set_master_brightness(99);
         gxs_set_master_brightness(i32::MIN);
 
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)), 0x4010);
+        assert_eq!(
+            read_guest_u16(GuestAddress::new(MAIN_MASTER_BRIGHT)),
+            0x4010
+        );
         assert_eq!(read_guest_u16(GuestAddress::new(SUB_MASTER_BRIGHT)), 0x8010);
     }
 
