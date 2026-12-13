@@ -54,12 +54,6 @@ mod tests {
     use crate::os_tick_ffi::{OS_InitTick, OS_IsTickAvailable};
     use arkeon_ds_services::IrqMask;
 
-    #[allow(unsafe_code)]
-    unsafe extern "C" {
-        fn Arkeon_Pokeplatinum_ScreenFadeResetProbeSeed();
-        fn Arkeon_Pokeplatinum_ScreenFadeResetProbeIsZero() -> i32;
-    }
-
     extern "C" fn vblank_handler() {}
 
     #[test]
@@ -80,22 +74,10 @@ mod tests {
         assert_eq!(OS_IsTickAvailable(), 1);
         assert_eq!(crate::os_alarm_ffi::os_is_alarm_available(), 1);
         assert!(!host_irq_has_default_handler(OS_IE_V_BLANK));
-        // Simula estado residual de uma transição de tela da sessão anterior.
-        unsafe { Arkeon_Pokeplatinum_ScreenFadeResetProbeSeed() };
-        assert_eq!(
-            unsafe { Arkeon_Pokeplatinum_ScreenFadeResetProbeIsZero() },
-            0
-        );
-
         // SAFETY: nenhum código C de Platinum executa neste teste e o lock
         // serializa os testes que usam os serviços globais de boot.
         unsafe { reset_platinum_machine_globals() };
 
-        assert_eq!(
-            unsafe { Arkeon_Pokeplatinum_ScreenFadeResetProbeIsZero() },
-            1,
-            "screen fade deve voltar integralmente ao estado de power-on"
-        );
         assert_eq!(OS_IsTickAvailable(), 0, "OS_InitTick precisa valer de novo");
         assert_eq!(crate::os_alarm_ffi::os_is_alarm_available(), 0);
         assert!(host_irq_has_default_handler(OS_IE_V_BLANK));

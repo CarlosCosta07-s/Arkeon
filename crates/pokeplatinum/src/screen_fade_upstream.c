@@ -22,15 +22,3 @@ void Arkeon_Pokeplatinum_ResetScreenFadeUnitGlobals(void)
     memset(&sScreenFadeManager, 0, sizeof(sScreenFadeManager));
 }
 
-/* Narrow regression probes used by the engine's machine-reset test. */
-void Arkeon_Pokeplatinum_ScreenFadeResetProbeSeed(void)
-{
-    sScreenFadeManager.active = TRUE;
-    sScreenFadeManager.savedColor = 0x7FFF;
-}
-
-int Arkeon_Pokeplatinum_ScreenFadeResetProbeIsZero(void)
-{
-    const ScreenFadeManager powerOn = { 0 };
-    return memcmp(&sScreenFadeManager, &powerOn, sizeof(powerOn)) == 0 ? 1 : 0;
-}

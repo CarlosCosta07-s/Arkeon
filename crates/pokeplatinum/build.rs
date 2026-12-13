@@ -7997,8 +7997,6 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/rtc_upstream.c")
         .file("src/brightness_controller_upstream.c")
         .file("src/play_time_upstream.c")
-        // Original screen fade state machine and all Platinum fade algorithms.
-        .file("src/screen_fade_upstream.c")
         .file(out_dir.join("savedata_accessors.c"))
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))
@@ -8044,6 +8042,34 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     }
 
     native_build.compile("arkeon_pokeplatinum");
+
+    // Compile the original fade implementation in its own static archive.
+    // It is intentionally not pulled into active binaries until GX master
+    // brightness, HBlank/VCount and hardware-window providers are implemented.
+    // The warning suppressions are limited to known legacy-source categories;
+    // implicit declarations and all other diagnostics remain errors.
+    let mut screen_fade_build = cc::Build::new();
+    screen_fade_build
+        .file("src/screen_fade_upstream.c")
+        .include("shims")
+        .include(&out_dir)
+        .include(&upstream_include_dir)
+        .include(upstream_root.join("lib/spl/include"))
+        .include(&upstream_source_dir)
+        .std("c11")
+        .warnings(true)
+        .extra_warnings(true)
+        .flag_if_supported("-Werror")
+        .flag_if_supported("-fdata-sections")
+        .flag_if_supported("-ffunction-sections")
+        .flag_if_supported("/Gy")
+        .flag_if_supported("-fms-extensions")
+        .flag_if_supported("-Wno-unused-parameter")
+        .flag_if_supported("-Wno-unused-variable")
+        .flag_if_supported("-Wno-unused-but-set-variable")
+        .flag_if_supported("-Wno-switch")
+        .flag_if_supported("-Wno-microsoft-anon-tag");
+    screen_fade_build.compile("arkeon_screen_fade");
 
     audit_game_opening_link_closure(&out_dir);
 

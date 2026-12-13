@@ -53,4 +53,11 @@ typedef struct MtxFx33 {
     fx32 _22;
 } MtxFx33;
 
+/* NitroSDK fixed-point functions used by screen_fade_funcs.c. */
+fx32 FX_Mul(fx32 left, fx32 right);
+fx32 FX_Div(fx32 numerator, fx32 denominator);
+fx32 FX_Sqrt(fx32 value);
+fx16 FX_SinIdx(int angle);
+fx16 FX_CosIdx(int angle);
+
 #endif

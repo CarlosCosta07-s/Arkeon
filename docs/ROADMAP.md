@@ -1050,10 +1050,15 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 ### Subetapa 1.59 — compilar as transições originais de tela (13/12/2026)
 
 - [x] Incluir `screen_fade.c`, `screen_fade_funcs.c` e seus headers na sincronização sparse da revisão Platinum fixada.
-- [x] Reutilizar o gerador já existente de `generated/fade_types.txt` para produzir o enum `FadeType` no build host.
-- [x] Compilar os dois arquivos originais em uma unidade C host, mantendo no mesmo translation unit a tabela privada de callbacks e o manager original.
-- [x] Classificar a global `sScreenFadeManager` e a tabela `sScreenFadeFuncs`; zerar todo o manager no reset de máquina, inclusive `savedColor`, que o helper de reset interno original não limpa.
-- [x] Adicionar probe de regressão que injeta estado residual no manager e verifica que o reset o devolve integralmente a zero.
+- [x] Reutilizar o gerador existente de `generated/fade_types.txt` para produzir o enum `FadeType` no build host.
+- [x] Compilar os dois arquivos originais juntos em um arquivo estático separado, mantendo a tabela privada de callbacks e o manager originais.
+- [x] Acrescentar as declarações NitroSDK GX/FX necessárias para compilar a unidade sem implementações fictícias.
+- [x] Manter `-Werror`; suprimir somente as categorias de warning legadas identificadas nessa unidade original (`unused-parameter`, `unused-variable`, `unused-but-set-variable` e `switch`).
+- [x] Classificar `sScreenFadeManager` e `sScreenFadeFuncs` na auditoria de globais.
+- [x] Preservar o helper de reset integral do manager, que limpa também `savedColor`.
+- [ ] Conectar o helper ao reset de máquina quando o arquivo puder ser ligado sem dependências GX pendentes.
+- [ ] Implementar providers reais de master brightness, HBlank/VCount e hardware windows; ligar o arquivo no runtime somente depois.
+- [ ] Adicionar teste de reset executável e validação funcional de fade-in/fade-out nos dois ecrãs.
 - [ ] Validar build/testes/Clippy em Linux e Windows, compilação SDL3/OpenGL e cross-compile Android arm64 na CI.
 
-**Limite:** compilar as rotinas originais não significa que uma transição já execute na janela. O caminho ainda depende de SysTask/VBlank, heaps Platinum, serviços de hardware window e providers GX da sessão. Nenhum stub foi criado e `ExecScreenFade` ainda não está conectado ao loop de frames.
+**Limite:** o arquivo de fade é compilado e armazenado separadamente, mas continua deliberadamente fora do caminho de link ativo. As declarações de GX/FX não são implementações nem stubs. `ExecScreenFade` não está ligado ao loop de frames e ainda não há transição de tela funcional para testar.

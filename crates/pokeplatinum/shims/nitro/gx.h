@@ -176,6 +176,8 @@ void G2_BlendNone(void);
 void G2_SetBlendAlpha(int plane1, int plane2, int ev1, int ev2);
 void G2_SetWnd0InsidePlane(int wnd, BOOL effect);
 void G2_SetWnd0Position(int x1, int y1, int x2, int y2);
+void G2_SetWnd1InsidePlane(int wnd, BOOL effect);
+void G2_SetWnd1Position(int x1, int y1, int x2, int y2);
 void G2_SetWndOutsidePlane(int wnd, BOOL effect);
 
 void G2S_BlendNone(void);
@@ -204,6 +206,16 @@ void G2S_SetWnd1InsidePlane(int wnd, BOOL effect);
 void G2S_SetWnd0Position(int x1, int y1, int x2, int y2);
 void G2S_SetWnd1Position(int x1, int y1, int x2, int y2);
 void G2S_SetWndOutsidePlane(int wnd, BOOL effect);
+
+/*
+ * NitroSDK display-state APIs needed by the isolated screen-fade archive.
+ * These declarations are ABI contracts only; runtime providers are still
+ * required before screen_fade can be linked into an active session.
+ */
+void GX_SetMasterBrightness(int brightness);
+void GXS_SetMasterBrightness(int brightness);
+BOOL GX_IsHBlank(void);
+u16 GX_GetVCount(void);
 
 void G3_ViewPort(int x1, int y1, int x2, int y2);
 void G3X_SetShading(int shading);
