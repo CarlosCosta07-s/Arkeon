@@ -30,6 +30,7 @@ pub(crate) unsafe fn reset_platinum_machine_globals() {
     // desvinculados; as memórias de suporte ainda estão vivas.
     unsafe {
         arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas();
+        arkeon_pokeplatinum::system_abi::reset_system_task_manager_bind_callback();
         arkeon_pokeplatinum::machine_reset::reset_unit_globals_for_machine_reset();
         arkeon_pokeplatinum::nitro_overlay::reset_arm9_overlay_table();
     }
