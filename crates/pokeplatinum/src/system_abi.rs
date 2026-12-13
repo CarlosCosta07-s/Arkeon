@@ -1,9 +1,17 @@
 //! Layout and link probes for the original Platinum System object.
 
 use core::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[allow(unsafe_code)]
+/// Host-native callback used by original InitSystem after allocating its four managers.
+pub type SystemTaskManagerBindCallback = unsafe extern "C" fn(*mut c_void) -> i32;
+
+static SYSTEM_TASK_MANAGER_BIND_CALLBACK: AtomicUsize = AtomicUsize::new(0);
 
 #[allow(unsafe_code)]
 unsafe extern "C" {
+    fn Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();
     fn Arkeon_Pokeplatinum_InitSystemEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_InitVramEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_InitKeypadAndTouchpadEntryAddress() -> usize;
@@ -73,102 +81,84 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
     unsafe { Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values.as_mut_ptr()) };
     values
 }
-/// C ABI hook called from the original `InitSystem` after its four task
-/// managers have been allocated and initialized, before VBlank IRQ is enabled.
+/// Registers the engine-owned callback invoked from the original `InitSystem`.
 ///
-/// # Safety
+/// This keeps `arkeon-pokeplatinum` independent of the service crate that
+/// implements the callback; the engine supplies the C ABI function immediately
+/// before invoking `InitSystem`.
+pub fn set_system_task_manager_bind_callback(callback: SystemTaskManagerBindCallback) {
+    SYSTEM_TASK_MANAGER_BIND_CALLBACK.store(callback as usize, Ordering::Release);
+}
+
+/// Clears the engine callback during machine reset after task managers are unbound.
+pub fn reset_system_task_manager_bind_callback() {
+    SYSTEM_TASK_MANAGER_BIND_CALLBACK.store(0, Ordering::Release);
+}
+
+/// Invokes the engine-provided callback from the original C InitSystem hook.
 ///
-/// `system` must point to the live host-native Platinum `System` object whose
-/// four task-manager fields contain initialized, distinct managers backed by
-/// stable memory. The call must be serialized with machine initialization.
+/// Returns zero when no callback has been registered. The C wrapper treats any
+/// result other than one as a fatal boot error.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn Arkeon_Pokeplatinum_BindSystemTaskManagers(system: *mut c_void) -> i32 {
-    // SAFETY: the C caller supplies gSystem immediately after InitSystem has
-    // created and published the four valid manager pointers.
-    unsafe { arkeon_ds_services::sys_task_ffi::Arkeon_BindPlatinumSystemTaskManagers(system) }
+pub extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(
+    system: *mut c_void,
+) -> i32 {
+    let address = SYSTEM_TASK_MANAGER_BIND_CALLBACK.load(Ordering::Acquire);
+    if address == 0 {
+        return 0;
+    }
+
+    // SAFETY: the setter accepts only a function pointer with this exact C ABI.
+    let callback: SystemTaskManagerBindCallback = unsafe { core::mem::transmute(address) };
+    // SAFETY: the registered callback is responsible for validating the live System prefix.
+    unsafe { callback(system) }
 }
 
 #[cfg(test)]
 #[allow(unsafe_code)]
 mod tests {
-    use super::Arkeon_Pokeplatinum_BindSystemTaskManagers;
-    use arkeon_ds_services::sys_task_ffi::{
-        SysTaskManager_GetRequiredSize, SysTaskManager_Init, SysTaskManagerWire,
+    use super::{
+        Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding,
+        reset_system_task_manager_bind_callback, set_system_task_manager_bind_callback,
     };
     use core::ffi::c_void;
-    use std::alloc::{Layout, alloc_zeroed, dealloc};
-    use std::mem::align_of;
-    use std::ptr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
 
-    #[repr(C)]
-    struct SystemTaskBindingFixture {
-        callback_fields: [*mut c_void; 6],
-        manager_fields: [*mut SysTaskManagerWire; 4],
-    }
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    static CALLBACK_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static LAST_SYSTEM_ADDRESS: AtomicUsize = AtomicUsize::new(0);
 
-    struct ManagerBlocks(Vec<(*mut u8, Layout)>);
-
-    impl Drop for ManagerBlocks {
-        fn drop(&mut self) {
-            for (block, layout) in self.0.drain(..) {
-                // SAFETY: each block was allocated with this exact layout and
-                // all global task-manager bindings have been torn down first.
-                unsafe { dealloc(block, layout) };
-            }
-        }
-    }
-
-    struct UnbindOnDrop;
-
-    impl Drop for UnbindOnDrop {
-        fn drop(&mut self) {
-            arkeon_ds_services::sys_task_ffi::Arkeon_UnbindSysTaskManagers();
-        }
+    unsafe extern "C" fn test_task_manager_binder(system: *mut c_void) -> i32 {
+        CALLBACK_CALLS.fetch_add(1, Ordering::Relaxed);
+        LAST_SYSTEM_ADDRESS.store(system as usize, Ordering::Relaxed);
+        i32::from(!system.is_null())
     }
 
     #[test]
-    fn system_init_bridge_binds_the_four_original_task_managers() {
-        let capacities = [160_u32, 32, 32, 4];
-        let mut blocks = ManagerBlocks(Vec::with_capacity(capacities.len()));
-        let mut managers = [ptr::null_mut(); 4];
+    fn original_init_system_hook_uses_engine_supplied_task_manager_binder() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        CALLBACK_CALLS.store(0, Ordering::Relaxed);
+        LAST_SYSTEM_ADDRESS.store(0, Ordering::Relaxed);
+        reset_system_task_manager_bind_callback();
+        set_system_task_manager_bind_callback(test_task_manager_binder);
 
-        for (index, capacity) in capacities.into_iter().enumerate() {
-            let required_size = SysTaskManager_GetRequiredSize(capacity);
-            assert_ne!(required_size, 0);
-            let layout =
-                Layout::from_size_align(required_size as usize, align_of::<SysTaskManagerWire>())
-                    .expect("layout do SysTaskManager original");
-            let block = unsafe { alloc_zeroed(layout) };
-            assert!(!block.is_null());
-            blocks.0.push((block, layout));
+        // SAFETY: the C hook forwards the same live global gSystem address to
+        // the test callback, which only records the pointer and does not dereference it.
+        unsafe { super::Arkeon_Pokeplatinum_RequireSysTaskManagerBinding() };
 
-            managers[index] = unsafe { SysTaskManager_Init(capacity, block.cast()) };
-            assert!(!managers[index].is_null());
-        }
+        assert_eq!(CALLBACK_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            LAST_SYSTEM_ADDRESS.load(Ordering::Relaxed),
+            super::system_address() as usize
+        );
 
-        let mut system = SystemTaskBindingFixture {
-            callback_fields: [ptr::null_mut(); 6],
-            manager_fields: managers,
-        };
-        let _unbind = UnbindOnDrop;
-
-        let result = unsafe {
-            Arkeon_Pokeplatinum_BindSystemTaskManagers(
-                (&mut system as *mut SystemTaskBindingFixture).cast(),
-            )
-        };
-
-        assert_eq!(result, 1);
-        assert_eq!(system.manager_fields, managers);
-        assert!(system.callback_fields.iter().all(|field| field.is_null()));
-
-        arkeon_ds_services::sys_task_ffi::Arkeon_UnbindSysTaskManagers();
-        assert!(
-            system
-                .manager_fields
-                .iter()
-                .all(|manager| manager.is_null())
+        reset_system_task_manager_bind_callback();
+        assert_eq!(
+            Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(core::ptr::null_mut()),
+            0,
+            "a missing engine callback must fail closed"
         );
     }
 }
