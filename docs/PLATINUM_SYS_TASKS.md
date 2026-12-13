@@ -100,14 +100,36 @@ com ownership rastreável. O caminho do `InitSystem` original continua usando
 `Arkeon_BindPlatinumSystemTaskManagers` depois de preencher os campos por suas
 chamadas Nitro originais.
 
-O teste C/Rust agora cobre os dois caminhos: ligação de um `System` já
-preenchido e instalação host-owned em um `System` vazio, incluindo rejeição
-de segunda instalação e limpeza no unbind.
+O teste C/Rust cobre os dois caminhos do bootstrap host: ligação de um
+`System` já preenchido e instalação host-owned em um `System` vazio,
+incluindo rejeição de segunda instalação e limpeza no unbind.
+
+## Binding dentro do InitSystem original
+
+O build host gera `system_without_global.c` a partir da revisão fixada de
+`pret/pokeplatinum` e insere uma única chamada a
+`Arkeon_Pokeplatinum_RequireSysTaskManagerBinding` imediatamente após a
+inicialização dos quatro managers, ainda dentro de `InitSystem` e antes de
+`OS_SetIrqFunction`/habilitação da IRQ VBlank. O helper C chama a ponte Rust
+`Arkeon_BindPlatinumSystemTaskManagers(&gSystem)`, que valida capacidades
+160/32/32/4, alinhamento, arrays internos e identidade distinta. Uma falha
+faz o processo parar por `abort()`; o jogo não continua com wrappers
+globais sem binding.
+
+O teste `system_init_bridge_binds_the_four_original_task_managers` monta os
+quatro managers reais através de `SysTaskManager_Init`, chama a mesma ponte
+C ABI, confirma o binding e verifica que `Arkeon_UnbindSysTaskManagers`
+limpa os campos de `System`.
+
+Os callsites originais permanecem intactos: `VBlankIntr` executa o manager
+VBlank, `DummyVBlankIntr` apenas sinaliza a interrupção e espera DMA, e
+`NitroMain` conserva as passagens main/print/post-VBlank. O hook disponibiliza
+os wrappers antes da primeira IRQ; não cria um dispatcher paralelo.
 
 ## Limites atuais
 
 A ABI validada é host-native. Ela não define um formato fixo de ponteiros ARM32 e não transforma ponteiros de host em endereços guest DS. Os probes CI validam as toolchains desktop e cross-compile Android arm64.
 
-A ponte fecha a fronteira de layout e ownership entre os managers já inicializados e o prefixo de `System`, mas **ainda não é chamada pelo `InitSystem` original compilado**. Também não liga os managers aos callsites originais de `NitroMain`, `VBlankIntr` e `DummyVBlankIntr`. O próximo passo continua sendo integrar `OS_Init`, `OS_AllocFromMainArenaLo` e o dispatcher/interrupt context na ordem de Platinum, e então chamar esta ponte após a inicialização dos quatro managers.
+A ponte já é chamada pelo `InitSystem` original na cópia host gerada pelo build, depois das quatro alocações e antes da habilitação da IRQ VBlank. Isso integra os wrappers C `SysTask_*` aos managers criados pelo próprio jogo. Entretanto, `NitroMain` continua arquivado e não está ligado ao runtime ativo; portanto, os callsites de execução main/print/post-VBlank ainda não foram exercitados em uma sessão real. A próxima etapa é fechar a dependência de serviços de `NitroMain`, ligar sua entrada e validar a sequência com eventos IRQ/VBlank reais. O handler `DummyVBlankIntr` permanece sem executar tarefas VBlank, conforme o upstream.
 
 O modelo Eidos serve para validar o host, o token e o ciclo idle; os contratos de tarefas, capacidades, estados e callsites continuam vindo de Platinum. Nenhum primeiro boot visual é declarado.
