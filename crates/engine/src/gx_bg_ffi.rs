@@ -20,6 +20,18 @@ const MAIN_BLDCNT: u32 = 0x0400_0050;
 const SUB_BLDCNT: u32 = 0x0400_1050;
 const MAIN_MASTER_BRIGHT: u32 = 0x0400_006C;
 const SUB_MASTER_BRIGHT: u32 = 0x0400_106C;
+const MAIN_WIN0H: u32 = 0x0400_0040;
+const MAIN_WIN1H: u32 = 0x0400_0042;
+const MAIN_WININ: u32 = 0x0400_0048;
+const MAIN_WINOUT: u32 = 0x0400_004A;
+const SUB_WIN0H: u32 = 0x0400_1040;
+const SUB_WIN1H: u32 = 0x0400_1042;
+const SUB_WININ: u32 = 0x0400_1048;
+const SUB_WINOUT: u32 = 0x0400_104A;
+const DISPCNT_WINDOW_MASK: u32 = 0x0000_E000;
+const WINDOW_VISIBLE_MASK: i32 = 0x07;
+const WINDOW_REGION_MASK: i32 = 0x3F;
+const WINDOW_EFFECT_MASK: u16 = 0x20;
 const MASTER_BRIGHT_MODE_UP: u16 = 1 << 14;
 const MASTER_BRIGHT_MODE_DOWN: u16 = 2 << 14;
 const BLEND_ALPHA_EFFECT: u16 = 0x0040;
@@ -475,6 +487,93 @@ fn set_master_brightness(address: u32, brightness: i32) {
     }
 }
 
+/// Publica a máscara WIN0/WIN1/OBJ no DISPCNT sem alterar os demais modos.
+fn set_visible_windows(address: u32, window_mask: i32) {
+    if !(0..=WINDOW_VISIBLE_MASK).contains(&window_mask) {
+        record_bg_failure();
+        return;
+    }
+
+    let fields = (window_mask as u32) << 13;
+    if !update_u32(address, |current| {
+        (current & !DISPCNT_WINDOW_MASK) | fields
+    }) {
+        record_bg_failure();
+    }
+}
+
+/// Codifica a posição inclusiva dos limites físicos de uma janela DS.
+fn set_window_position(
+    sub_engine: bool,
+    window: i32,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+) {
+    if !(0..=1).contains(&window) {
+        record_bg_failure();
+        return;
+    }
+
+    let base = if sub_engine { SUB_WIN0H } else { MAIN_WIN0H };
+    let horizontal_address = base + (window as u32 * 2);
+    let vertical_address = horizontal_address + 4;
+    let horizontal = (((x1 as u32) & 0xFF) << 8) | ((x2 as u32) & 0xFF);
+    let vertical = (((y1 as u32) & 0xFF) << 8) | ((y2 as u32) & 0xFF);
+
+    let written = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && write_u16(session, horizontal_address, horizontal as u16)
+            && write_u16(session, vertical_address, vertical as u16)
+    })
+    .unwrap_or(false);
+
+    if !written {
+        record_bg_failure();
+    }
+}
+
+/// Atualiza um dos bytes WININ, preservando a máscara da outra janela.
+fn set_window_inside_plane(sub_engine: bool, window: i32, plane_mask: i32, apply_effect: bool) {
+    if !(0..=1).contains(&window) || !(0..=WINDOW_REGION_MASK).contains(&plane_mask) {
+        record_bg_failure();
+        return;
+    }
+
+    let address = if sub_engine { SUB_WININ } else { MAIN_WININ };
+    let shift = (window as u32) * 8;
+    let byte_mask = (WINDOW_REGION_MASK as u16) << shift;
+    let mut fields = plane_mask as u16;
+    if apply_effect {
+        fields |= WINDOW_EFFECT_MASK;
+    }
+    if !update_u16(address, |current| {
+        (current & !byte_mask) | ((fields & WINDOW_REGION_MASK as u16) << shift)
+    }) {
+        record_bg_failure();
+    }
+}
+
+/// Atualiza somente a região outside do WINOUT, preservando OBJ window.
+fn set_window_outside_plane(sub_engine: bool, plane_mask: i32, apply_effect: bool) {
+    if !(0..=WINDOW_REGION_MASK).contains(&plane_mask) {
+        record_bg_failure();
+        return;
+    }
+
+    let address = if sub_engine { SUB_WINOUT } else { MAIN_WINOUT };
+    let mut fields = plane_mask as u16;
+    if apply_effect {
+        fields |= WINDOW_EFFECT_MASK;
+    }
+    if !update_u16(address, |current| {
+        (current & 0xFF00) | (fields & WINDOW_REGION_MASK as u16)
+    }) {
+        record_bg_failure();
+    }
+}
+
 /// Define o brilho mestre da tela principal (-16 preto, 0 normal, +16 branco).
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetMasterBrightness")]
@@ -487,6 +586,90 @@ pub extern "C" fn gx_set_master_brightness(brightness: i32) {
 #[unsafe(export_name = "GXS_SetMasterBrightness")]
 pub extern "C" fn gxs_set_master_brightness(brightness: i32) {
     set_master_brightness(SUB_MASTER_BRIGHT, brightness);
+}
+
+/// Seleciona as regiões de janela habilitadas no engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetVisibleWnd")]
+pub extern "C" fn gx_set_visible_wnd(window_mask: i32) {
+    set_visible_windows(MAIN_DISPCNT, window_mask);
+}
+
+/// Seleciona as regiões de janela habilitadas no engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_SetVisibleWnd")]
+pub extern "C" fn gxs_set_visible_wnd(window_mask: i32) {
+    set_visible_windows(SUB_DISPCNT, window_mask);
+}
+
+/// Define os planos visíveis dentro da WIN0 principal e a permissão de efeitos.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetWnd0InsidePlane")]
+pub extern "C" fn g2_set_wnd0_inside_plane(plane_mask: i32, apply_effect: i32) {
+    set_window_inside_plane(false, 0, plane_mask, apply_effect != 0);
+}
+
+/// Define os planos visíveis dentro da WIN1 principal e a permissão de efeitos.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetWnd1InsidePlane")]
+pub extern "C" fn g2_set_wnd1_inside_plane(plane_mask: i32, apply_effect: i32) {
+    set_window_inside_plane(false, 1, plane_mask, apply_effect != 0);
+}
+
+/// Define os planos visíveis fora das janelas do engine principal.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetWndOutsidePlane")]
+pub extern "C" fn g2_set_wnd_outside_plane(plane_mask: i32, apply_effect: i32) {
+    set_window_outside_plane(false, plane_mask, apply_effect != 0);
+}
+
+/// Define os planos visíveis dentro da WIN0 secundária e a permissão de efeitos.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetWnd0InsidePlane")]
+pub extern "C" fn g2s_set_wnd0_inside_plane(plane_mask: i32, apply_effect: i32) {
+    set_window_inside_plane(true, 0, plane_mask, apply_effect != 0);
+}
+
+/// Define os planos visíveis dentro da WIN1 secundária e a permissão de efeitos.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetWnd1InsidePlane")]
+pub extern "C" fn g2s_set_wnd1_inside_plane(plane_mask: i32, apply_effect: i32) {
+    set_window_inside_plane(true, 1, plane_mask, apply_effect != 0);
+}
+
+/// Define os planos visíveis fora das janelas do engine secundário.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetWndOutsidePlane")]
+pub extern "C" fn g2s_set_wnd_outside_plane(plane_mask: i32, apply_effect: i32) {
+    set_window_outside_plane(true, plane_mask, apply_effect != 0);
+}
+
+/// Define o retângulo WIN0 do engine principal (coordenadas DS de 8 bits).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetWnd0Position")]
+pub extern "C" fn g2_set_wnd0_position(x1: i32, y1: i32, x2: i32, y2: i32) {
+    set_window_position(false, 0, x1, y1, x2, y2);
+}
+
+/// Define o retângulo WIN1 do engine principal (coordenadas DS de 8 bits).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2_SetWnd1Position")]
+pub extern "C" fn g2_set_wnd1_position(x1: i32, y1: i32, x2: i32, y2: i32) {
+    set_window_position(false, 1, x1, y1, x2, y2);
+}
+
+/// Define o retângulo WIN0 do engine secundário (coordenadas DS de 8 bits).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetWnd0Position")]
+pub extern "C" fn g2s_set_wnd0_position(x1: i32, y1: i32, x2: i32, y2: i32) {
+    set_window_position(true, 0, x1, y1, x2, y2);
+}
+
+/// Define o retângulo WIN1 do engine secundário (coordenadas DS de 8 bits).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G2S_SetWnd1Position")]
+pub extern "C" fn g2s_set_wnd1_position(x1: i32, y1: i32, x2: i32, y2: i32) {
+    set_window_position(true, 1, x1, y1, x2, y2);
 }
 
 /// Configura BLDCNT e BLDALPHA do engine principal com os parâmetros Nitro.
@@ -992,14 +1175,20 @@ mod tests {
 
     use super::{
         FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
-        MAIN_DISPCNT, MAIN_MASTER_BRIGHT, SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE,
-        SUB_BLDCNT, SUB_DISPCNT, SUB_MASTER_BRIGHT, arkeon_gx_read_bg_control,
-        arkeon_gx_set_bg_affine, g2_bg2_mosaic, g2_blend_none, g2_set_bg0_control,
+        MAIN_DISPCNT, MAIN_MASTER_BRIGHT, MAIN_WIN0H, MAIN_WIN1H, MAIN_WININ, MAIN_WINOUT,
+        SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_DISPCNT,
+        SUB_MASTER_BRIGHT, SUB_WIN0H, SUB_WIN1H, SUB_WININ, SUB_WINOUT,
+        arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic, g2_blend_none,
+        g2_set_bg0_control, g2_set_wnd0_inside_plane, g2_set_wnd0_position,
+        g2_set_wnd1_inside_plane, g2_set_wnd1_position, g2_set_wnd_outside_plane,
         g2_set_bg0_offset, g2_set_bg0_priority, g2_set_bg2_control_256x16_palette,
         g2_set_bg2_control_affine, g2_set_bg2_control_text, g2_set_blend_alpha, g2s_blend_none,
         g2s_set_bg1_control, g2s_set_bg1_offset, g2s_set_blend_alpha, gx_bg_api_failure_count,
         gx_set_bg_char_offset, gx_set_bg_screen_offset, gx_set_graphics_mode,
-        gx_set_master_brightness, gxs_set_graphics_mode, gxs_set_master_brightness,
+        gx_set_master_brightness, gx_set_visible_wnd, gxs_set_graphics_mode,
+        gxs_set_master_brightness, gxs_set_visible_wnd, g2s_set_wnd0_inside_plane,
+        g2s_set_wnd0_position, g2s_set_wnd1_inside_plane, g2s_set_wnd1_position,
+        g2s_set_wnd_outside_plane,
     };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
@@ -1103,6 +1292,83 @@ mod tests {
 
         assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), before);
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
+    }
+
+    #[test]
+    fn window_visibility_updates_only_the_dispcnt_window_bits_for_both_engines() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let main_before = 0xA5A5_1234;
+        let sub_before = 0x5A5A_4321;
+        write_guest_u32(GuestAddress::new(MAIN_DISPCNT), main_before);
+        write_guest_u32(GuestAddress::new(SUB_DISPCNT), sub_before);
+
+        gx_set_visible_wnd(0b101);
+        gxs_set_visible_wnd(0b010);
+
+        assert_eq!(
+            read_guest_u32(GuestAddress::new(MAIN_DISPCNT)),
+            (main_before & !0x0000_E000) | (0b101 << 13)
+        );
+        assert_eq!(
+            read_guest_u32(GuestAddress::new(SUB_DISPCNT)),
+            (sub_before & !0x0000_E000) | (0b010 << 13)
+        );
+    }
+
+    #[test]
+    fn window_positions_pack_eight_bit_edges_on_each_engine() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        g2_set_wnd0_position(12, 23, 234, 191);
+        g2s_set_wnd1_position(-1, 256, 300, -2);
+
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WIN0H)), 0x0CEA);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WIN0H + 4)), 0x17BF);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_WIN1H)), 0xFF2C);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_WIN1H + 4)), 0x00FE);
+    }
+
+    #[test]
+    fn window_region_masks_preserve_other_regions_and_effect_permissions() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        write_guest_u16(GuestAddress::new(MAIN_WININ), 0xBEEF);
+        write_guest_u16(GuestAddress::new(SUB_WININ), 0x1234);
+        write_guest_u16(GuestAddress::new(MAIN_WINOUT), 0xCAFE);
+        write_guest_u16(GuestAddress::new(SUB_WINOUT), 0x5678);
+
+        g2_set_wnd0_inside_plane(0x1F, 0);
+        g2s_set_wnd1_inside_plane(0x05, 1);
+        g2_set_wnd_outside_plane(0x20, 0);
+        g2s_set_wnd_outside_plane(0x0B, 1);
+
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WININ)), 0xBE1F);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_WININ)), 0x2534);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WINOUT)), 0xBE20);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_WINOUT)), 0x562B);
+    }
+
+    #[test]
+    fn invalid_window_masks_fail_without_mutating_display_registers() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let before = 0xA55A_3CC3;
+        write_guest_u32(GuestAddress::new(MAIN_DISPCNT), before);
+        write_guest_u16(GuestAddress::new(MAIN_WININ), 0x1234);
+        let failures_before = gx_bg_api_failure_count();
+
+        gx_set_visible_wnd(8);
+        g2_set_wnd0_inside_plane(0x40, 0);
+
+        assert_eq!(read_guest_u32(GuestAddress::new(MAIN_DISPCNT)), before);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WININ)), 0x1234);
+        assert_eq!(gx_bg_api_failure_count(), failures_before + 2);
     }
 
     #[test]
