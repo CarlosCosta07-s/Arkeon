@@ -30,6 +30,7 @@ const SUB_WININ: u32 = 0x0400_1048;
 const SUB_WINOUT: u32 = 0x0400_104A;
 const DISPCNT_WINDOW_MASK: u32 = 0x0000_E000;
 const WINDOW_VISIBLE_MASK: i32 = 0x07;
+const WINDOW_PLANE_MASK: i32 = 0x1F;
 const WINDOW_REGION_MASK: i32 = 0x3F;
 const WINDOW_EFFECT_MASK: u16 = 0x20;
 const MASTER_BRIGHT_MODE_UP: u16 = 1 << 14;
@@ -531,7 +532,7 @@ fn set_window_position(sub_engine: bool, window: i32, x1: i32, y1: i32, x2: i32,
 
 /// Atualiza um dos bytes WININ, preservando a máscara da outra janela.
 fn set_window_inside_plane(sub_engine: bool, window: i32, plane_mask: i32, apply_effect: bool) {
-    if !(0..=1).contains(&window) || !(0..=WINDOW_REGION_MASK).contains(&plane_mask) {
+    if !(0..=1).contains(&window) || !(0..=WINDOW_PLANE_MASK).contains(&plane_mask) {
         record_bg_failure();
         return;
     }
@@ -552,7 +553,7 @@ fn set_window_inside_plane(sub_engine: bool, window: i32, plane_mask: i32, apply
 
 /// Atualiza somente a região outside do WINOUT, preservando OBJ window.
 fn set_window_outside_plane(sub_engine: bool, plane_mask: i32, apply_effect: bool) {
-    if !(0..=WINDOW_REGION_MASK).contains(&plane_mask) {
+    if !(0..=WINDOW_PLANE_MASK).contains(&plane_mask) {
         record_bg_failure();
         return;
     }
@@ -563,7 +564,7 @@ fn set_window_outside_plane(sub_engine: bool, plane_mask: i32, apply_effect: boo
         fields |= WINDOW_EFFECT_MASK;
     }
     if !update_u16(address, |current| {
-        (current & 0xFF00) | (fields & WINDOW_REGION_MASK as u16)
+        (current & !(WINDOW_REGION_MASK as u16)) | (fields & WINDOW_REGION_MASK as u16)
     }) {
         record_bg_failure();
     }
@@ -1338,13 +1339,13 @@ mod tests {
 
         g2_set_wnd0_inside_plane(0x1F, 0);
         g2s_set_wnd1_inside_plane(0x05, 1);
-        g2_set_wnd_outside_plane(0x20, 0);
+        g2_set_wnd_outside_plane(0x10, 1);
         g2s_set_wnd_outside_plane(0x0B, 1);
 
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WININ)), 0xBE1F);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WININ)), 0xBEDF);
         assert_eq!(read_guest_u16(GuestAddress::new(SUB_WININ)), 0x2534);
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WINOUT)), 0xCA20);
-        assert_eq!(read_guest_u16(GuestAddress::new(SUB_WINOUT)), 0x562B);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WINOUT)), 0xCAF0);
+        assert_eq!(read_guest_u16(GuestAddress::new(SUB_WINOUT)), 0x566B);
     }
 
     #[test]
@@ -1358,7 +1359,7 @@ mod tests {
         let failures_before = gx_bg_api_failure_count();
 
         gx_set_visible_wnd(8);
-        g2_set_wnd0_inside_plane(0x40, 0);
+        g2_set_wnd0_inside_plane(0x20, 0);
 
         assert_eq!(read_guest_u32(GuestAddress::new(MAIN_DISPCNT)), before);
         assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WININ)), 0x1234);
