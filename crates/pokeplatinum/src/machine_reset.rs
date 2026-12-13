@@ -43,7 +43,10 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // screen_fade.c: o manager mantém savedColor além do estado das transições.
     ("sScreenFadeManager", UnitGlobalReset::ClearedByMachineReset),
     // Tabela const de callbacks dos algoritmos originais de fade.
-    ("sScreenFadeFuncs", UnitGlobalReset::NeverWrittenInitializedData),
+    (
+        "sScreenFadeFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
     // play_time_manager.c original.
     ("sStarted", UnitGlobalReset::ClearedByMachineReset),
     ("sDummy", UnitGlobalReset::ClearedByMachineReset),

@@ -82,7 +82,10 @@ mod tests {
         assert!(!host_irq_has_default_handler(OS_IE_V_BLANK));
         // Simula estado residual de uma transição de tela da sessão anterior.
         unsafe { Arkeon_Pokeplatinum_ScreenFadeResetProbeSeed() };
-        assert_eq!(unsafe { Arkeon_Pokeplatinum_ScreenFadeResetProbeIsZero() }, 0);
+        assert_eq!(
+            unsafe { Arkeon_Pokeplatinum_ScreenFadeResetProbeIsZero() },
+            0
+        );
 
         // SAFETY: nenhum código C de Platinum executa neste teste e o lock
         // serializa os testes que usam os serviços globais de boot.
