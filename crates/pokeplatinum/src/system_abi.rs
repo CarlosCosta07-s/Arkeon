@@ -73,3 +73,24 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
     unsafe { Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values.as_mut_ptr()) };
     values
 }
+
+
+/// C ABI hook called from the original `InitSystem` after its four task
+/// managers have been allocated and initialized, before VBlank IRQ is enabled.
+///
+/// # Safety
+///
+/// `system` must point to the live host-native Platinum `System` object whose
+/// four task-manager fields contain initialized, distinct managers backed by
+/// stable memory. The call must be serialized with machine initialization.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn Arkeon_Pokeplatinum_BindSystemTaskManagers(
+    system: *mut c_void,
+) -> i32 {
+    // SAFETY: the C caller supplies gSystem immediately after InitSystem has
+    // created and published the four valid manager pointers.
+    unsafe {
+        arkeon_ds_services::sys_task_ffi::Arkeon_BindPlatinumSystemTaskManagers(system)
+    }
+}
