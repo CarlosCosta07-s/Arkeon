@@ -133,7 +133,7 @@ mod tests {
     unsafe extern "C" fn test_task_manager_binder(system: *mut c_void) -> i32 {
         CALLBACK_CALLS.fetch_add(1, Ordering::Relaxed);
         LAST_SYSTEM_ADDRESS.store(system as usize, Ordering::Relaxed);
-        i32::from(!system.is_null())
+        if system.is_null() { 0 } else { 1 }
     }
 
     #[test]
