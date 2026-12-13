@@ -516,8 +516,12 @@ fn set_window_position(
         return;
     }
 
-    let base = if sub_engine { SUB_WIN0H } else { MAIN_WIN0H };
-    let horizontal_address = base + (window as u32 * 2);
+    let (win0h, win1h) = if sub_engine {
+        (SUB_WIN0H, SUB_WIN1H)
+    } else {
+        (MAIN_WIN0H, MAIN_WIN1H)
+    };
+    let horizontal_address = if window == 0 { win0h } else { win1h };
     let vertical_address = horizontal_address + 4;
     let horizontal = (((x1 as u32) & 0xFF) << 8) | ((x2 as u32) & 0xFF);
     let vertical = (((y1 as u32) & 0xFF) << 8) | ((y2 as u32) & 0xFF);
@@ -1349,7 +1353,7 @@ mod tests {
 
         assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WININ)), 0xBE1F);
         assert_eq!(read_guest_u16(GuestAddress::new(SUB_WININ)), 0x2534);
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WINOUT)), 0xBE20);
+        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_WINOUT)), 0xCA20);
         assert_eq!(read_guest_u16(GuestAddress::new(SUB_WINOUT)), 0x562B);
     }
 
