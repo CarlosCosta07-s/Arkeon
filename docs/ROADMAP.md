@@ -1058,7 +1058,8 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Preservar o helper de reset integral do manager, que limpa também `savedColor`.
 - [ ] Conectar o helper ao reset de máquina quando o arquivo puder ser ligado sem dependências GX pendentes.
 - [x] Implementar providers reais de master brightness (subetapa 1.60) e dos registradores WIN0/WIN1 (subetapa 1.61).
-- [ ] Implementar providers reais de HBlank/VCount/IRQ e conectar a fila VBlank (`SysTask_ExecuteAfterVBlank`) ao scheduler do runtime antes de ligar o arquivo no loop.
+- [ ] Ligar `Arkeon_BindPlatinumSystemTaskManagers` ao `InitSystem` original e executar os quatro gerenciadores nos callsites originais de `NitroMain`/ `VBlankIntr`/ `DummyVBlankIntr`, respeitando que o handler Dummy não executa tarefas VBlank.
+- [ ] Implementar e despachar HBlank/VCount/IRQ reais; só então ativar as solicitações adiadas das janelas no fluxo do jogo.
 - [ ] Adicionar teste de reset executável e validação funcional de fade-in/fade-out nos dois ecrãs.
 - [ ] Validar build/testes/Clippy em Linux e Windows, compilação SDL3/OpenGL e cross-compile Android arm64 na CI.
 
@@ -1087,7 +1088,8 @@ Limite: os providers escrevem os registradores reais do modelo guest, e o render
 - [x] Adicionar quatro testes sintéticos: seleção de janelas e preservação de `DISPCNT`; packing de coordenadas nos dois engines; máscaras/efeitos e preservação das regiões; rejeição de máscaras inválidas sem mutação.
 - [ ] Validar `cargo fmt`, `cargo test --workspace`, Clippy e CI Linux/Windows/SDL3/OpenGL/Android arm64 para esta revisão.
 - [ ] Reexecutar a auditoria de símbolos do arquivo estático original e classificar os providers de janela agora resolvidos.
-- [ ] Implementar o dispatcher VBlank de `SysTask_ExecuteAfterVBlank` e os serviços HBlank/VCount/IRQ antes de conectar `hardware_window.c`/`screen_fade.c` ao runtime original.
+- [ ] Integrar o wrapper já existente `SysTask_ExecuteAfterVBlank` ao binding e aos callsites originais de `InitSystem`, `VBlankIntr`, `DummyVBlankIntr` e `NitroMain`, mantendo a execução no contexto correto de cada gerenciador.
+- [ ] Implementar e despachar HBlank/VCount/IRQ reais antes de conectar `hardware_window.c`/`screen_fade.c` ao runtime original.
 
 Referências: Eidos `main` HEAD `c2624cf264163c4746adf4f370f443485cc692a9`, consultado em 13/12/2026 (`docs/engine-2d.md`, `engine/g2d/window.c`); contrato de callsites do código autorizado de Platinum na revisão fixada `79f40c44924565dc1e88a498db9728f633dabe01`. Nenhum código do Eidos, ROM ou asset foi incorporado.
 
