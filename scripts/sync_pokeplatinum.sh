@@ -140,8 +140,12 @@ printf '%s\n' \
     '/include/timer.h' \
     '/include/play_time_manager.h' \
     '/include/brightness_controller.h' \
+    '/include/screen_fade.h' \
+    '/include/screen_fade_funcs.h' \
     '/src/play_time_manager.c' \
     '/src/brightness_controller.c' \
+    '/src/screen_fade.c' \
+    '/src/screen_fade_funcs.c' \
     '/src/game_version.c' \
     '/src/charcode_util.c' \
     '/src/easy_chat_sentence.c' \
@@ -356,8 +360,12 @@ for path in \
     include/timer.h \
     include/play_time_manager.h \
     include/brightness_controller.h \
+    include/screen_fade.h \
+    include/screen_fade_funcs.h \
     src/play_time_manager.c \
     src/brightness_controller.c \
+    src/screen_fade.c \
+    src/screen_fade_funcs.c \
     src/game_version.c \
     src/charcode_util.c \
     src/easy_chat_sentence.c \

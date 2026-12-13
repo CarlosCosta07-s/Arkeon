@@ -6906,8 +6906,12 @@ fn main() {
         upstream_source_dir.join("play_time.c"),
         upstream_source_dir.join("play_time_manager.c"),
         upstream_source_dir.join("brightness_controller.c"),
+        upstream_source_dir.join("screen_fade.c"),
+        upstream_source_dir.join("screen_fade_funcs.c"),
         upstream_include_dir.join("play_time_manager.h"),
         upstream_include_dir.join("brightness_controller.h"),
+        upstream_include_dir.join("screen_fade.h"),
+        upstream_include_dir.join("screen_fade_funcs.h"),
         upstream_include_dir.join("savedata.h"),
         upstream_include_dir.join("savedata_misc.h"),
         upstream_include_dir.join("constants/tv_broadcast.h"),
@@ -7993,6 +7997,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/rtc_upstream.c")
         .file("src/brightness_controller_upstream.c")
         .file("src/play_time_upstream.c")
+        // Original screen fade state machine and all Platinum fade algorithms.
+        .file("src/screen_fade_upstream.c")
         .file(out_dir.join("savedata_accessors.c"))
         .file("src/scene_state_upstream.c")
         .file(out_dir.join("platinum_rng_upstream.c"))

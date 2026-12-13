@@ -40,6 +40,10 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // brightness_controller.c original: transições das telas superior e inferior.
     ("controllerMain", UnitGlobalReset::ClearedByMachineReset),
     ("controllerSub", UnitGlobalReset::ClearedByMachineReset),
+    // screen_fade.c: o manager mantém savedColor além do estado das transições.
+    ("sScreenFadeManager", UnitGlobalReset::ClearedByMachineReset),
+    // Tabela const de callbacks dos algoritmos originais de fade.
+    ("sScreenFadeFuncs", UnitGlobalReset::NeverWrittenInitializedData),
     // play_time_manager.c original.
     ("sStarted", UnitGlobalReset::ClearedByMachineReset),
     ("sDummy", UnitGlobalReset::ClearedByMachineReset),
@@ -266,6 +270,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetScreenFadeUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
@@ -294,6 +299,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
+        Arkeon_Pokeplatinum_ResetScreenFadeUnitGlobals();
         Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
         Arkeon_Pokeplatinum_ResetSceneStateUnitGlobals();
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();

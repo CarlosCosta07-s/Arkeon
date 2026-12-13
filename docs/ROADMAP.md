@@ -1045,3 +1045,15 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - comunicação e erros: `CommSys_Update`, quatro `CommManager_*`, `NetworkError_DisplayNetworkError`, `sub_02038FFC`, `sub_02039A64`, `sub_0209A74C`.
 
 **Próxima tarefa:** `screen_fade.c` + `screen_fade_funcs.c`, depois os caminhos Corrupt/Error de `SaveData_Init`. `NitroMain` continua não ligado nem executado.
+
+
+### Subetapa 1.59 — compilar as transições originais de tela (13/12/2026)
+
+- [x] Incluir `screen_fade.c`, `screen_fade_funcs.c` e seus headers na sincronização sparse da revisão Platinum fixada.
+- [x] Reutilizar o gerador já existente de `generated/fade_types.txt` para produzir o enum `FadeType` no build host.
+- [x] Compilar os dois arquivos originais em uma unidade C host, mantendo no mesmo translation unit a tabela privada de callbacks e o manager original.
+- [x] Classificar a global `sScreenFadeManager` e a tabela `sScreenFadeFuncs`; zerar todo o manager no reset de máquina, inclusive `savedColor`, que o helper de reset interno original não limpa.
+- [x] Adicionar probe de regressão que injeta estado residual no manager e verifica que o reset o devolve integralmente a zero.
+- [ ] Validar build/testes/Clippy em Linux e Windows, compilação SDL3/OpenGL e cross-compile Android arm64 na CI.
+
+**Limite:** compilar as rotinas originais não significa que uma transição já execute na janela. O caminho ainda depende de SysTask/VBlank, heaps Platinum, serviços de hardware window e providers GX da sessão. Nenhum stub foi criado e `ExecScreenFade` ainda não está conectado ao loop de frames.
