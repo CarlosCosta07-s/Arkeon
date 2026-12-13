@@ -1054,7 +1054,7 @@ O callback async do Nitro é concluído inline no backend host. O probe cobre o 
 - [x] Compilar `screen_fade.c`, `screen_fade_funcs.c` e `hardware_window.c` originais no mesmo arquivo estático separado; a camada de janelas continua usando a fila `SysTask_ExecuteAfterVBlank` original.
 - [x] Acrescentar as declarações NitroSDK GX/FX necessárias para compilar a unidade sem implementações fictícias.
 - [x] Manter `-Werror`; suprimir somente as categorias de warning legadas identificadas nessa unidade original (`unused-parameter`, `unused-variable`, `unused-but-set-variable` e `switch`).
-- [x] Classificar `sScreenFadeManager` e `sScreenFadeFuncs` na auditoria de globais.
+- [x] Classificar `sScreenFadeManager`, `sScreenFadeFuncs` e os 12 objetos locais `v1` como dados parcialmente reinicializados pelos fluxos originais antes de uso.
 - [x] Preservar o helper de reset integral do manager, que limpa também `savedColor`.
 - [ ] Conectar o helper ao reset de máquina quando o arquivo puder ser ligado sem dependências GX pendentes.
 - [ ] Implementar providers reais de master brightness, HBlank/VCount e hardware windows; ligar o arquivo no runtime somente depois.

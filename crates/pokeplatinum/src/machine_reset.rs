@@ -28,6 +28,9 @@ pub enum UnitGlobalReset {
     /// O próprio código original reinicializa a variável antes de cada uso;
     /// nenhuma rotina lê um valor anterior à sua escrita.
     ReinitializedByOriginalCodeBeforeUse,
+    /// Dados estáticos locais: o código original atualiza campos de ponteiro
+    /// antes de usá-los, enquanto os demais campos conservam o initializer.
+    PartiallyReinitializedByOriginalCodeBeforeUse,
 }
 
 /// Globais graváveis definidas pelas unidades C desta crate, por símbolo.
@@ -43,6 +46,21 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // screen_fade.c: manager do arquivo isolado; o reset helper já existe,
     // mas só será chamado ao ativar o módulo após a integração dos providers GX.
     ("sScreenFadeManager", UnitGlobalReset::ClearedByMachineReset),
+    // screen_fade_funcs.c: 12 objetos locais v1 persistentes. Cada algoritmo
+    // reatribui o ponteiro de tabela antes da rotina consumidora; os outros
+    // campos conservam os initializers da revisão original.
+    ("v1.1", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.11", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.3", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.35", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.37", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.39", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.41", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.45", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.47", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.49", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.51", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
+    ("v1.9", UnitGlobalReset::PartiallyReinitializedByOriginalCodeBeforeUse),
     // Tabela const de callbacks dos algoritmos originais de fade.
     (
         "sScreenFadeFuncs",
