@@ -495,22 +495,13 @@ fn set_visible_windows(address: u32, window_mask: i32) {
     }
 
     let fields = (window_mask as u32) << 13;
-    if !update_u32(address, |current| {
-        (current & !DISPCNT_WINDOW_MASK) | fields
-    }) {
+    if !update_u32(address, |current| (current & !DISPCNT_WINDOW_MASK) | fields) {
         record_bg_failure();
     }
 }
 
 /// Codifica a posição inclusiva dos limites físicos de uma janela DS.
-fn set_window_position(
-    sub_engine: bool,
-    window: i32,
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-) {
+fn set_window_position(sub_engine: bool, window: i32, x1: i32, y1: i32, x2: i32, y2: i32) {
     if !(0..=1).contains(&window) {
         record_bg_failure();
         return;
@@ -1181,18 +1172,17 @@ mod tests {
         FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
         MAIN_DISPCNT, MAIN_MASTER_BRIGHT, MAIN_WIN0H, MAIN_WIN1H, MAIN_WININ, MAIN_WINOUT,
         SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_DISPCNT,
-        SUB_MASTER_BRIGHT, SUB_WIN0H, SUB_WIN1H, SUB_WININ, SUB_WINOUT,
-        arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic, g2_blend_none,
-        g2_set_bg0_control, g2_set_wnd0_inside_plane, g2_set_wnd0_position,
-        g2_set_wnd1_inside_plane, g2_set_wnd1_position, g2_set_wnd_outside_plane,
+        SUB_MASTER_BRIGHT, SUB_WIN0H, SUB_WIN1H, SUB_WININ, SUB_WINOUT, arkeon_gx_read_bg_control,
+        arkeon_gx_set_bg_affine, g2_bg2_mosaic, g2_blend_none, g2_set_bg0_control,
         g2_set_bg0_offset, g2_set_bg0_priority, g2_set_bg2_control_256x16_palette,
-        g2_set_bg2_control_affine, g2_set_bg2_control_text, g2_set_blend_alpha, g2s_blend_none,
-        g2s_set_bg1_control, g2s_set_bg1_offset, g2s_set_blend_alpha, gx_bg_api_failure_count,
-        gx_set_bg_char_offset, gx_set_bg_screen_offset, gx_set_graphics_mode,
-        gx_set_master_brightness, gx_set_visible_wnd, gxs_set_graphics_mode,
-        gxs_set_master_brightness, gxs_set_visible_wnd, g2s_set_wnd0_inside_plane,
-        g2s_set_wnd0_position, g2s_set_wnd1_inside_plane, g2s_set_wnd1_position,
-        g2s_set_wnd_outside_plane,
+        g2_set_bg2_control_affine, g2_set_bg2_control_text, g2_set_blend_alpha,
+        g2_set_wnd_outside_plane, g2_set_wnd0_inside_plane, g2_set_wnd0_position,
+        g2_set_wnd1_inside_plane, g2_set_wnd1_position, g2s_blend_none, g2s_set_bg1_control,
+        g2s_set_bg1_offset, g2s_set_blend_alpha, g2s_set_wnd_outside_plane,
+        g2s_set_wnd0_inside_plane, g2s_set_wnd0_position, g2s_set_wnd1_inside_plane,
+        g2s_set_wnd1_position, gx_bg_api_failure_count, gx_set_bg_char_offset,
+        gx_set_bg_screen_offset, gx_set_graphics_mode, gx_set_master_brightness,
+        gx_set_visible_wnd, gxs_set_graphics_mode, gxs_set_master_brightness, gxs_set_visible_wnd,
     };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
