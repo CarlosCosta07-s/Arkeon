@@ -17,6 +17,7 @@ Abrir o Arkeon no PC, selecionar uma cópia local suportada de Pokémon Platinum
 | Motores 2D/3D | Componentes genéricos MIT selecionados do Eidos compilam no crate `arkeon-eidos-native`; bridges consomem estado guest de Platinum. | Validar cenas reais e fechar os estados/opcodes ainda ausentes. |
 | Áudio | Sessão host pode processar dados SDAT. | Conectar as chamadas originais do driver de áudio e a saída do dispositivo PC. |
 | Código de jogo | `NitroMain` e `InitSystem` originais estão disponíveis no build host; `InitSystem` já é chamado pelo caminho de diagnóstico. | Fechar símbolos e dependências do fluxo, manter o runtime persistente e chamar NitroMain de verdade. |
+| Comunicação offline | `platinum_offline_ffi.rs` fornece somente os estados do caminho sem CommManager: frame pode avançar, reset de comunicação concluído e Wi-Fi desconectado. Os hooks de tampa não interferem no input por eventos do host. | Isso não implementa DWC/WFC, rede local ou matchmaking; substituir os serviços quando houver uma sessão de comunicação real. |
 | Aplicações/overlays | Catálogo e loader Platinum existem; há testes para caminhos isolados. | Registrar e executar os overlays exigidos pelo fluxo de abertura/título, com dependências reais. |
 | Save e dados | Leitores e partes dos serviços de save/NitroFS já estão integrados. | Fechar a inicialização original para save vazio/válido e ligar tudo à sessão NitroMain. |
 
@@ -34,6 +35,7 @@ O executável `arkeon-window-host` ainda é um diagnóstico de plataforma: abre 
 
 - Reexecutar a auditoria atual de símbolos alcançáveis a partir de `NitroMain`; classificar provedores existentes, serviços faltantes e referências opcionais.
 - Resolver somente dependências necessárias ao caminho inicial, com implementações reais e contratos testados.
+- Manter explícita a execução offline do PC: os exports de estado sem CommManager não podem ser tratados como conectividade; DWC/WFC e serviços de rede permanecem fora do escopo até terem implementação real.
 - Completar o caminho de SaveData para os estados necessários ao boot e registrar os overlays de abertura/título efetivamente compilados.
 - Preservar o runtime, a sessão guest e o NitroFS durante toda a execução; nenhum ponteiro C pode sobreviver ao teardown de seu backing.
 
