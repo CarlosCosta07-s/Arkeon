@@ -1101,8 +1101,8 @@ Limite: os providers gravam os registradores da sessão guest e o renderer host 
 
 ## Subetapa 1.62 — providers de leitura/controle DISPSTAT e VCOUNT (13/12/2026)
 
-- [x] Implementar `GX_HBlankIntr` e `GX_VBlankIntr` sobre os bits HBI/VBI de `DISPSTAT`, preservando os demais campos e retornando o estado anterior no formato NitroSDK.
-- [x] Implementar `GX_IsHBlank` e `GX_GetVCount` como leituras dos bits HBLK e do registrador VCOUNT da sessão ARM9.
+- [x] Implementar `GX_HBlankIntr` e `GX_VBlankIntr` em `platinum_gx_ffi`, no binding usado pelo boot original, sobre os bits HBI/VBI de `DISPSTAT`, preservando os demais campos e retornando o estado anterior no formato NitroSDK.
+- [x] Implementar `GX_IsHBlank` e `GX_GetVCount` no mesmo binding como leituras dos bits HBLK e do registrador VCOUNT da sessão ARM9.
 - [x] Alinhar as declarações C de `GX_HBlankIntr`, `GX_VBlankIntr`, `GX_IsHBlank` e `GX_GetVCount` às assinaturas inteiras do NitroSDK.
 - [x] Adicionar testes sintéticos para preservação de bits/retorno anterior das IRQs e leitura do estado HBlank/VCOUNT previamente escrito no MMIO.
 - [ ] Validar workspace tests, Clippy, Linux/Windows e compilação SDL3/OpenGL para esta revisão.
