@@ -254,3 +254,9 @@ Os bytes CPR, PPR e PLY do INFO SEQ e o valor explícito do SSEQ C6 são preserv
 - `libraries/math/src/dgt.c::MATH_CalcMD5` chama MD5_Init, MD5_Update e MD5_GetHash sobre os 32 bytes recebidos.
 - Arkeon implementa o MD5 de forma própria em Rust para o payload fixo de oito words e preserva a serialização little-endian do DS. O teste usa o vetor dos bytes `00..1F` e confere o digest `b4ffcb23737cec315a4a4d1aa2a620ce`, resultando em `preSize=240`.
 - Limite: o coletor OS_GetLowEntropyData ainda não está conectado. Não substituir as entradas físicas/NVRAM ausentes por constantes ou por MAC de host; enquanto faltarem as fontes corretas, o diagnóstico usa `preSize=0` declarado como não autêntico.
+
+## DISPSTAT/VCOUNT e temporização de scanlines
+
+- [GBATEK — Nintendo DS Technical Info](https://mgba-emu.github.io/gbatek/) documenta 355 dots por scanline, 256 dots visíveis, 263 linhas por frame, VBlank de status nas linhas 192–261 (não na linha 262), HBlank em todas as linhas, incluindo VBlank, e VCOUNT/LYC com nove bits.
+- O mesmo material descreve DISPSTAT[0..2] como flags de status somente leitura, DISPSTAT[3..5] como enables VBlank/HBlank/VCount e o comparador LYC em DISPSTAT[15:8] + [7]. DISPSTAT/VCOUNT são portas do engine principal; não há um conjunto independente equivalente para o engine B.
+- Arkeon implementa esses contratos em `DsDisplayMemory::update_scanline_timing`, `GuestMemorySession::update_display_timing` e `GameRuntime::update_platinum_display_timing`. As funções são próprias; nenhuma rotina ou código de GBATEK/libnds foi copiada.
