@@ -1256,12 +1256,12 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
-        DISPSTAT_HBI_MASK, DISPSTAT_VBI_MASK, DISPSTAT_HBLK_MASK, MAIN_DISPCNT,
-        MAIN_DISPSTAT, MAIN_MASTER_BRIGHT, MAIN_VCOUNT, MAIN_WIN0H, MAIN_WININ, MAIN_WINOUT,
-        SUB_BG_AFFINE_BASE, SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_DISPCNT,
-        SUB_MASTER_BRIGHT, SUB_WIN1H, SUB_WININ, SUB_WINOUT, VCOUNT_MASK,
-        arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic,
+        DISPSTAT_HBI_MASK, DISPSTAT_HBLK_MASK, DISPSTAT_VBI_MASK, FX32_ONE, MAIN_BG_AFFINE_BASE,
+        MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT, MAIN_DISPCNT, MAIN_DISPSTAT,
+        MAIN_MASTER_BRIGHT, MAIN_VCOUNT, MAIN_WIN0H, MAIN_WININ, MAIN_WINOUT, SUB_BG_AFFINE_BASE,
+        SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_DISPCNT, SUB_MASTER_BRIGHT, SUB_WIN1H,
+        SUB_WININ, SUB_WINOUT, VCOUNT_MASK, arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine,
+        g2_bg2_mosaic,
         g2_blend_none, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2_set_blend_alpha, g2_set_wnd_outside_plane, g2_set_wnd0_inside_plane,
