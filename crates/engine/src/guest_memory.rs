@@ -18,7 +18,8 @@ use arkeon_ds_services::geometry_fifo::{
 };
 
 use arkeon_ds_services::{
-    DsDisplayMemory, DsDisplayMemorySnapshot, DsDmaRegisterFile, DsInputDevice, DsInputError,
+    DsDisplayMemory, DsDisplayMemorySnapshot, DsDisplayTimingError, DsDisplayTimingEvents,
+    DsDmaRegisterFile, DsInputDevice, DsInputError,
     DsInputSnapshot, DsInputState, DsSharedWram, DsTouchCalibration, DsTouchPoint,
     DsVramExclusiveLocks, DsVramMemory, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS,
     HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
@@ -2092,6 +2093,19 @@ impl GuestMemorySession {
     #[must_use]
     pub const fn display_memory_snapshot(&self) -> DsDisplayMemorySnapshot {
         self.display_memory.snapshot()
+    }
+
+    /// Atualiza DISPSTAT/VCOUNT com a posição temporal do display principal.
+    ///
+    /// O retorno informa quais bordas ocorreram e quais IRQs foram habilitadas
+    /// no próprio DISPSTAT. O chamador entrega as IRQs ao dispatcher do runtime;
+    /// esta operação não executa handlers C sob o borrow da memória guest.
+    pub fn update_display_timing(
+        &mut self,
+        line: u16,
+        dot: u16,
+    ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
+        self.display_memory.update_scanline_timing(line, dot)
     }
 
     /// Snapshot dos registradores de controle 3D (0x04000330..0x040003FF).
@@ -5330,6 +5344,87 @@ mod tests {
         assert_eq!(&snapshot.palette_ram()[0x10..0x12], &[0x21, 0x22]);
         assert_eq!(&snapshot.oam()[0x20..0x24], &[0x31, 0x32, 0x33, 0x34]);
         assert!(snapshot.generation() >= 4);
+    }
+
+    #[test]
+    fn session_publishes_dispstat_vcount_and_enabled_scanline_irq_edges() {
+        use arkeon_ds_services::{
+            DISPSTAT_HBLANK_IRQ_ENABLE, DISPSTAT_VBLANK_IRQ_ENABLE,
+            DISPSTAT_VCOUNT_IRQ_ENABLE,
+        };
+
+        const DISPSTAT: u32 = 0x0400_0004;
+        const VCOUNT: u32 = 0x0400_0006;
+        let mut session = GuestMemorySession::new(32, 16);
+        let compare_line = 42_u16;
+        let config = (compare_line << 8)
+            | DISPSTAT_HBLANK_IRQ_ENABLE
+            | DISPSTAT_VBLANK_IRQ_ENABLE
+            | DISPSTAT_VCOUNT_IRQ_ENABLE;
+        session
+            .write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPSTAT),
+                config,
+            )
+            .expect("configurar DISPSTAT por MMIO");
+
+        let before_hblank = session
+            .update_display_timing(41, 255)
+            .expect("publicar posição visível");
+        assert!(!before_hblank.hblank_irq_requested);
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(VCOUNT))
+                .unwrap(),
+            41
+        );
+
+        let hblank = session
+            .update_display_timing(41, 256)
+            .expect("iniciar HBlank");
+        assert!(hblank.hblank_irq_requested);
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT))
+                .unwrap()
+                & 0x0002,
+            0x0002
+        );
+
+        let vcount = session
+            .update_display_timing(42, 0)
+            .expect("comparar VCOUNT/LYC");
+        assert!(vcount.vcount_irq_requested);
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(VCOUNT))
+                .unwrap(),
+            compare_line
+        );
+
+        let vblank = session
+            .update_display_timing(192, 0)
+            .expect("iniciar VBlank");
+        assert!(vblank.vblank_irq_requested);
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT))
+                .unwrap()
+                & 0x0001,
+            0x0001
+        );
+
+        session
+            .update_display_timing(262, 0)
+            .expect("encerrar VBlank");
+        assert_eq!(
+            session
+                .read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT))
+                .unwrap()
+                & 0x0001,
+            0
+        );
     }
 
     #[test]
