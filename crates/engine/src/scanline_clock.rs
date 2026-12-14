@@ -29,8 +29,7 @@ pub const SYSTEM_CYCLES_PER_DOT: u64 = 6;
 pub const CYCLES_PER_SCANLINE: u64 = DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
 
 /// Ciclo dentro da scanline em que o HBlank começa.
-pub const HBLANK_START_CYCLE: u64 =
-    VISIBLE_DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
+pub const HBLANK_START_CYCLE: u64 = VISIBLE_DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
 
 /// Erros ao consultar a fase de scanline a partir do relógio monotônico.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,10 +129,7 @@ impl ScanlineClock {
     ///
     /// O estado deriva da distância absoluta à época, não da quantidade de
     /// chamadas; perder uma amostra não altera a fase das próximas.
-    pub fn position(
-        &mut self,
-        now_nanos: u64,
-    ) -> Result<ScanlinePosition, ScanlineClockError> {
+    pub fn position(&mut self, now_nanos: u64) -> Result<ScanlinePosition, ScanlineClockError> {
         let total_cycles = self.cycles_at(now_nanos)?;
         let frame_cycles = total_cycles % u128::from(CLOCKS_PER_FRAME);
         let frame = total_cycles / u128::from(CLOCKS_PER_FRAME);
@@ -180,17 +176,15 @@ impl ScanlineClock {
         let target_frame = target_cycles / u128::from(CLOCKS_PER_FRAME);
         let target_frame_cycles = target_cycles % u128::from(CLOCKS_PER_FRAME);
         let target_line = target_frame_cycles / u128::from(CYCLES_PER_SCANLINE);
-        let target_frame = u64::try_from(target_frame)
-            .map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
+        let target_frame =
+            u64::try_from(target_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
         let target_line = u16::try_from(target_line).expect("263 scanlines cabem em u16");
 
-        let _ = u64::try_from(current_frame)
-            .map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
+        let _ =
+            u64::try_from(current_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
 
-        let elapsed_deadline_nanos = div_ceil(
-            target_cycles * 1_000_000_000,
-            u128::from(SYSTEM_CLOCK_HZ),
-        );
+        let elapsed_deadline_nanos =
+            div_ceil(target_cycles * 1_000_000_000, u128::from(SYSTEM_CLOCK_HZ));
         let deadline = u128::from(self.epoch_nanos) + elapsed_deadline_nanos;
         let deadline_nanos =
             u64::try_from(deadline).map_err(|_| ScanlineClockError::DeadlineOverflow)?;
@@ -229,8 +223,8 @@ fn div_ceil(numerator: u128, denominator: u128) -> u128 {
 #[cfg(test)]
 mod tests {
     use super::{
-        CYCLES_PER_SCANLINE, HBLANK_START_CYCLE, SCANLINES_PER_FRAME, ScanlineClock,
-        ScanlineClockError, ScanlineEdge, SYSTEM_CYCLES_PER_DOT, VISIBLE_DOTS_PER_SCANLINE,
+        CYCLES_PER_SCANLINE, HBLANK_START_CYCLE, SCANLINES_PER_FRAME, SYSTEM_CYCLES_PER_DOT,
+        ScanlineClock, ScanlineClockError, ScanlineEdge, VISIBLE_DOTS_PER_SCANLINE,
         VISIBLE_SCANLINES_PER_FRAME,
     };
     use crate::frame_clock::{CLOCKS_PER_FRAME, SYSTEM_CLOCK_HZ};
@@ -238,8 +232,7 @@ mod tests {
     fn nanos_at_cycle(cycles: u64) -> u64 {
         let numerator = u128::from(cycles) * 1_000_000_000;
         let denominator = u128::from(SYSTEM_CLOCK_HZ);
-        u64::try_from(numerator / denominator + u128::from(numerator % denominator != 0))
-            .unwrap()
+        u64::try_from(numerator / denominator + u128::from(numerator % denominator != 0)).unwrap()
     }
 
     #[test]
@@ -270,9 +263,7 @@ mod tests {
     #[test]
     fn hblank_begins_after_256_visible_dots() {
         let mut clock = ScanlineClock::new(0);
-        let position = clock
-            .position(nanos_at_cycle(HBLANK_START_CYCLE))
-            .unwrap();
+        let position = clock.position(nanos_at_cycle(HBLANK_START_CYCLE)).unwrap();
         assert_eq!(position.line, 0);
         assert_eq!(position.dot, 256);
         assert!(position.hblank);
@@ -309,7 +300,10 @@ mod tests {
         let line_start = clock.next_deadline(hblank.deadline_nanos).unwrap();
         assert_eq!(line_start.edge, ScanlineEdge::ScanlineStart);
         assert_eq!((line_start.frame, line_start.line), (0, 1));
-        assert_eq!(line_start.deadline_nanos, nanos_at_cycle(CYCLES_PER_SCANLINE));
+        assert_eq!(
+            line_start.deadline_nanos,
+            nanos_at_cycle(CYCLES_PER_SCANLINE)
+        );
     }
 
     #[test]
