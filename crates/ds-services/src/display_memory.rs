@@ -281,8 +281,7 @@ fn advance_scanline_counters(
             (None, None) => {}
         }
 
-        vcount_match_started |=
-            last_scanline_vcount_hit(vcount, compare, remaining).is_some();
+        vcount_match_started |= last_scanline_vcount_hit(vcount, compare, remaining).is_some();
     }
 
     ScanlineCounterAdvance {
@@ -539,13 +538,8 @@ impl DsDisplayMemory {
                 } else {
                     None
                 };
-                let advanced = advance_scanline_counters(
-                    vcount,
-                    pending_write,
-                    transitions,
-                    compare,
-                    vblank,
-                );
+                let advanced =
+                    advance_scanline_counters(vcount, pending_write, transitions, compare, vblank);
                 vcount = advanced.vcount;
                 vblank = advanced.vblank;
                 vblank_started = advanced.vblank_started;
@@ -905,7 +899,15 @@ mod tests {
 
         let starts = [0, 1, 41, 191, 192, 193, 260, 261, 262, 263, 264, 510, 511];
         let compares = [0, 1, 42, 191, 192, 260, 262, 263, 511];
-        let writes = [None, Some(0), Some(192), Some(210), Some(262), Some(263), Some(511)];
+        let writes = [
+            None,
+            Some(0),
+            Some(192),
+            Some(210),
+            Some(262),
+            Some(263),
+            Some(511),
+        ];
         let steps = [0, 1, 2, 3, 191, 192, 261, 262, 263, 264, 511, 512, 1_024];
 
         for start in starts {
@@ -1102,24 +1104,42 @@ mod tests {
         );
 
         let mut outside_window = DsDisplayMemory::new();
-        outside_window.update_scanline_timing_at_cycle(0, 191, 0).unwrap();
-        assert!(outside_window.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &210_u16.to_le_bytes()));
-        outside_window.update_scanline_timing_at_cycle(0, 192, 0).unwrap();
+        outside_window
+            .update_scanline_timing_at_cycle(0, 191, 0)
+            .unwrap();
+        assert!(
+            outside_window.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &210_u16.to_le_bytes())
+        );
+        outside_window
+            .update_scanline_timing_at_cycle(0, 192, 0)
+            .unwrap();
         let unchanged = u16::from_le_bytes([
             outside_window.snapshot().main_registers()[6],
             outside_window.snapshot().main_registers()[7],
         ]);
-        assert_eq!(unchanged, 192, "escrita fora da janela 202..212 deve ser ignorada");
+        assert_eq!(
+            unchanged, 192,
+            "escrita fora da janela 202..212 deve ser ignorada"
+        );
 
         let mut invalid_target = DsDisplayMemory::new();
-        invalid_target.update_scanline_timing_at_cycle(0, 202, 0).unwrap();
-        assert!(invalid_target.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &250_u16.to_le_bytes()));
-        invalid_target.update_scanline_timing_at_cycle(0, 203, 0).unwrap();
+        invalid_target
+            .update_scanline_timing_at_cycle(0, 202, 0)
+            .unwrap();
+        assert!(
+            invalid_target.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &250_u16.to_le_bytes())
+        );
+        invalid_target
+            .update_scanline_timing_at_cycle(0, 203, 0)
+            .unwrap();
         let unchanged_target = u16::from_le_bytes([
             invalid_target.snapshot().main_registers()[6],
             invalid_target.snapshot().main_registers()[7],
         ]);
-        assert_eq!(unchanged_target, 203, "destino fora da janela 202..212 deve ser ignorado");
+        assert_eq!(
+            unchanged_target, 203,
+            "destino fora da janela 202..212 deve ser ignorado"
+        );
     }
 
     #[test]
