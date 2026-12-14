@@ -1,0 +1,338 @@
+//! Modelo determinístico de fase horizontal/vertical do display Nintendo DS.
+//!
+//! Este módulo converte uma amostra monotônica em estado de frame, scanline,
+//! dot e HBlank usando a razão exata do clock DS. Ele é deliberadamente puro:
+//! não escreve MMIO, não dorme, não despacha IRQ e não substitui o produtor de
+//! eventos do runtime. O pump poderá consumi-lo para programar transições reais.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use crate::frame_clock::{CLOCKS_PER_FRAME, SYSTEM_CLOCK_HZ};
+
+/// Dots horizontais por scanline no modo de vídeo DS.
+pub const DOTS_PER_SCANLINE: u64 = 355;
+
+/// Dots visíveis antes do início do HBlank.
+pub const VISIBLE_DOTS_PER_SCANLINE: u64 = 256;
+
+/// Scanlines totais por frame, incluindo VBlank.
+pub const SCANLINES_PER_FRAME: u64 = 263;
+
+/// Scanlines visíveis antes do início do VBlank.
+pub const VISIBLE_SCANLINES_PER_FRAME: u64 = 192;
+
+/// Ciclos do clock do sistema por dot.
+pub const SYSTEM_CYCLES_PER_DOT: u64 = 6;
+
+/// Ciclos do clock por scanline.
+pub const CYCLES_PER_SCANLINE: u64 = DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
+
+/// Ciclo dentro da scanline em que o HBlank começa.
+pub const HBLANK_START_CYCLE: u64 =
+    VISIBLE_DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
+
+/// Erros ao consultar a fase de scanline a partir do relógio monotônico.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanlineClockError {
+    /// A amostra monotônica regrediu em relação à consulta anterior.
+    MonotonicClockRegressed {
+        /// Última amostra aceita, em nanossegundos.
+        previous_nanos: u64,
+        /// Amostra recebida agora, em nanossegundos.
+        current_nanos: u64,
+    },
+    /// O número de frames ultrapassou a representação pública.
+    FrameCounterExhausted,
+    /// O prazo absoluto da próxima transição não cabe em u64 nanossegundos.
+    DeadlineOverflow,
+}
+
+impl Display for ScanlineClockError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MonotonicClockRegressed {
+                previous_nanos,
+                current_nanos,
+            } => write!(
+                formatter,
+                "relógio de scanline regrediu de {previous_nanos} para {current_nanos} ns"
+            ),
+            Self::FrameCounterExhausted => {
+                formatter.write_str("contador de frames do relógio de scanline esgotado")
+            }
+            Self::DeadlineOverflow => {
+                formatter.write_str("prazo de scanline excede o relógio monotônico de 64 bits")
+            }
+        }
+    }
+}
+
+impl Error for ScanlineClockError {}
+
+/// Estado calculado do display numa amostra monotônica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanlinePosition {
+    /// Índice do frame desde a época do relógio, começando em zero.
+    pub frame: u64,
+    /// VCOUNT: scanline atual, de 0 a 262.
+    pub line: u16,
+    /// Dot horizontal atual, de 0 a 354.
+    pub dot: u16,
+    /// Ciclo do clock dentro do dot, de 0 a 5.
+    pub cycle_in_dot: u8,
+    /// Verdadeiro a partir do dot 256 até o fim da scanline.
+    pub hblank: bool,
+    /// Verdadeiro nas scanlines 192 a 262.
+    pub vblank: bool,
+}
+
+/// Próxima borda temporal do display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanlineEdge {
+    /// Início da região horizontal em branco no dot 256 da linha-alvo.
+    HBlankStart,
+    /// Início da próxima scanline, quando VCOUNT muda.
+    ScanlineStart,
+}
+
+/// Prazo absoluto da próxima transição horizontal/vertical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanlineDeadline {
+    /// Tipo de borda a ser processada pelo produtor de eventos.
+    pub edge: ScanlineEdge,
+    /// Frame que contém a borda.
+    pub frame: u64,
+    /// Linha-alvo da borda.
+    pub line: u16,
+    /// Prazo monotônico absoluto em nanossegundos.
+    pub deadline_nanos: u64,
+}
+
+/// Relógio de fase sub-frame ancorado numa época monotônica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanlineClock {
+    epoch_nanos: u64,
+    last_observed_nanos: u64,
+}
+
+impl ScanlineClock {
+    /// Cria o relógio na época monotônica informada.
+    #[must_use]
+    pub const fn new(epoch_nanos: u64) -> Self {
+        Self {
+            epoch_nanos,
+            last_observed_nanos: epoch_nanos,
+        }
+    }
+
+    /// Amostra frame, VCOUNT, dot, HBlank e VBlank sem acumular deriva.
+    ///
+    /// O estado deriva da distância absoluta à época, não da quantidade de
+    /// chamadas; perder uma amostra não altera a fase das próximas.
+    pub fn position(
+        &mut self,
+        now_nanos: u64,
+    ) -> Result<ScanlinePosition, ScanlineClockError> {
+        let total_cycles = self.cycles_at(now_nanos)?;
+        let frame_cycles = total_cycles % u128::from(CLOCKS_PER_FRAME);
+        let frame = total_cycles / u128::from(CLOCKS_PER_FRAME);
+        let line_cycles = frame_cycles % u128::from(CYCLES_PER_SCANLINE);
+        let line = frame_cycles / u128::from(CYCLES_PER_SCANLINE);
+        let dot = line_cycles / u128::from(SYSTEM_CYCLES_PER_DOT);
+        let cycle_in_dot = line_cycles % u128::from(SYSTEM_CYCLES_PER_DOT);
+
+        Ok(ScanlinePosition {
+            frame: u64::try_from(frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?,
+            line: u16::try_from(line).expect("263 scanlines cabem em u16"),
+            dot: u16::try_from(dot).expect("355 dots cabem em u16"),
+            cycle_in_dot: u8::try_from(cycle_in_dot).expect("seis ciclos cabem em u8"),
+            hblank: line_cycles >= u128::from(HBLANK_START_CYCLE),
+            vblank: line >= u128::from(VISIBLE_SCANLINES_PER_FRAME),
+        })
+    }
+
+    /// Calcula o próximo início de HBlank ou início de scanline.
+    ///
+    /// A conversão usa arredondamento para cima para que o prazo nunca seja
+    /// entregue antes do ciclo DS correspondente. Se a amostra já estiver em
+    /// HBlank, a próxima borda é o início da linha seguinte.
+    pub fn next_deadline(
+        &mut self,
+        now_nanos: u64,
+    ) -> Result<ScanlineDeadline, ScanlineClockError> {
+        let total_cycles = self.cycles_at(now_nanos)?;
+        let frame_cycles = total_cycles % u128::from(CLOCKS_PER_FRAME);
+        let line_cycles = frame_cycles % u128::from(CYCLES_PER_SCANLINE);
+        let current_frame = total_cycles / u128::from(CLOCKS_PER_FRAME);
+        let (edge, target_cycles) = if line_cycles < u128::from(HBLANK_START_CYCLE) {
+            (
+                ScanlineEdge::HBlankStart,
+                total_cycles - line_cycles + u128::from(HBLANK_START_CYCLE),
+            )
+        } else {
+            (
+                ScanlineEdge::ScanlineStart,
+                total_cycles - line_cycles + u128::from(CYCLES_PER_SCANLINE),
+            )
+        };
+
+        let target_frame = target_cycles / u128::from(CLOCKS_PER_FRAME);
+        let target_frame_cycles = target_cycles % u128::from(CLOCKS_PER_FRAME);
+        let target_line = target_frame_cycles / u128::from(CYCLES_PER_SCANLINE);
+        let target_frame = u64::try_from(target_frame)
+            .map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
+        let target_line = u16::try_from(target_line).expect("263 scanlines cabem em u16");
+
+        let _ = u64::try_from(current_frame)
+            .map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
+
+        let elapsed_deadline_nanos = div_ceil(
+            target_cycles * 1_000_000_000,
+            u128::from(SYSTEM_CLOCK_HZ),
+        );
+        let deadline = u128::from(self.epoch_nanos) + elapsed_deadline_nanos;
+        let deadline_nanos =
+            u64::try_from(deadline).map_err(|_| ScanlineClockError::DeadlineOverflow)?;
+
+        Ok(ScanlineDeadline {
+            edge,
+            frame: target_frame,
+            line: target_line,
+            deadline_nanos,
+        })
+    }
+
+    /// Época monotônica usada para derivar as transições.
+    #[must_use]
+    pub const fn epoch_nanos(&self) -> u64 {
+        self.epoch_nanos
+    }
+
+    fn cycles_at(&mut self, now_nanos: u64) -> Result<u128, ScanlineClockError> {
+        if now_nanos < self.last_observed_nanos {
+            return Err(ScanlineClockError::MonotonicClockRegressed {
+                previous_nanos: self.last_observed_nanos,
+                current_nanos: now_nanos,
+            });
+        }
+        self.last_observed_nanos = now_nanos;
+        let elapsed_nanos = u128::from(now_nanos - self.epoch_nanos);
+        Ok(elapsed_nanos * u128::from(SYSTEM_CLOCK_HZ) / 1_000_000_000)
+    }
+}
+
+fn div_ceil(numerator: u128, denominator: u128) -> u128 {
+    numerator / denominator + u128::from(numerator % denominator != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CYCLES_PER_SCANLINE, HBLANK_START_CYCLE, SCANLINES_PER_FRAME, ScanlineClock,
+        ScanlineClockError, ScanlineEdge, SYSTEM_CYCLES_PER_DOT, VISIBLE_DOTS_PER_SCANLINE,
+        VISIBLE_SCANLINES_PER_FRAME,
+    };
+    use crate::frame_clock::{CLOCKS_PER_FRAME, SYSTEM_CLOCK_HZ};
+
+    fn nanos_at_cycle(cycles: u64) -> u64 {
+        let numerator = u128::from(cycles) * 1_000_000_000;
+        let denominator = u128::from(SYSTEM_CLOCK_HZ);
+        u64::try_from(numerator / denominator + u128::from(numerator % denominator != 0))
+            .unwrap()
+    }
+
+    #[test]
+    fn hardware_timing_constants_match_frame_clock() {
+        assert_eq!(CYCLES_PER_SCANLINE, 355 * SYSTEM_CYCLES_PER_DOT);
+        assert_eq!(CYCLES_PER_SCANLINE * SCANLINES_PER_FRAME, CLOCKS_PER_FRAME);
+        assert_eq!(HBLANK_START_CYCLE, 256 * SYSTEM_CYCLES_PER_DOT);
+        assert_eq!(VISIBLE_DOTS_PER_SCANLINE, 256);
+        assert_eq!(VISIBLE_SCANLINES_PER_FRAME, 192);
+    }
+
+    #[test]
+    fn epoch_starts_at_first_visible_dot() {
+        let mut clock = ScanlineClock::new(10_000);
+        assert_eq!(
+            clock.position(10_000).unwrap(),
+            super::ScanlinePosition {
+                frame: 0,
+                line: 0,
+                dot: 0,
+                cycle_in_dot: 0,
+                hblank: false,
+                vblank: false,
+            }
+        );
+    }
+
+    #[test]
+    fn hblank_begins_after_256_visible_dots() {
+        let mut clock = ScanlineClock::new(0);
+        let position = clock
+            .position(nanos_at_cycle(HBLANK_START_CYCLE))
+            .unwrap();
+        assert_eq!(position.line, 0);
+        assert_eq!(position.dot, 256);
+        assert!(position.hblank);
+        assert!(!position.vblank);
+    }
+
+    #[test]
+    fn vblank_begins_on_scanline_192() {
+        let mut clock = ScanlineClock::new(0);
+        let cycle = VISIBLE_SCANLINES_PER_FRAME * CYCLES_PER_SCANLINE;
+        let position = clock.position(nanos_at_cycle(cycle)).unwrap();
+        assert_eq!(position.line, 192);
+        assert!(position.vblank);
+        assert!(!position.hblank);
+    }
+
+    #[test]
+    fn frame_rollover_occurs_after_263_scanlines() {
+        let mut clock = ScanlineClock::new(0);
+        let position = clock.position(nanos_at_cycle(CLOCKS_PER_FRAME)).unwrap();
+        assert_eq!((position.frame, position.line, position.dot), (1, 0, 0));
+        assert!(!position.vblank);
+        assert!(!position.hblank);
+    }
+
+    #[test]
+    fn next_deadline_alternates_between_hblank_and_line_start() {
+        let mut clock = ScanlineClock::new(0);
+        let hblank = clock.next_deadline(0).unwrap();
+        assert_eq!(hblank.edge, ScanlineEdge::HBlankStart);
+        assert_eq!((hblank.frame, hblank.line), (0, 0));
+        assert_eq!(hblank.deadline_nanos, nanos_at_cycle(HBLANK_START_CYCLE));
+
+        let line_start = clock.next_deadline(hblank.deadline_nanos).unwrap();
+        assert_eq!(line_start.edge, ScanlineEdge::ScanlineStart);
+        assert_eq!((line_start.frame, line_start.line), (0, 1));
+        assert_eq!(line_start.deadline_nanos, nanos_at_cycle(CYCLES_PER_SCANLINE));
+    }
+
+    #[test]
+    fn line_start_rolls_frame_and_vcount_together() {
+        let mut clock = ScanlineClock::new(0);
+        let frame_end = nanos_at_cycle(CLOCKS_PER_FRAME - 1);
+        let deadline = clock.next_deadline(frame_end).unwrap();
+        assert_eq!(deadline.edge, ScanlineEdge::ScanlineStart);
+        assert_eq!((deadline.frame, deadline.line), (1, 0));
+        assert_eq!(deadline.deadline_nanos, nanos_at_cycle(CLOCKS_PER_FRAME));
+    }
+
+    #[test]
+    fn rejects_regressing_monotonic_samples_without_losing_last_good_sample() {
+        let mut clock = ScanlineClock::new(100);
+        clock.position(200).unwrap();
+        assert_eq!(
+            clock.position(199),
+            Err(ScanlineClockError::MonotonicClockRegressed {
+                previous_nanos: 200,
+                current_nanos: 199,
+            })
+        );
+        assert_eq!(clock.position(201).unwrap().line, 0);
+    }
+}
