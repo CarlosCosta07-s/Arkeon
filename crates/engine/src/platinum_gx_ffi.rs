@@ -72,7 +72,6 @@ fn write_u32(
         .is_ok()
 }
 
-
 fn set_visible_windows(address: u32, windows: core::ffi::c_int) -> bool {
     if windows < 0 || (windows as u32) & !0x07 != 0 {
         return false;
@@ -397,7 +396,6 @@ pub extern "C" fn gxs_set_visible_plane(planes: core::ffi::c_int) {
     }
 }
 
-
 /// GX_SetVisibleWnd altera somente os bits WIN0/WIN1/OBJ-window de DISPCNT.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_SetVisibleWnd")]
@@ -479,10 +477,10 @@ mod tests {
     use super::{
         BLDCNT_MAIN, BLDCNT_SUB, DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK,
         DISPCNT_VISIBLE_WINDOWS_MASK, DISPSTAT, DISPSTAT_HBLANK_IRQ, DISPSTAT_HBLANK_STATUS,
-        DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, g2_blend_none,
-        g2s_blend_none, g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on,
-        gx_get_vcount, gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane,
-        gx_set_visible_wnd, gx_vblank_intr, gxs_disp_on, gxs_set_visible_plane, gxs_set_visible_wnd,
+        DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, g2_blend_none, g2s_blend_none,
+        g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_get_vcount,
+        gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_set_visible_wnd,
+        gx_vblank_intr, gxs_disp_on, gxs_set_visible_plane, gxs_set_visible_wnd,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
@@ -724,11 +722,7 @@ mod tests {
 
         for (address, value) in [(MAIN_DISPCNT, main_before), (SUB_DISPCNT, sub_before)] {
             let write = with_active_session_mut(|active| {
-                active.write_u32_le(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(address),
-                    value,
-                )
+                active.write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
             });
             assert_eq!(write, Some(Ok(())));
         }
@@ -744,11 +738,15 @@ mod tests {
         });
         assert_eq!(
             main_after,
-            Some(Ok((main_before & !DISPCNT_VISIBLE_WINDOWS_MASK) | (0x05 << 13)))
+            Some(Ok(
+                (main_before & !DISPCNT_VISIBLE_WINDOWS_MASK) | (0x05 << 13)
+            ))
         );
         assert_eq!(
             sub_after,
-            Some(Ok((sub_before & !DISPCNT_VISIBLE_WINDOWS_MASK) | (0x02 << 13)))
+            Some(Ok(
+                (sub_before & !DISPCNT_VISIBLE_WINDOWS_MASK) | (0x02 << 13)
+            ))
         );
     }
 
@@ -780,11 +778,7 @@ mod tests {
 
         for address in [BLDCNT_MAIN, BLDCNT_SUB] {
             let write = with_active_session_mut(|active| {
-                active.write_u16_le(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(address),
-                    0xFFFF,
-                )
+                active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), 0xFFFF)
             });
             assert_eq!(write, Some(Ok(())));
         }
@@ -794,10 +788,7 @@ mod tests {
 
         for address in [BLDCNT_MAIN, BLDCNT_SUB] {
             let value = with_active_session_mut(|active| {
-                active.read_u16_le(
-                    GuestMemoryDomain::Arm9,
-                    GuestAddress::new(address),
-                )
+                active.read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(address))
             });
             assert_eq!(value, Some(Ok(0)));
         }
