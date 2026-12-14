@@ -184,8 +184,8 @@ impl ScanlineClock {
         let target_frame =
             u64::try_from(target_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
         let target_line = u16::try_from(target_line).expect("263 scanlines cabem em u16");
-        let target_cycle_in_line = u16::try_from(target_cycle_in_line)
-            .expect("ciclo horizontal cabe em u16");
+        let target_cycle_in_line =
+            u16::try_from(target_cycle_in_line).expect("ciclo horizontal cabe em u16");
 
         let _ =
             u64::try_from(current_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
@@ -272,7 +272,9 @@ mod tests {
     #[test]
     fn hblank_status_begins_at_cycle_1606_after_visible_drawing() {
         let mut clock = ScanlineClock::new(0);
-        let before = clock.position(nanos_at_cycle(HBLANK_START_CYCLE - 1)).unwrap();
+        let before = clock
+            .position(nanos_at_cycle(HBLANK_START_CYCLE - 1))
+            .unwrap();
         assert!(!before.hblank);
         let position = clock.position(nanos_at_cycle(HBLANK_START_CYCLE)).unwrap();
         assert_eq!(position.line, 0);
