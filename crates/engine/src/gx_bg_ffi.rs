@@ -11,13 +11,7 @@ use crate::ds_address_ffi::with_active_session_mut;
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
-const MAIN_DISPSTAT: u32 = 0x0400_0004;
-const MAIN_VCOUNT: u32 = 0x0400_0006;
 const SUB_DISPCNT: u32 = 0x0400_1000;
-const DISPSTAT_HBLK_MASK: u16 = 0x0002;
-const DISPSTAT_HBI_MASK: u16 = 0x0010;
-const DISPSTAT_VBI_MASK: u16 = 0x0008;
-const VCOUNT_MASK: u16 = 0x01FF;
 const MAIN_BG_CNT_BASE: u32 = 0x0400_0008;
 const SUB_BG_CNT_BASE: u32 = 0x0400_1008;
 const MAIN_BG_OFFSET_BASE: u32 = 0x0400_0010;
@@ -108,43 +102,6 @@ fn update_u16(address: u32, update: impl FnOnce(u16) -> u16) -> bool {
         write_u16(session, address, update(current))
     })
     .unwrap_or(false)
-}
-
-fn read_active_u16(address: u32) -> Option<u16> {
-    with_active_session_mut(|session, domain| {
-        if domain != GuestMemoryDomain::Arm9 {
-            return None;
-        }
-        read_u16(session, address)
-    })
-    .flatten()
-}
-
-fn set_dispstat_interrupt(mask: u16, enabled: bool) -> i32 {
-    let mut previous = None;
-    let success = with_active_session_mut(|session, domain| {
-        if domain != GuestMemoryDomain::Arm9 {
-            return false;
-        }
-        let Some(current) = read_u16(session, MAIN_DISPSTAT) else {
-            return false;
-        };
-        previous = Some(current & mask);
-        let updated = if enabled {
-            current | mask
-        } else {
-            current & !mask
-        };
-        write_u16(session, MAIN_DISPSTAT, updated)
-    })
-    .unwrap_or(false);
-
-    if !success {
-        record_bg_failure();
-        return 0;
-    }
-
-    i32::from(previous.unwrap_or_default())
 }
 
 fn update_u32(address: u32, update: impl FnOnce(u32) -> u32) -> bool {
@@ -610,49 +567,6 @@ fn set_window_outside_plane(sub_engine: bool, plane_mask: i32, apply_effect: boo
         (current & !(WINDOW_REGION_MASK as u16)) | (fields & WINDOW_REGION_MASK as u16)
     }) {
         record_bg_failure();
-    }
-}
-
-/// Liga/desliga a geração de IRQ HBlank no DISPSTAT e retorna o bit anterior.
-///
-/// O retorno preserva o contrato NitroSDK: zero quando estava desabilitado e
-/// `0x10` quando já estava habilitado. Isso configura a IRQ; não gera scanlines.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_HBlankIntr")]
-pub extern "C" fn gx_hblank_intr(enable: i32) -> i32 {
-    set_dispstat_interrupt(DISPSTAT_HBI_MASK, enable != 0)
-}
-
-/// Liga/desliga a geração de IRQ VBlank no DISPSTAT e retorna o bit anterior.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_VBlankIntr")]
-pub extern "C" fn gx_vblank_intr(enable: i32) -> i32 {
-    set_dispstat_interrupt(DISPSTAT_VBI_MASK, enable != 0)
-}
-
-/// Retorna o estado HBlank lido diretamente de DISPSTAT (bit 1 ou zero).
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_IsHBlank")]
-pub extern "C" fn gx_is_hblank() -> i32 {
-    match read_active_u16(MAIN_DISPSTAT) {
-        Some(status) => i32::from(status & DISPSTAT_HBLK_MASK),
-        None => {
-            record_bg_failure();
-            0
-        }
-    }
-}
-
-/// Retorna VCOUNT (0..263) lido diretamente do registrador DS.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_GetVCount")]
-pub extern "C" fn gx_get_vcount() -> i32 {
-    match read_active_u16(MAIN_VCOUNT) {
-        Some(count) => i32::from(count & VCOUNT_MASK),
-        None => {
-            record_bg_failure();
-            0
-        }
     }
 }
 
@@ -1256,12 +1170,11 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        DISPSTAT_HBI_MASK, DISPSTAT_HBLK_MASK, DISPSTAT_VBI_MASK, FX32_ONE, MAIN_BG_AFFINE_BASE,
-        MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT, MAIN_DISPCNT, MAIN_DISPSTAT,
-        MAIN_MASTER_BRIGHT, MAIN_VCOUNT, MAIN_WIN0H, MAIN_WININ, MAIN_WINOUT, SUB_BG_AFFINE_BASE,
+        FX32_ONE, MAIN_BG_AFFINE_BASE, MAIN_BG_CNT_BASE, MAIN_BG_OFFSET_BASE, MAIN_BLDCNT,
+        MAIN_DISPCNT, MAIN_MASTER_BRIGHT, MAIN_WIN0H, MAIN_WININ, MAIN_WINOUT, SUB_BG_AFFINE_BASE,
         SUB_BG_CNT_BASE, SUB_BG_OFFSET_BASE, SUB_BLDCNT, SUB_DISPCNT, SUB_MASTER_BRIGHT, SUB_WIN1H,
-        SUB_WININ, SUB_WINOUT, VCOUNT_MASK, arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine,
-        g2_bg2_mosaic, g2_blend_none, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
+        SUB_WININ, SUB_WINOUT, arkeon_gx_read_bg_control, arkeon_gx_set_bg_affine, g2_bg2_mosaic,
+        g2_blend_none, g2_set_bg0_control, g2_set_bg0_offset, g2_set_bg0_priority,
         g2_set_bg2_control_256x16_palette, g2_set_bg2_control_affine, g2_set_bg2_control_text,
         g2_set_blend_alpha, g2_set_wnd_outside_plane, g2_set_wnd0_inside_plane,
         g2_set_wnd0_position, g2s_blend_none, g2s_set_bg1_control, g2s_set_bg1_offset,
@@ -1372,37 +1285,6 @@ mod tests {
 
         assert_eq!(read_guest_u32(GuestAddress::new(MAIN_BLDCNT)), before);
         assert_eq!(gx_bg_api_failure_count(), failures_before + 1);
-    }
-
-    #[test]
-    fn dispstat_hblank_and_vblank_interrupt_bits_preserve_all_other_status() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        let mut session = GuestMemorySession::new(4096, 4096);
-        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
-        write_guest_u16(GuestAddress::new(MAIN_DISPSTAT), 0xA5A1);
-
-        assert_eq!(gx_hblank_intr(1), 0);
-        assert_eq!(gx_vblank_intr(1), 0);
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_DISPSTAT)), 0xA5B9);
-
-        assert_eq!(gx_hblank_intr(0), i32::from(DISPSTAT_HBI_MASK));
-        assert_eq!(gx_vblank_intr(0), i32::from(DISPSTAT_VBI_MASK));
-        assert_eq!(read_guest_u16(GuestAddress::new(MAIN_DISPSTAT)), 0xA5A1);
-    }
-
-    #[test]
-    fn gx_hblank_and_vcount_read_the_guest_dispstat_registers() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        let mut session = GuestMemorySession::new(4096, 4096);
-        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
-        write_guest_u16(
-            GuestAddress::new(MAIN_DISPSTAT),
-            0xA5A1 | DISPSTAT_HBLK_MASK,
-        );
-        write_guest_u16(GuestAddress::new(MAIN_VCOUNT), 263 | !VCOUNT_MASK);
-
-        assert_eq!(gx_is_hblank(), i32::from(DISPSTAT_HBLK_MASK));
-        assert_eq!(gx_get_vcount(), 263);
     }
 
     #[test]
