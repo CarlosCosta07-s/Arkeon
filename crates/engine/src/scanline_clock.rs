@@ -82,7 +82,7 @@ pub struct ScanlinePosition {
     pub cycle_in_dot: u8,
     /// Verdadeiro a partir do dot 256 até o fim da scanline.
     pub hblank: bool,
-    /// Verdadeiro nas scanlines 192 a 262.
+    /// Verdadeiro nas scanlines 192 a 261; a linha 262 já limpa VBlank.
     pub vblank: bool,
 }
 
@@ -144,7 +144,8 @@ impl ScanlineClock {
             dot: u16::try_from(dot).expect("355 dots cabem em u16"),
             cycle_in_dot: u8::try_from(cycle_in_dot).expect("seis ciclos cabem em u8"),
             hblank: line_cycles >= u128::from(HBLANK_START_CYCLE),
-            vblank: line >= u128::from(VISIBLE_SCANLINES_PER_FRAME),
+            vblank: line >= u128::from(VISIBLE_SCANLINES_PER_FRAME)
+                && line < u128::from(SCANLINES_PER_FRAME - 1),
         })
     }
 
@@ -278,6 +279,18 @@ mod tests {
         assert_eq!(position.line, 192);
         assert!(position.vblank);
         assert!(!position.hblank);
+    }
+
+    #[test]
+    fn vblank_status_clears_on_final_scanline_262() {
+        let mut clock = ScanlineClock::new(0);
+        let line_261 = nanos_at_cycle(261 * CYCLES_PER_SCANLINE);
+        let line_262 = nanos_at_cycle(262 * CYCLES_PER_SCANLINE);
+
+        assert!(clock.position(line_261).unwrap().vblank);
+        let final_line = clock.position(line_262).unwrap();
+        assert_eq!((final_line.line, final_line.dot), (262, 0));
+        assert!(!final_line.vblank);
     }
 
     #[test]
