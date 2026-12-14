@@ -103,8 +103,8 @@ void GX_Init(void);
 void GX_DispOff(void);
 void GXS_DispOff(void);
 void GX_SetDispSelect(GXDispSelect select);
-void GX_VBlankIntr(BOOL enable);
-void GX_HBlankIntr(BOOL enable);
+s32 GX_VBlankIntr(BOOL enable);
+s32 GX_HBlankIntr(BOOL enable);
 void G3X_Reset(void);
 void G3_SwapBuffers(GXSortMode sort_mode, GXBufferMode buffer_mode);
 
@@ -214,8 +214,8 @@ void G2S_SetWndOutsidePlane(int wnd, BOOL effect);
  */
 void GX_SetMasterBrightness(int brightness);
 void GXS_SetMasterBrightness(int brightness);
-BOOL GX_IsHBlank(void);
-u16 GX_GetVCount(void);
+s32 GX_IsHBlank(void);
+s32 GX_GetVCount(void);
 
 void G3_ViewPort(int x1, int y1, int x2, int y2);
 void G3X_SetShading(int shading);
