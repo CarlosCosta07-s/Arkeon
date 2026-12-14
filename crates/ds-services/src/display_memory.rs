@@ -9,11 +9,15 @@ use std::fmt::{self, Display, Formatter};
 
 /// Bits de status de DISPSTAT, atualizados pelo relógio de scanlines.
 pub const DISPSTAT_VBLANK_STATUS: u16 = 1 << 0;
+/// Indica que o mecanismo de vídeo está na região HBlank.
 pub const DISPSTAT_HBLANK_STATUS: u16 = 1 << 1;
+/// Indica que VCOUNT corresponde ao valor de comparação LYC.
 pub const DISPSTAT_VCOUNT_MATCH_STATUS: u16 = 1 << 2;
 /// Habilitação das interrupções DISPSTAT do engine principal.
 pub const DISPSTAT_VBLANK_IRQ_ENABLE: u16 = 1 << 3;
+/// Habilita a IRQ gerada na entrada da região HBlank.
 pub const DISPSTAT_HBLANK_IRQ_ENABLE: u16 = 1 << 4;
+/// Habilita a IRQ gerada quando VCOUNT passa a corresponder ao LYC.
 pub const DISPSTAT_VCOUNT_IRQ_ENABLE: u16 = 1 << 5;
 /// Endereços relativos dos registradores temporais no bloco principal.
 const DISPSTAT_OFFSET: usize = 0x04;
@@ -519,33 +523,37 @@ impl DsDisplayMemory {
             self.main_registers[VCOUNT_HIGH_OFFSET],
         ]) & DS_VCOUNT_MASK;
 
-        let mut vcount = old_vcount;
-        let mut vblank = old_vblank;
-        let mut vblank_started = false;
-        let mut vcount_match_started = false;
-
-        match self.last_scanline_index {
-            None => {
-                vcount = line & DS_VCOUNT_MASK;
-                vblank = (192..262).contains(&vcount);
-                vblank_started = vcount == 192;
-                vcount_match_started = vcount == compare && !old_vcount_match;
-            }
-            Some(previous_index) => {
-                let transitions = scanline_index - previous_index;
-                let pending_write = if transitions != 0 {
-                    self.pending_vcount_write.take()
-                } else {
-                    None
-                };
-                let advanced =
-                    advance_scanline_counters(vcount, pending_write, transitions, compare, vblank);
-                vcount = advanced.vcount;
-                vblank = advanced.vblank;
-                vblank_started = advanced.vblank_started;
-                vcount_match_started = advanced.vcount_match_started;
-            }
-        }
+        let (vcount, vblank, vblank_started, mut vcount_match_started) =
+            match self.last_scanline_index {
+                None => {
+                    let vcount = line & DS_VCOUNT_MASK;
+                    let vblank = (192..262).contains(&vcount);
+                    let vblank_started = vcount == 192;
+                    let vcount_match_started = vcount == compare && !old_vcount_match;
+                    (vcount, vblank, vblank_started, vcount_match_started)
+                }
+                Some(previous_index) => {
+                    let transitions = scanline_index - previous_index;
+                    let pending_write = if transitions != 0 {
+                        self.pending_vcount_write.take()
+                    } else {
+                        None
+                    };
+                    let advanced = advance_scanline_counters(
+                        old_vcount,
+                        pending_write,
+                        transitions,
+                        compare,
+                        old_vblank,
+                    );
+                    (
+                        advanced.vcount,
+                        advanced.vblank,
+                        advanced.vblank_started,
+                        advanced.vcount_match_started,
+                    )
+                }
+            };
 
         // DISPSTAT.VCOUNT_MATCH é um estado de nível, enquanto o pedido de IRQ
         // é uma borda. Reavaliar o nível também permite alterações de LYC.
