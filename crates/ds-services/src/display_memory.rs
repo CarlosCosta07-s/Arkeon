@@ -347,8 +347,7 @@ impl DsDisplayMemory {
 
         let vblank = (192..262).contains(&line);
         let hblank = dot >= 256;
-        let compare = ((old_dispstat >> 8) & 0x00FF)
-            | ((old_dispstat & 0x0080) << 1);
+        let compare = ((old_dispstat >> 8) & 0x00FF) | ((old_dispstat & 0x0080) << 1);
         let vcount_match = line == compare;
 
         let mut next_dispstat = old_dispstat & !0x0047;
@@ -390,10 +389,8 @@ impl DsDisplayMemory {
             vblank_started,
             hblank_started,
             vcount_match_started,
-            vblank_irq_requested: vblank_started
-                && next_dispstat & DISPSTAT_VBLANK_IRQ_ENABLE != 0,
-            hblank_irq_requested: hblank_started
-                && next_dispstat & DISPSTAT_HBLANK_IRQ_ENABLE != 0,
+            vblank_irq_requested: vblank_started && next_dispstat & DISPSTAT_VBLANK_IRQ_ENABLE != 0,
+            hblank_irq_requested: hblank_started && next_dispstat & DISPSTAT_HBLANK_IRQ_ENABLE != 0,
             vcount_irq_requested: vcount_match_started
                 && next_dispstat & DISPSTAT_VCOUNT_IRQ_ENABLE != 0,
         })
@@ -596,9 +593,8 @@ mod tests {
 
         let mut memory = DsDisplayMemory::new();
         let compare = 42_u16;
-        let configuration = (compare << 8)
-            | DISPSTAT_HBLANK_IRQ_ENABLE
-            | DISPSTAT_VCOUNT_IRQ_ENABLE;
+        let configuration =
+            (compare << 8) | DISPSTAT_HBLANK_IRQ_ENABLE | DISPSTAT_VCOUNT_IRQ_ENABLE;
         assert!(memory.write_guest(
             DISPLAY_MAIN_REGISTERS_BASE + 4,
             &configuration.to_le_bytes()
@@ -686,16 +682,11 @@ mod tests {
 
     #[test]
     fn guest_cannot_write_dispstat_status_bits_and_vcount_is_nine_bit() {
-        use super::{
-            DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS,
-        };
+        use super::{DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS};
 
         let mut memory = DsDisplayMemory::new();
         memory.update_scanline_timing(192, 300).unwrap();
-        assert!(memory.write_guest(
-            DISPLAY_MAIN_REGISTERS_BASE + 4,
-            &0xFFFF_u16.to_le_bytes()
-        ));
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &0xFFFF_u16.to_le_bytes()));
 
         let dispstat = u16::from_le_bytes([
             memory.snapshot().main_registers()[4],
@@ -707,10 +698,7 @@ mod tests {
         );
         assert_eq!(dispstat & 0x0040, 0, "bit 6 é reservado no modo DS");
 
-        assert!(memory.write_guest(
-            DISPLAY_MAIN_REGISTERS_BASE + 6,
-            &0xFFFF_u16.to_le_bytes()
-        ));
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &0xFFFF_u16.to_le_bytes()));
         let vcount = u16::from_le_bytes([
             memory.snapshot().main_registers()[6],
             memory.snapshot().main_registers()[7],
@@ -721,19 +709,13 @@ mod tests {
 
     #[test]
     fn vcount_compare_uses_the_ninth_lyc_bit() {
-        use super::{
-            DISPSTAT_VCOUNT_IRQ_ENABLE, DISPSTAT_VCOUNT_MATCH_STATUS, DsDisplayMemory,
-        };
+        use super::{DISPSTAT_VCOUNT_IRQ_ENABLE, DISPSTAT_VCOUNT_MATCH_STATUS, DsDisplayMemory};
 
         let mut memory = DsDisplayMemory::new();
         let compare = 260_u16;
-        let dispstat = ((compare & 0x00FF) << 8)
-            | (((compare >> 8) & 1) << 7)
-            | DISPSTAT_VCOUNT_IRQ_ENABLE;
-        assert!(memory.write_guest(
-            DISPLAY_MAIN_REGISTERS_BASE + 4,
-            &dispstat.to_le_bytes()
-        ));
+        let dispstat =
+            ((compare & 0x00FF) << 8) | (((compare >> 8) & 1) << 7) | DISPSTAT_VCOUNT_IRQ_ENABLE;
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &dispstat.to_le_bytes()));
 
         let events = memory.update_scanline_timing(260, 0).unwrap();
         assert!(events.vcount_match_started);
@@ -749,7 +731,7 @@ mod tests {
 
     #[test]
     fn rejects_scanline_coordinates_outside_ds_timing() {
-        use super::{DsDisplayTimingError, DsDisplayMemory};
+        use super::{DsDisplayMemory, DsDisplayTimingError};
 
         let mut memory = DsDisplayMemory::new();
         assert_eq!(
