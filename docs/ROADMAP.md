@@ -1097,3 +1097,19 @@ Limite: os providers escrevem os registradores reais do modelo guest, e o render
 Referências: Eidos `main` HEAD `c2624cf264163c4746adf4f370f443485cc692a9`, consultado em 13/12/2026 (`docs/engine-2d.md`, `engine/g2d/window.c`); contrato de callsites do código autorizado de Platinum na revisão fixada `79f40c44924565dc1e88a498db9728f633dabe01`. Nenhum código do Eidos, ROM ou asset foi incorporado.
 
 Limite: os providers gravam os registradores da sessão guest e o renderer host já consome os registradores WINx. As solicitações adiadas por VBlank ainda não são executadas pelo runtime; fade original e primeiro boot continuam indisponíveis.
+
+
+## Subetapa 1.62 — providers de leitura/controle DISPSTAT e VCOUNT (13/12/2026)
+
+- [x] Implementar `GX_HBlankIntr` e `GX_VBlankIntr` sobre os bits HBI/VBI de `DISPSTAT`, preservando os demais campos e retornando o estado anterior no formato NitroSDK.
+- [x] Implementar `GX_IsHBlank` e `GX_GetVCount` como leituras dos bits HBLK e do registrador VCOUNT da sessão ARM9.
+- [x] Alinhar as declarações C de `GX_HBlankIntr`, `GX_VBlankIntr`, `GX_IsHBlank` e `GX_GetVCount` às assinaturas inteiras do NitroSDK.
+- [x] Adicionar testes sintéticos para preservação de bits/retorno anterior das IRQs e leitura do estado HBlank/VCOUNT previamente escrito no MMIO.
+- [ ] Validar workspace tests, Clippy, Linux/Windows e compilação SDL3/OpenGL para esta revisão.
+- [ ] Implementar um produtor de scanlines que atualize DISPSTAT.HBLK e VCOUNT e gere os pedidos IRQ no momento correto.
+- [ ] Despachar IRQ HBlank/VCount pelo contexto host, mantendo o handler Dummy VBlank sem tarefas.
+- [ ] Integrar e testar `screen_fade.c`/ `screen_fade_funcs.c` só depois do produtor de scanlines e do dispatcher estarem ativos.
+
+Referências de contrato: NitroSDK `include/nitro/hw/ARM9/ioreg_GX.h` (endereços/bitfields DISPSTAT e VCOUNT), `include/nitro/gx/gx.h` (GX_IsHBlank/GX_GetVCount inline) e `libraries/gx/src/gx.c` (retorno anterior de GX_HBlankIntr/GX_VBlankIntr). Fonte consultada como referência técnica; nenhum código NitroSDK foi copiado.
+
+Limite: esses providers fazem leitura/escrita C ABI dos registradores. Não criam eventos de scanline nem fazem o VCOUNT avançar; os resultados só refletem o estado que o runtime ou um teste escrever no backing guest. Portanto ainda não há callback HBlank, efeito de fade sincronizado ou primeiro boot visual.
