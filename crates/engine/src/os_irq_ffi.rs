@@ -53,6 +53,9 @@ fn lock_host_irq_functions() -> std::sync::MutexGuard<'static, [Option<OsIrqFunc
 /// Máscara NitroSDK do evento VBlank (bit 0 da IE/IF do Nintendo DS).
 pub const OS_IE_V_BLANK: u32 = 1 << 0;
 
+/// Máscara NitroSDK do evento HBlank (bit 1 da IE/IF do Nintendo DS).
+pub const OS_IE_H_BLANK: u32 = 1 << 1;
+
 /// Máscara NitroSDK do evento VCount compare (bit 2 da IE/IF do Nintendo DS).
 pub const OS_IE_V_COUNT: u32 = 1 << 2;
 
@@ -664,9 +667,9 @@ mod tests {
     }
 
     #[test]
-    fn raised_host_irq_is_not_taken_until_the_pending_dispatcher_runs() {
+    fn raised_hblank_irq_is_not_taken_until_the_pending_dispatcher_runs() {
         let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
-        let mask = IrqMask::new(1 << 22);
+        let mask = IrqMask::new(super::OS_IE_H_BLANK);
         let previous_ime = super::OS_EnableIrq();
         let previous_ie = super::OS_EnableIrqMask(mask.bits());
         super::OS_SetIrqFunction(mask.bits(), Some(pending_irq_test_handler));
