@@ -28,8 +28,9 @@ pub const SYSTEM_CYCLES_PER_DOT: u64 = 6;
 /// Ciclos do clock por scanline.
 pub const CYCLES_PER_SCANLINE: u64 = DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
 
-/// Ciclo dentro da scanline em que o HBlank começa.
-pub const HBLANK_START_CYCLE: u64 = VISIBLE_DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT;
+/// Ciclo em que DISPSTAT.HBLANK/IRQ HBlank muda no engine ARM9.
+/// O desenho dos 256 dots termina em 1536 ciclos; o status muda em 1606.
+pub const HBLANK_START_CYCLE: u64 = 1_606;
 
 /// Erros ao consultar a fase de scanline a partir do relógio monotônico.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +81,7 @@ pub struct ScanlinePosition {
     pub dot: u16,
     /// Ciclo do clock dentro do dot, de 0 a 5.
     pub cycle_in_dot: u8,
-    /// Verdadeiro a partir do dot 256 até o fim da scanline.
+    /// Verdadeiro quando o ciclo dentro da linha alcança o início do status HBlank.
     pub hblank: bool,
     /// Verdadeiro nas scanlines 192 a 261; a linha 262 já limpa VBlank.
     pub vblank: bool,
@@ -89,7 +90,7 @@ pub struct ScanlinePosition {
 /// Próxima borda temporal do display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanlineEdge {
-    /// Início da região horizontal em branco no dot 256 da linha-alvo.
+    /// Início do status HBlank no ciclo 1606 da linha-alvo.
     HBlankStart,
     /// Início da próxima scanline, quando VCOUNT muda.
     ScanlineStart,
@@ -104,6 +105,8 @@ pub struct ScanlineDeadline {
     pub frame: u64,
     /// Linha-alvo da borda.
     pub line: u16,
+    /// Ciclo exato dentro da scanline em que a borda ocorre.
+    pub cycle_in_line: u16,
     /// Prazo monotônico absoluto em nanossegundos.
     pub deadline_nanos: u64,
 }
@@ -177,9 +180,12 @@ impl ScanlineClock {
         let target_frame = target_cycles / u128::from(CLOCKS_PER_FRAME);
         let target_frame_cycles = target_cycles % u128::from(CLOCKS_PER_FRAME);
         let target_line = target_frame_cycles / u128::from(CYCLES_PER_SCANLINE);
+        let target_cycle_in_line = target_frame_cycles % u128::from(CYCLES_PER_SCANLINE);
         let target_frame =
             u64::try_from(target_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
         let target_line = u16::try_from(target_line).expect("263 scanlines cabem em u16");
+        let target_cycle_in_line = u16::try_from(target_cycle_in_line)
+            .expect("ciclo horizontal cabe em u16");
 
         let _ =
             u64::try_from(current_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
@@ -194,6 +200,7 @@ impl ScanlineClock {
             edge,
             frame: target_frame,
             line: target_line,
+            cycle_in_line: target_cycle_in_line,
             deadline_nanos,
         })
     }
@@ -262,11 +269,14 @@ mod tests {
     }
 
     #[test]
-    fn hblank_begins_after_256_visible_dots() {
+    fn hblank_status_begins_at_cycle_1606_after_visible_drawing() {
         let mut clock = ScanlineClock::new(0);
+        let before = clock.position(nanos_at_cycle(HBLANK_START_CYCLE - 1)).unwrap();
+        assert!(!before.hblank);
         let position = clock.position(nanos_at_cycle(HBLANK_START_CYCLE)).unwrap();
         assert_eq!(position.line, 0);
-        assert_eq!(position.dot, 256);
+        assert_eq!(position.dot, 267);
+        assert_eq!(position.cycle_in_dot, 4);
         assert!(position.hblank);
         assert!(!position.vblank);
     }
@@ -309,6 +319,7 @@ mod tests {
         assert_eq!(hblank.edge, ScanlineEdge::HBlankStart);
         assert_eq!((hblank.frame, hblank.line), (0, 0));
         assert_eq!(hblank.deadline_nanos, nanos_at_cycle(HBLANK_START_CYCLE));
+        assert_eq!(hblank.cycle_in_line, HBLANK_START_CYCLE as u16);
 
         let line_start = clock.next_deadline(hblank.deadline_nanos).unwrap();
         assert_eq!(line_start.edge, ScanlineEdge::ScanlineStart);
