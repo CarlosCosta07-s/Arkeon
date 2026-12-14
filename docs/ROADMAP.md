@@ -1118,15 +1118,17 @@ Limite: esses providers fazem leitura/escrita C ABI dos registradores. Não cria
 ## Subetapa 1.63 — relógio determinístico de scanline (14/12/2026)
 
 - [x] Criar `arkeon_engine::scanline_clock` usando o clock exato do DS (33.513.982 Hz) e a razão de `CLOCKS_PER_FRAME`.
-- [x] Modelar 355 dots por linha, 6 ciclos por dot, HBlank a partir do dot 256, 263 linhas por frame e VBlank a partir da linha 192.
+- [x] Modelar 355 dots por linha, 6 ciclos por dot, HBlank a partir do dot 256, 263 linhas por frame e VBlank nas linhas 192–261 (limpo ao iniciar a linha 262).
 - [x] Converter amostras monotônicas absolutas em frame, VCOUNT, dot, fase HBlank e fase VBlank sem acumular deriva por chamadas perdidas.
 - [x] Calcular deadlines absolutos do próximo HBlank e do próximo início de scanline com arredondamento para cima, rejeitando regressão do relógio.
-- [x] Testar início de frame, HBlank no dot 256, VBlank na linha 192, rollover após 263 linhas, sequência de deadlines e relógio monotônico regressivo.
-- [ ] Ligar o relógio ao `IdleFramePump` com um waiter sub-frame que preserve a cadência absoluta de `FramePacer`, sem introduzir centenas de sleeps relativos por frame.
-- [ ] Publicar VCOUNT e os bits HBLK/VBLK em DISPSTAT no backing guest nas bordas temporais correspondentes.
-- [ ] Gerar e despachar IRQ HBlank/VCount somente quando os enables e comparadores correspondentes estiverem configurados, no contexto seguro do idle/dispatcher.
+- [x] Testar início de frame, HBlank no dot 256, início/fim de VBlank, rollover após 263 linhas, sequência de deadlines e relógio monotônico regressivo.
+- [x] Implementar provider guest de DISPSTAT/VCOUNT: flags de status, VCOUNT de nove bits, comparador LYC de nove bits e preservação dos campos somente leitura.
+- [x] Expor a atualização através de `GuestMemorySession` e devolver eventos de borda/solicitações conforme os enables do DISPSTAT.
+- [x] Acrescentar `GameRuntime::update_platinum_display_timing` para publicar as IRQs habilitadas no IF host, sem executar handlers dentro da atualização MMIO.
+- [ ] Ligar o relógio ao `IdleFramePump` com um waiter sub-frame e recuperação de bordas perdidas, preservando a cadência absoluta de `FramePacer`.
+- [ ] Garantir que o pump atualize DISPSTAT/VCOUNT em todas as bordas e entregue HBlank/VBlank/VCount pelo dispatcher apenas após o retorno do halt hook.
 - [ ] Alimentar VAlarm e somente depois habilitar os callbacks originais de `hardware_window.c`/`screen_fade.c` no runtime.
 
-Referência temporal: clock do sistema e geometria de frame já usados em `frame_clock.rs`; o novo módulo não copia código de SDK ou de outro port.
+Referências: clock do sistema e geometria de frame de `frame_clock.rs`; [GBATEK — Nintendo DS Technical Info](https://mgba-emu.github.io/gbatek/) para DISPSTAT, VCOUNT, LYC e as fases de blanking. O código Arkeon é próprio; nenhum código de SDK ou de outro port foi incorporado nesta etapa.
 
-Limite: `ScanlineClock` é um modelo puro de fase/deadline. Ele ainda não dorme, não agenda eventos, não grava DISPSTAT/VCOUNT e não gera IRQ. A implementação não habilita HBlank/VCount no runtime e não torna o fade original funcional.
+Limite: o relógio e os providers MMIO/IF são testáveis, mas a fonte temporal ainda não chama essa API automaticamente. O `IdleFramePump` não gera HBlank/VCount por conta própria, e o fade original ainda não é funcional.
