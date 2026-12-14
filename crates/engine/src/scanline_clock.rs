@@ -217,7 +217,7 @@ impl ScanlineClock {
 }
 
 fn div_ceil(numerator: u128, denominator: u128) -> u128 {
-    numerator / denominator + u128::from(numerator % denominator != 0)
+    numerator.div_ceil(denominator)
 }
 
 #[cfg(test)]
@@ -232,7 +232,7 @@ mod tests {
     fn nanos_at_cycle(cycles: u64) -> u64 {
         let numerator = u128::from(cycles) * 1_000_000_000;
         let denominator = u128::from(SYSTEM_CLOCK_HZ);
-        u64::try_from(numerator / denominator + u128::from(numerator % denominator != 0)).unwrap()
+        u64::try_from(numerator.div_ceil(denominator)).unwrap()
     }
 
     #[test]
