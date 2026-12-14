@@ -7984,6 +7984,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/system_upstream.c")
+        .file("src/system_task_binding_hook.c")
         .file("src/system_global_upstream.c")
         // Compile NitroMain into the archive, but do not reference its symbol
         // from Rust yet. The archive member is not pulled into active binaries
