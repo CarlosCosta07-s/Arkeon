@@ -846,7 +846,9 @@ mod tests {
         use super::{DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS};
 
         let mut memory = DsDisplayMemory::new();
-        memory.update_scanline_timing_at_cycle(0, 192, 1_800).unwrap();
+        memory
+            .update_scanline_timing_at_cycle(0, 192, 1_800)
+            .unwrap();
         assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &0xFFFF_u16.to_le_bytes()));
 
         let dispstat = u16::from_le_bytes([
