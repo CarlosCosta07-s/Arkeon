@@ -25,6 +25,9 @@ const GX_TEXPLTT_BASE_PORT: u32 = 0x0400_04AC;
 const GX_SWAP_BUFFERS_PORT: u32 = 0x0400_0540;
 const DISPSTAT_VBLANK_IRQ: u16 = 1 << 3;
 const DISPSTAT_HBLANK_IRQ: u16 = 1 << 4;
+const DISPSTAT_HBLANK_STATUS: u16 = 1 << 1;
+const VCOUNT: u32 = 0x0400_0006;
+const VCOUNT_MASK: u16 = 0x01FF;
 
 static GX_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static GX_POWER_STATE: AtomicU32 = AtomicU32::new(0);
@@ -208,14 +211,18 @@ pub extern "C" fn gx_set_disp_select(select: u32) {
     }
 }
 
-/// GX_VBlankIntr controla DISPSTAT.VBlank IRQ enable.
+/// GX_VBlankIntr controla DISPSTAT.VBlank IRQ enable e devolve o bit anterior.
+///
+/// O retorno é o valor de máscara original do NitroSDK (zero ou `0x0008`).
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_VBlankIntr")]
-pub extern "C" fn gx_vblank_intr(enable: i32) {
+pub extern "C" fn gx_vblank_intr(enable: i32) -> i32 {
+    let mut previous = 0_u16;
     let result = with_active_session_mut(|session| {
         let Some(current) = read_u16(session, DISPSTAT) else {
             return false;
         };
+        previous = current & DISPSTAT_VBLANK_IRQ;
         let next = if enable != 0 {
             current | DISPSTAT_VBLANK_IRQ
         } else {
@@ -223,19 +230,24 @@ pub extern "C" fn gx_vblank_intr(enable: i32) {
         };
         write_u16(session, DISPSTAT, next)
     });
-    if result != Some(true) {
+    if result == Some(true) {
+        i32::from(previous)
+    } else {
         record_failure();
+        0
     }
 }
 
-/// GX_HBlankIntr controla DISPSTAT.HBlank IRQ enable.
+/// GX_HBlankIntr controla DISPSTAT.HBlank IRQ enable e devolve o bit anterior.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_HBlankIntr")]
-pub extern "C" fn gx_hblank_intr(enable: i32) {
+pub extern "C" fn gx_hblank_intr(enable: i32) -> i32 {
+    let mut previous = 0_u16;
     let result = with_active_session_mut(|session| {
         let Some(current) = read_u16(session, DISPSTAT) else {
             return false;
         };
+        previous = current & DISPSTAT_HBLANK_IRQ;
         let next = if enable != 0 {
             current | DISPSTAT_HBLANK_IRQ
         } else {
@@ -243,8 +255,37 @@ pub extern "C" fn gx_hblank_intr(enable: i32) {
         };
         write_u16(session, DISPSTAT, next)
     });
-    if result != Some(true) {
+    if result == Some(true) {
+        i32::from(previous)
+    } else {
         record_failure();
+        0
+    }
+}
+
+/// GX_IsHBlank lê DISPSTAT.HBLK (zero ou a máscara 0x0002).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_IsHBlank")]
+pub extern "C" fn gx_is_hblank() -> i32 {
+    match with_active_session_mut(|session| read_u16(session, DISPSTAT)).flatten() {
+        Some(status) => i32::from(status & DISPSTAT_HBLANK_STATUS),
+        None => {
+            record_failure();
+            0
+        }
+    }
+}
+
+/// GX_GetVCount lê o registrador de scanline VCOUNT (0..263).
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_GetVCount")]
+pub extern "C" fn gx_get_vcount() -> i32 {
+    match with_active_session_mut(|session| read_u16(session, VCOUNT)).flatten() {
+        Some(count) => i32::from(count & VCOUNT_MASK),
+        None => {
+            record_failure();
+            0
+        }
     }
 }
 
@@ -373,12 +414,57 @@ pub extern "C" fn gxs_disp_on() {
 #[cfg(test)]
 mod tests {
     use super::{
-        DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT,
-        g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_power_state,
-        gx_set_visible_plane, gxs_disp_on, gxs_set_visible_plane,
+        DISPSTAT, DISPSTAT_HBLANK_IRQ, DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ,
+        DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, VCOUNT,
+        VCOUNT_MASK, g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_off,
+        gx_disp_on, gx_get_vcount, gx_hblank_intr, gx_is_hblank, gx_power_state,
+        gx_set_visible_plane, gx_vblank_intr, gxs_disp_off, gxs_disp_on, gxs_set_visible_plane,
     };
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
+
+    #[test]
+    fn gx_interrupt_enable_apis_return_previous_bits_and_preserve_dispstat() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let initial = 0xA5A1_u16;
+        let write = with_active_session_mut(|active| {
+            active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT), initial)
+        });
+        assert_eq!(write, Some(Ok(())));
+
+        assert_eq!(gx_hblank_intr(1), 0);
+        assert_eq!(gx_vblank_intr(1), 0);
+        let enabled = with_active_session_mut(|active| {
+            active.read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT))
+        });
+        assert_eq!(enabled, Some(Ok(0xA5B9)));
+
+        assert_eq!(gx_hblank_intr(0), i32::from(DISPSTAT_HBLANK_IRQ));
+        assert_eq!(gx_vblank_intr(0), i32::from(DISPSTAT_VBLANK_IRQ));
+        let disabled = with_active_session_mut(|active| {
+            active.read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT))
+        });
+        assert_eq!(disabled, Some(Ok(initial)));
+    }
+
+    #[test]
+    fn gx_hblank_and_vcount_getters_read_mmio_registers() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let status = 0xA5A1 | DISPSTAT_HBLANK_STATUS;
+        let status_write = with_active_session_mut(|active| {
+            active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT), status)
+        });
+        let vcount_write = with_active_session_mut(|active| {
+            active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(VCOUNT), 0xFE07)
+        });
+        assert_eq!(status_write, Some(Ok(())));
+        assert_eq!(vcount_write, Some(Ok(())));
+
+        assert_eq!(gx_is_hblank(), i32::from(DISPSTAT_HBLANK_STATUS));
+        assert_eq!(gx_get_vcount(), 7);
+    }
 
     #[test]
     fn visible_plane_apis_update_only_the_plane_bits_of_each_engine() {
