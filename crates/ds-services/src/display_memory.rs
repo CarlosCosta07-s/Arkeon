@@ -509,7 +509,15 @@ impl DsDisplayMemory {
         if dot >= 355 {
             return Err(DsDisplayTimingError::DotOutOfRange(dot));
         }
-        self.update_scanline_timing_at_cycle(0, line, dot * 6)
+        let previous_frame = self
+            .last_scanline_index
+            .map(|index| u64::try_from(index / u128::from(DS_SCANLINES_PER_FRAME)).unwrap_or(u64::MAX))
+            .unwrap_or(0);
+        let previous_line = self
+            .last_scanline_index
+            .map(|index| (index % u128::from(DS_SCANLINES_PER_FRAME)) as u16);
+        let frame = previous_frame.saturating_add(u64::from(previous_line.is_some_and(|last| line < last)));
+        self.update_scanline_timing_at_cycle(frame, line, dot * 6)
     }
 
     /// Resolve palette RAM ou OAM para seu backing físico contíguo.
