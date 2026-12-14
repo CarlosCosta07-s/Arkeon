@@ -572,7 +572,7 @@ fn write_main_register_bytes(
     offset: usize,
     input: &[u8],
 ) -> bool {
-    let current_vcount = pending_vcount_write.unwrap_or_else(|| {
+    let current_vcount = (*pending_vcount_write).unwrap_or_else(|| {
         u16::from_le_bytes([registers[VCOUNT_OFFSET], registers[VCOUNT_HIGH_OFFSET]])
             & DS_VCOUNT_MASK
     });
