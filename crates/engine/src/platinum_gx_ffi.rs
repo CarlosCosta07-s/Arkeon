@@ -420,7 +420,7 @@ mod tests {
         gx_disp_on, gx_get_vcount, gx_hblank_intr, gx_is_hblank, gx_power_state,
         gx_set_visible_plane, gx_vblank_intr, gxs_disp_off, gxs_disp_on, gxs_set_visible_plane,
     };
-    use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 
     #[test]
