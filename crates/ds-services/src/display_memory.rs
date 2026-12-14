@@ -1,9 +1,66 @@
 //! Registradores de display 2D, palette RAM e OAM do Nintendo DS.
 //!
 //! Backing host independente do renderer. Mantém os bytes guest consumidos
-//! pelos construtores BG/OBJ; não simula scanlines nem temporização DISPSTAT.
+//! pelos construtores BG/OBJ e publica o estado temporal de DISPSTAT/VCOUNT.
 
 use core::ptr::NonNull;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+/// Bits de status de DISPSTAT, atualizados pelo relógio de scanlines.
+pub const DISPSTAT_VBLANK_STATUS: u16 = 1 << 0;
+pub const DISPSTAT_HBLANK_STATUS: u16 = 1 << 1;
+pub const DISPSTAT_VCOUNT_MATCH_STATUS: u16 = 1 << 2;
+/// Habilitação das interrupções DISPSTAT do engine principal.
+pub const DISPSTAT_VBLANK_IRQ_ENABLE: u16 = 1 << 3;
+pub const DISPSTAT_HBLANK_IRQ_ENABLE: u16 = 1 << 4;
+pub const DISPSTAT_VCOUNT_IRQ_ENABLE: u16 = 1 << 5;
+/// Endereços relativos dos registradores temporais no bloco principal.
+const DISPSTAT_OFFSET: usize = 0x04;
+const VCOUNT_OFFSET: usize = 0x06;
+/// Máscara de nove bits usada por VCOUNT e pelo comparador LYC.
+pub const DS_VCOUNT_MASK: u16 = 0x01FF;
+
+/// Eventos de borda detectados ao atualizar o estado da tela.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DsDisplayTimingEvents {
+    /// A tela entrou na região VBlank (linha 192).
+    pub vblank_started: bool,
+    /// A linha entrou em HBlank (dot 256).
+    pub hblank_started: bool,
+    /// VCOUNT passou a corresponder ao valor LYC de DISPSTAT.
+    pub vcount_match_started: bool,
+    /// DISPSTAT habilitava IRQ VBlank nesta borda.
+    pub vblank_irq_requested: bool,
+    /// DISPSTAT habilitava IRQ HBlank nesta borda.
+    pub hblank_irq_requested: bool,
+    /// DISPSTAT habilitava IRQ VCount nesta borda.
+    pub vcount_irq_requested: bool,
+}
+
+/// Coordenadas inválidas ao publicar o estado temporal do display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DsDisplayTimingError {
+    /// A linha deve estar no intervalo 0..263.
+    ScanlineOutOfRange(u16),
+    /// O dot deve estar no intervalo 0..355.
+    DotOutOfRange(u16),
+}
+
+impl Display for DsDisplayTimingError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ScanlineOutOfRange(line) => {
+                write!(formatter, "VCOUNT fora do intervalo DS: {line}")
+            }
+            Self::DotOutOfRange(dot) => {
+                write!(formatter, "dot horizontal fora do intervalo DS: {dot}")
+            }
+        }
+    }
+}
+
+impl Error for DsDisplayTimingError {}
 
 /// Base dos registradores do engine principal.
 pub const DISPLAY_MAIN_REGISTERS_BASE: u32 = 0x0400_0000;
@@ -207,9 +264,7 @@ impl DsDisplayMemory {
             DISPLAY_MAIN_REGISTERS_BASE,
             DISPLAY_REGISTER_WINDOW_BYTES,
         ) {
-            let target = &mut self.main_registers[offset..offset + input.len()];
-            if target != input {
-                target.copy_from_slice(input);
+            if write_main_register_bytes(&mut self.main_registers, offset, input) {
                 self.bump_generation();
             }
             return true;
@@ -260,6 +315,88 @@ impl DsDisplayMemory {
         false
     }
 
+    /// Publica DISPSTAT e VCOUNT para a posição atual do display.
+    ///
+    /// O registrador temporal DISPSTAT/VCOUNT pertence ao engine principal.
+    /// Os bits de status são somente leitura; os bits de habilitação e o
+    /// comparador LYC permanecem sob controle do software guest.
+    ///
+    /// O VBlank começa na linha 192 e termina ao iniciar a linha 262. HBlank
+    /// começa no dot 256 em todas as linhas, inclusive durante VBlank.
+    pub fn update_scanline_timing(
+        &mut self,
+        line: u16,
+        dot: u16,
+    ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
+        if line >= 263 {
+            return Err(DsDisplayTimingError::ScanlineOutOfRange(line));
+        }
+        if dot >= 355 {
+            return Err(DsDisplayTimingError::DotOutOfRange(dot));
+        }
+
+        let old_dispstat = u16::from_le_bytes([
+            self.main_registers[DISPSTAT_OFFSET],
+            self.main_registers[DISPSTAT_OFFSET + 1],
+        ]);
+        let old_vblank = old_dispstat & DISPSTAT_VBLANK_STATUS != 0;
+        let old_hblank = old_dispstat & DISPSTAT_HBLANK_STATUS != 0;
+        let old_vcount_match = old_dispstat & DISPSTAT_VCOUNT_MATCH_STATUS != 0;
+
+        let vblank = (192..262).contains(&line);
+        let hblank = dot >= 256;
+        let compare = ((old_dispstat >> 8) & 0x00FF)
+            | ((old_dispstat & 0x0080) << 2);
+        let vcount_match = line == compare;
+
+        let mut next_dispstat = old_dispstat & !0x0047;
+        if vblank {
+            next_dispstat |= DISPSTAT_VBLANK_STATUS;
+        }
+        if hblank {
+            next_dispstat |= DISPSTAT_HBLANK_STATUS;
+        }
+        if vcount_match {
+            next_dispstat |= DISPSTAT_VCOUNT_MATCH_STATUS;
+        }
+
+        let next_vcount = line & DS_VCOUNT_MASK;
+        let old_vcount = u16::from_le_bytes([
+            self.main_registers[VCOUNT_OFFSET],
+            self.main_registers[VCOUNT_OFFSET + 1],
+        ]);
+        let mut changed = false;
+        if old_dispstat != next_dispstat {
+            self.main_registers[DISPSTAT_OFFSET..DISPSTAT_OFFSET + 2]
+                .copy_from_slice(&next_dispstat.to_le_bytes());
+            changed = true;
+        }
+        if old_vcount != next_vcount {
+            self.main_registers[VCOUNT_OFFSET..VCOUNT_OFFSET + 2]
+                .copy_from_slice(&next_vcount.to_le_bytes());
+            changed = true;
+        }
+        if changed {
+            self.bump_generation();
+        }
+
+        let vblank_started = !old_vblank && vblank;
+        let hblank_started = !old_hblank && hblank;
+        let vcount_match_started = !old_vcount_match && vcount_match;
+
+        Ok(DsDisplayTimingEvents {
+            vblank_started,
+            hblank_started,
+            vcount_match_started,
+            vblank_irq_requested: vblank_started
+                && next_dispstat & DISPSTAT_VBLANK_IRQ_ENABLE != 0,
+            hblank_irq_requested: hblank_started
+                && next_dispstat & DISPSTAT_HBLANK_IRQ_ENABLE != 0,
+            vcount_irq_requested: vcount_match_started
+                && next_dispstat & DISPSTAT_VCOUNT_IRQ_ENABLE != 0,
+        })
+    }
+
     /// Resolve palette RAM ou OAM para seu backing físico contíguo.
     ///
     /// A janela de registradores 2D nunca é exposta por ponteiro, pois seus
@@ -302,6 +439,30 @@ impl DsDisplayMemory {
     fn bump_generation(&mut self) {
         self.generation = self.generation.wrapping_add(1);
     }
+}
+
+/// Aplica escritas guest à janela principal sem permitir alterações aos
+/// bits de status de DISPSTAT. VCOUNT aceita somente seus nove bits físicos.
+fn write_main_register_bytes(registers: &mut [u8], offset: usize, input: &[u8]) -> bool {
+    let mut changed = false;
+    for (index, value) in input.iter().copied().enumerate() {
+        let register_offset = offset + index;
+        let old = registers[register_offset];
+        let next = match register_offset {
+            // Status VBlank/HBlank/VCount são somente leitura; bit 6 é reservado.
+            DISPSTAT_OFFSET => (old & !0xB8) | (value & 0xB8),
+            DISPSTAT_OFFSET + 1 => value,
+            // VCOUNT pode ser escrito para sincronização, mas só possui 9 bits.
+            VCOUNT_OFFSET => value,
+            VCOUNT_OFFSET + 1 => value & 0x01,
+            _ => value,
+        };
+        if old != next {
+            registers[register_offset] = next;
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn resolve_mirrored_host_pointer(
@@ -422,6 +583,153 @@ mod tests {
         assert!(memory.overlaps_guest_access(last, 2));
         assert!(!memory.write_guest(last, &[1, 2]));
         assert_eq!(memory.generation(), 0);
+    }
+
+    #[test]
+    fn scanline_timing_updates_dispstat_vcount_and_edge_irqs() {
+        use super::{
+            DISPSTAT_HBLANK_IRQ_ENABLE, DISPSTAT_HBLANK_STATUS, DISPSTAT_VCOUNT_IRQ_ENABLE,
+            DISPSTAT_VCOUNT_MATCH_STATUS, DsDisplayTimingEvents,
+        };
+
+        let mut memory = DsDisplayMemory::new();
+        let compare = 42_u16;
+        let configuration = (compare << 8)
+            | DISPSTAT_HBLANK_IRQ_ENABLE
+            | DISPSTAT_VCOUNT_IRQ_ENABLE;
+        assert!(memory.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 4,
+            &configuration.to_le_bytes()
+        ));
+
+        assert_eq!(
+            memory.update_scanline_timing(41, 255).unwrap(),
+            DsDisplayTimingEvents::default()
+        );
+
+        let hblank = memory.update_scanline_timing(41, 256).unwrap();
+        assert!(hblank.hblank_started);
+        assert!(hblank.hblank_irq_requested);
+        assert_eq!(
+            u16::from_le_bytes([
+                memory.snapshot().main_registers()[4],
+                memory.snapshot().main_registers()[5]
+            ]) & DISPSTAT_HBLANK_STATUS,
+            DISPSTAT_HBLANK_STATUS
+        );
+
+        let vcount = memory.update_scanline_timing(42, 0).unwrap();
+        assert!(vcount.vcount_match_started);
+        assert!(vcount.vcount_irq_requested);
+        assert!(!vcount.hblank_started);
+        assert_eq!(
+            u16::from_le_bytes([
+                memory.snapshot().main_registers()[6],
+                memory.snapshot().main_registers()[7]
+            ]),
+            compare
+        );
+
+        assert!(
+            !memory
+                .update_scanline_timing(42, 300)
+                .unwrap()
+                .vcount_irq_requested,
+            "a flag held for the rest of the matching line must not retrigger"
+        );
+        memory.update_scanline_timing(43, 0).unwrap();
+        assert_eq!(
+            u16::from_le_bytes([
+                memory.snapshot().main_registers()[4],
+                memory.snapshot().main_registers()[5]
+            ]) & DISPSTAT_VCOUNT_MATCH_STATUS,
+            0
+        );
+    }
+
+    #[test]
+    fn vblank_status_covers_lines_192_through_261_but_not_262() {
+        use super::{DISPSTAT_VBLANK_IRQ_ENABLE, DISPSTAT_VBLANK_STATUS};
+
+        let mut memory = DsDisplayMemory::new();
+        assert!(memory.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 4,
+            &DISPSTAT_VBLANK_IRQ_ENABLE.to_le_bytes()
+        ));
+
+        assert!(
+            !memory
+                .update_scanline_timing(191, 354)
+                .unwrap()
+                .vblank_started
+        );
+        let start = memory.update_scanline_timing(192, 0).unwrap();
+        assert!(start.vblank_started);
+        assert!(start.vblank_irq_requested);
+
+        memory.update_scanline_timing(261, 354).unwrap();
+        let during = u16::from_le_bytes([
+            memory.snapshot().main_registers()[4],
+            memory.snapshot().main_registers()[5],
+        ]);
+        assert_ne!(during & DISPSTAT_VBLANK_STATUS, 0);
+
+        memory.update_scanline_timing(262, 0).unwrap();
+        let final_line = u16::from_le_bytes([
+            memory.snapshot().main_registers()[4],
+            memory.snapshot().main_registers()[5],
+        ]);
+        assert_eq!(final_line & DISPSTAT_VBLANK_STATUS, 0);
+    }
+
+    #[test]
+    fn guest_cannot_write_dispstat_status_bits_and_vcount_is_nine_bit() {
+        use super::{
+            DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS,
+        };
+
+        let mut memory = DsDisplayMemory::new();
+        memory.update_scanline_timing(192, 300).unwrap();
+        assert!(memory.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 4,
+            &0xFFFF_u16.to_le_bytes()
+        ));
+
+        let dispstat = u16::from_le_bytes([
+            memory.snapshot().main_registers()[4],
+            memory.snapshot().main_registers()[5],
+        ]);
+        assert_eq!(
+            dispstat & 0x0007,
+            DISPSTAT_VBLANK_STATUS | DISPSTAT_HBLANK_STATUS
+        );
+        assert_eq!(dispstat & 0x0040, 0, "bit 6 é reservado no modo DS");
+
+        assert!(memory.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 6,
+            &0xFFFF_u16.to_le_bytes()
+        ));
+        let vcount = u16::from_le_bytes([
+            memory.snapshot().main_registers()[6],
+            memory.snapshot().main_registers()[7],
+        ]);
+        assert_eq!(vcount, 0x01FF);
+        assert_eq!(dispstat & DISPSTAT_VCOUNT_MATCH_STATUS, 0);
+    }
+
+    #[test]
+    fn rejects_scanline_coordinates_outside_ds_timing() {
+        use super::{DsDisplayTimingError, DsDisplayMemory};
+
+        let mut memory = DsDisplayMemory::new();
+        assert_eq!(
+            memory.update_scanline_timing(263, 0),
+            Err(DsDisplayTimingError::ScanlineOutOfRange(263))
+        );
+        assert_eq!(
+            memory.update_scanline_timing(0, 355),
+            Err(DsDisplayTimingError::DotOutOfRange(355))
+        );
     }
 
     #[test]
