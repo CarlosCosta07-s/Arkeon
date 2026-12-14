@@ -77,6 +77,7 @@ pub mod platinum_init_system;
 pub mod platinum_irq_stack;
 pub mod platinum_irq_stack_ffi;
 mod platinum_machine_reset;
+mod platinum_offline_ffi;
 pub mod platinum_os_init;
 #[cfg(test)]
 #[allow(unsafe_code)]
