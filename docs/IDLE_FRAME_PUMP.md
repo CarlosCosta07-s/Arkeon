@@ -2,7 +2,7 @@
 
 ## Referência comportamental
 
-A revisão atual consultada do Eidos é `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`, em particular:
+A revisão consultada do Eidos é `c2624cf264163c4746adf4f370f443485cc692a9`, em particular:
 
 - `docs/boot.md`
 - `docs/runtime.md`
@@ -25,7 +25,7 @@ O handle `OsThreadIdlePump` controla o encerramento da thread host.
 
 ### Frames, IF e tomada de IRQ
 
-`IdleFramePump` usa `FramePacer` e a razão exata do clock DS, sem arredondar um período e acumulá-lo a cada frame. A ordem do boot segue o fluxo observado no Eidos (`docs/boot.md` e `docs/runtime.md`, HEAD `47f24e5d8721e3535ac6a2d9cfd2170c1d457341)):
+`IdleFramePump` usa `FramePacer` e a razão exata do clock DS, sem arredondar um período e acumulá-lo a cada frame. A ordem do boot segue o fluxo observado no Eidos (`docs/boot.md` e `docs/runtime.md`, HEAD `c2624cf264163c4746adf4f370f443485cc692a9`):
 
 1. esperar o prazo absoluto do próximo frame;
 2. consultar Timer 3 e, se houver overflow, levantar o pedido IF sem executar o handler;
@@ -37,6 +37,12 @@ O handle `OsThreadIdlePump` controla o encerramento da thread host.
 
 `GameRuntime::prepare_vblank_after_render` prepara o quadro e levanta o pedido IF; `dispatch_pending_platform_irqs` toma os pedidos depois do retorno do halt. Os handlers C, como `VBlankIntr`, publicam as flags que acordam as threads do jogo. O scheduler usa wakeup diferido durante o dispatcher para que NitroMain não execute no meio do handler. `signal_vblank_after_render` e `FrameDriver` permanecem como caminhos imediatos/headless controlados e não substituem o fluxo de boot.
 
+### Estado temporal dos registradores de vídeo
+
+`DsDisplayMemory::update_scanline_timing` atualiza o DISPSTAT/VCOUNT do engine principal a partir de uma posição validada. `GuestMemorySession::update_display_timing` expõe esse estado pela sessão e `GameRuntime::update_platinum_display_timing` transforma as bordas com enable ativo em pedidos IF. A função de runtime não chama handlers: o dispatcher continua responsável por tomar os pedidos depois do retorno do halt hook.
+
+Esse caminho ainda é uma API explícita, não um produtor automático. O `IdleFramePump` continua esperando o prazo de frame, e ainda não percorre os deadlines de HBlank/início de scanline. Logo, não se deve declarar HBlank/VCount funcionais no boot até conectar o relógio sub-frame e testar atrasos/recuperação de bordas.
+
 ### Timer 3
 
 O pump chama `request_host_timer3_irq` enquanto Idle possui o token. O overflow gera um pedido IF latched, não uma chamada direta ao handler. Se IE/IME bloquearem a tomada, o pedido permanece pendente. Quando o dispatcher efetivamente entrega Timer 3, `mark_host_timer3_irq_delivered` limpa o estado pendente do tracker.
@@ -47,6 +53,7 @@ A amostragem atual ocorre uma vez por ciclo idle/frame; isso não afirma precis�
 
 - O pump é uma API do engine, ainda não está ligado ao caminho de inicialização da aplicação.
 - A callback de plataforma ainda precisa fornecer entrada, amostragem touch, trabalho ARM7/IPC, composição/renderização e demais periféricos.
+- O produtor de scanlines ainda não está ligado ao idle pump; os providers DISPSTAT/VCOUNT e o enfileiramento de IF precisam ser acionados pelo host.
 - A cadeia real de `OS_Halt`, `OS_WaitIrq`, `VBlankIntr` e `NitroMain` ainda não está conectada de ponta a ponta.
 - A ABI C/layout de `OSThread` e `OSThreadQueue` ainda está pendente.
 - Os quatro `SysTaskManager` já têm modelo Rust, ABI C host-native, probe C/Rust, alocação na arena Main e guard de binding; a conexão aos campos `gSystem` e aos callsites originais ainda não foi feita.
