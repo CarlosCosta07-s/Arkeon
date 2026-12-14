@@ -49,7 +49,7 @@ A validação CI 1785 passou em Linux e Windows (formatação, workspace tests, 
 
 A unidade original `hardware_window.c` já está compilada no arquivo estático separado. Suas funções de escrita direta usam os providers de janela. As funções `Request*` chamam o wrapper C ABI `SysTask_ExecuteAfterVBlank`; o build host liga esse wrapper aos quatro managers do `gSystem` por um hook executado dentro de `InitSystem`, depois da quarta inicialização e antes da habilitação de VBlank. Assim, as solicitações podem ser enfileiradas no manager post-VBlank original. A execução efetiva continua pendente porque `NitroMain` ainda não está ligado ao runtime ativo; o caminho de VBlank também deve respeitar que `DummyVBlankIntr` não executa tarefas VBlank.
 
-O módulo `arkeon_engine::gx_bg_ffi` também fornece `GX_HBlankIntr`/`GX_VBlankIntr`, que atualizam somente os bits HBI/VBI de `DISPSTAT` e devolvem o estado anterior, e os getters `GX_IsHBlank`/`GX_GetVCount`, que leem os bits/contadores do backing guest. Isso fecha o acesso C ABI aos registradores, não o sinal temporal: nenhum produtor de scanlines atualiza HBLK/VCOUNT nem gera os eventos HBlank/VCount no dispatcher host.
+O módulo `arkeon_engine::platinum_gx_ffi`, que usa o mesmo binding de sessão instalado pelo bootstrap original, fornece `GX_HBlankIntr`/`GX_VBlankIntr`, que atualizam somente os bits HBI/VBI de `DISPSTAT` e devolvem o estado anterior, e os getters `GX_IsHBlank`/`GX_GetVCount`, que leem os bits/contadores do backing guest. Isso fecha o acesso C ABI aos registradores, não o sinal temporal: nenhum produtor de scanlines atualiza HBLK/VCOUNT nem gera os eventos HBlank/VCount no dispatcher host.
 
 ## Limites
 
