@@ -451,9 +451,8 @@ fn write_main_register_bytes(registers: &mut [u8], offset: usize, input: &[u8]) 
             // Status VBlank/HBlank/VCount são somente leitura; bit 6 é reservado.
             DISPSTAT_OFFSET => (old & !0xB8) | (value & 0xB8),
             DISPSTAT_HIGH_OFFSET => value,
-            // VCOUNT pode ser escrito para sincronização, mas só possui 9 bits.
-            VCOUNT_OFFSET => value,
-            VCOUNT_HIGH_OFFSET => value & 0x01,
+            // VCOUNT é um registrador de status somente leitura.
+            VCOUNT_OFFSET | VCOUNT_HIGH_OFFSET => old,
             _ => value,
         };
         if old != next {
@@ -703,7 +702,7 @@ mod tests {
             memory.snapshot().main_registers()[6],
             memory.snapshot().main_registers()[7],
         ]);
-        assert_eq!(vcount, 0x01FF);
+        assert_eq!(vcount, 192, "VCOUNT é atualizado somente pelo relógio de scanlines");
         assert_eq!(dispstat & DISPSTAT_VCOUNT_MATCH_STATUS, 0);
     }
 
