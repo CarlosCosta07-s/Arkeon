@@ -20,6 +20,12 @@ const DISPSTAT_OFFSET: usize = 0x04;
 const DISPSTAT_HIGH_OFFSET: usize = DISPSTAT_OFFSET + 1;
 const VCOUNT_OFFSET: usize = 0x06;
 const VCOUNT_HIGH_OFFSET: usize = VCOUNT_OFFSET + 1;
+/// Ciclos do clock DS por scanline: 355 dots x 6 ciclos.
+pub const DS_CYCLES_PER_SCANLINE: u16 = 2_130;
+/// Início do status/IRQ HBlank observado no DISPSTAT do ARM9.
+pub const DS_HBLANK_STATUS_START_CYCLE: u16 = 1_606;
+/// Linhas totais por frame, incluindo VBlank.
+pub const DS_SCANLINES_PER_FRAME: u16 = 263;
 /// Máscara de nove bits usada por VCOUNT e pelo comparador LYC.
 pub const DS_VCOUNT_MASK: u16 = 0x01FF;
 
@@ -28,7 +34,7 @@ pub const DS_VCOUNT_MASK: u16 = 0x01FF;
 pub struct DsDisplayTimingEvents {
     /// A tela entrou na região VBlank (linha 192).
     pub vblank_started: bool,
-    /// A linha entrou em HBlank (dot 256).
+    /// O DISPSTAT entrou no período HBlank conforme o clock do registrador.
     pub hblank_started: bool,
     /// VCOUNT passou a corresponder ao valor LYC de DISPSTAT.
     pub vcount_match_started: bool,
@@ -47,6 +53,10 @@ pub enum DsDisplayTimingError {
     ScanlineOutOfRange(u16),
     /// O dot deve estar no intervalo 0..355.
     DotOutOfRange(u16),
+    /// O ciclo dentro da scanline deve estar no intervalo 0..2130.
+    CycleOutOfRange(u16),
+    /// A amostra temporal não pode regredir.
+    ScanlinePositionRegressed,
 }
 
 impl Display for DsDisplayTimingError {
@@ -57,6 +67,12 @@ impl Display for DsDisplayTimingError {
             }
             Self::DotOutOfRange(dot) => {
                 write!(formatter, "dot horizontal fora do intervalo DS: {dot}")
+            }
+            Self::CycleOutOfRange(cycle) => {
+                write!(formatter, "ciclo horizontal fora do intervalo DS: {cycle}")
+            }
+            Self::ScanlinePositionRegressed => {
+                formatter.write_str("posição temporal do display regrediu")
             }
         }
     }
@@ -146,6 +162,9 @@ pub struct DsDisplayMemory {
     oam: [u8; DS_OAM_BYTES],
     power_control: [u8; 2],
     generation: u64,
+    pending_vcount_write: Option<u16>,
+    last_scanline_index: Option<u128>,
+    last_timing_cycle: Option<u128>,
 }
 
 impl Default for DsDisplayMemory {
@@ -165,6 +184,9 @@ impl DsDisplayMemory {
             oam: [0; DS_OAM_BYTES],
             power_control: [0; 2],
             generation: 0,
+            pending_vcount_write: None,
+            last_scanline_index: None,
+            last_timing_cycle: None,
         }
     }
 
@@ -266,7 +288,12 @@ impl DsDisplayMemory {
             DISPLAY_MAIN_REGISTERS_BASE,
             DISPLAY_REGISTER_WINDOW_BYTES,
         ) {
-            if write_main_register_bytes(&mut self.main_registers, offset, input) {
+            if write_main_register_bytes(
+                &mut self.main_registers,
+                &mut self.pending_vcount_write,
+                offset,
+                input,
+            ) {
                 self.bump_generation();
             }
             return true;
@@ -317,38 +344,120 @@ impl DsDisplayMemory {
         false
     }
 
-    /// Publica DISPSTAT e VCOUNT para a posição atual do display.
+    /// Publica DISPSTAT/VCOUNT para uma amostra sub-scanline do clock DS.
     ///
-    /// O registrador temporal DISPSTAT/VCOUNT pertence ao engine principal.
-    /// Os bits de status são somente leitura; os bits de habilitação e o
-    /// comparador LYC permanecem sob controle do software guest.
+    /// `frame` e `line` identificam a scanline física; `cycle_in_line`
+    /// aceita 0..2129. O VCOUNT guest acompanha o contador físico, mas uma
+    /// escrita MMIO pendente é aplicada no próximo início de scanline, como
+    /// no mecanismo de sincronização de consoles DS.
     ///
-    /// O VBlank começa na linha 192 e termina ao iniciar a linha 262. HBlank
-    /// começa no dot 256 em todas as linhas, inclusive durante VBlank.
-    pub fn update_scanline_timing(
+    /// O status HBlank de DISPSTAT começa no ciclo 1606, após os 1536 ciclos
+    /// correspondentes aos 256 dots visíveis. O VBlank de DISPSTAT é acionado
+    /// ao alcançar VCOUNT 192 e limpo ao alcançar VCOUNT 262.
+    pub fn update_scanline_timing_at_cycle(
         &mut self,
+        frame: u64,
         line: u16,
-        dot: u16,
+        cycle_in_line: u16,
     ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
-        if line >= 263 {
+        if line >= DS_SCANLINES_PER_FRAME {
             return Err(DsDisplayTimingError::ScanlineOutOfRange(line));
         }
-        if dot >= 355 {
-            return Err(DsDisplayTimingError::DotOutOfRange(dot));
+        if cycle_in_line >= DS_CYCLES_PER_SCANLINE {
+            return Err(DsDisplayTimingError::CycleOutOfRange(cycle_in_line));
+        }
+
+        let scanline_index = u128::from(frame) * u128::from(DS_SCANLINES_PER_FRAME)
+            + u128::from(line);
+        let timing_cycle = scanline_index * u128::from(DS_CYCLES_PER_SCANLINE)
+            + u128::from(cycle_in_line);
+        if self
+            .last_scanline_index
+            .is_some_and(|previous| scanline_index < previous)
+            || self
+                .last_timing_cycle
+                .is_some_and(|previous| timing_cycle < previous)
+        {
+            return Err(DsDisplayTimingError::ScanlinePositionRegressed);
         }
 
         let old_dispstat = u16::from_le_bytes([
             self.main_registers[DISPSTAT_OFFSET],
-            self.main_registers[DISPSTAT_OFFSET + 1],
+            self.main_registers[DISPSTAT_HIGH_OFFSET],
         ]);
         let old_vblank = old_dispstat & DISPSTAT_VBLANK_STATUS != 0;
         let old_hblank = old_dispstat & DISPSTAT_HBLANK_STATUS != 0;
         let old_vcount_match = old_dispstat & DISPSTAT_VCOUNT_MATCH_STATUS != 0;
-
-        let vblank = (192..262).contains(&line);
-        let hblank = dot >= 256;
         let compare = ((old_dispstat >> 8) & 0x00FF) | ((old_dispstat & 0x0080) << 1);
-        let vcount_match = line == compare;
+        let old_vcount = u16::from_le_bytes([
+            self.main_registers[VCOUNT_OFFSET],
+            self.main_registers[VCOUNT_HIGH_OFFSET],
+        ]) & DS_VCOUNT_MASK;
+
+        let mut vcount = old_vcount;
+        let mut vblank = old_vblank;
+        let mut vblank_started = false;
+        let mut vcount_match_started = false;
+
+        match self.last_scanline_index {
+            None => {
+                vcount = line & DS_VCOUNT_MASK;
+                vblank = vcount >= 192 && vcount < 262;
+                vblank_started = vcount == 192;
+                vcount_match_started = vcount == compare && !old_vcount_match;
+            }
+            Some(previous_index) => {
+                let transitions = scanline_index - previous_index;
+                for _ in 0..transitions {
+                    // O contador normal percorre 0..262. Uma escrita de
+                    // sincronização pode substituir o próximo valor.
+                    let incremented = if vcount == 262 {
+                        0
+                    } else {
+                        vcount.wrapping_add(1) & DS_VCOUNT_MASK
+                    };
+
+                    // O hardware avalia as bordas de VBlank no contador
+                    // incrementado antes de aplicar a escrita guest pendente.
+                    if incremented == 192 {
+                        vblank = true;
+                        vblank_started = true;
+                    } else if incremented == 262 {
+                        vblank = false;
+                    }
+
+                    vcount = self.pending_vcount_write.take().unwrap_or(incremented);
+                    if vcount == compare {
+                        vcount_match_started = true;
+                    }
+                }
+            }
+        }
+
+        // DISPSTAT.VCOUNT_MATCH é um estado de nível, enquanto o pedido de IRQ
+        // é uma borda. Reavaliar o nível também permite alterações de LYC.
+        let vcount_match = vcount == compare;
+        if vcount_match && !old_vcount_match {
+            vcount_match_started = true;
+        }
+
+        let hblank = cycle_in_line >= DS_HBLANK_STATUS_START_CYCLE;
+        let hblank_crossed = self.last_timing_cycle.is_some_and(|previous| {
+            let previous_line = previous / u128::from(DS_CYCLES_PER_SCANLINE);
+            let previous_cycle =
+                previous % u128::from(DS_CYCLES_PER_SCANLINE);
+            let next_edge = previous_line * u128::from(DS_CYCLES_PER_SCANLINE)
+                + u128::from(DS_HBLANK_STATUS_START_CYCLE);
+            let next_edge = if next_edge > previous {
+                next_edge
+            } else {
+                next_edge + u128::from(DS_CYCLES_PER_SCANLINE)
+            };
+            next_edge <= timing_cycle && timing_cycle > previous
+                && (previous_cycle < u128::from(DS_HBLANK_STATUS_START_CYCLE)
+                    || previous_line < scanline_index)
+        });
+        let hblank_started = (!old_hblank && hblank) || hblank_crossed;
 
         let mut next_dispstat = old_dispstat & !0x0047;
         if vblank {
@@ -361,29 +470,22 @@ impl DsDisplayMemory {
             next_dispstat |= DISPSTAT_VCOUNT_MATCH_STATUS;
         }
 
-        let next_vcount = line & DS_VCOUNT_MASK;
-        let old_vcount = u16::from_le_bytes([
-            self.main_registers[VCOUNT_OFFSET],
-            self.main_registers[VCOUNT_OFFSET + 1],
-        ]);
         let mut changed = false;
         if old_dispstat != next_dispstat {
             self.main_registers[DISPSTAT_OFFSET..DISPSTAT_OFFSET + 2]
                 .copy_from_slice(&next_dispstat.to_le_bytes());
             changed = true;
         }
-        if old_vcount != next_vcount {
+        if old_vcount != vcount {
             self.main_registers[VCOUNT_OFFSET..VCOUNT_OFFSET + 2]
-                .copy_from_slice(&next_vcount.to_le_bytes());
+                .copy_from_slice(&vcount.to_le_bytes());
             changed = true;
         }
+        self.last_scanline_index = Some(scanline_index);
+        self.last_timing_cycle = Some(timing_cycle);
         if changed {
             self.bump_generation();
         }
-
-        let vblank_started = !old_vblank && vblank;
-        let hblank_started = !old_hblank && hblank;
-        let vcount_match_started = !old_vcount_match && vcount_match;
 
         Ok(DsDisplayTimingEvents {
             vblank_started,
@@ -394,6 +496,20 @@ impl DsDisplayMemory {
             vcount_irq_requested: vcount_match_started
                 && next_dispstat & DISPSTAT_VCOUNT_IRQ_ENABLE != 0,
         })
+    }
+
+    /// Compatibilidade para testes/chamadores que só conhecem dots inteiros.
+    ///
+    /// Use `update_scanline_timing_at_cycle` para temporização sub-dot exata.
+    pub fn update_scanline_timing(
+        &mut self,
+        line: u16,
+        dot: u16,
+    ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
+        if dot >= 355 {
+            return Err(DsDisplayTimingError::DotOutOfRange(dot));
+        }
+        self.update_scanline_timing_at_cycle(0, line, dot * 6)
     }
 
     /// Resolve palette RAM ou OAM para seu backing físico contíguo.
@@ -442,17 +558,37 @@ impl DsDisplayMemory {
 
 /// Aplica escritas guest à janela principal sem permitir alterações aos
 /// bits de status de DISPSTAT. VCOUNT aceita somente seus nove bits físicos.
-fn write_main_register_bytes(registers: &mut [u8], offset: usize, input: &[u8]) -> bool {
+fn write_main_register_bytes(
+    registers: &mut [u8],
+    pending_vcount_write: &mut Option<u16>,
+    offset: usize,
+    input: &[u8],
+) -> bool {
+    let current_vcount = pending_vcount_write.unwrap_or_else(|| {
+        u16::from_le_bytes([registers[VCOUNT_OFFSET], registers[VCOUNT_HIGH_OFFSET]])
+            & DS_VCOUNT_MASK
+    });
+    let mut next_vcount = current_vcount;
+    let mut vcount_touched = false;
     let mut changed = false;
+
     for (index, value) in input.iter().copied().enumerate() {
         let register_offset = offset + index;
         let old = registers[register_offset];
         let next = match register_offset {
-            // Status VBlank/HBlank/VCount são somente leitura; bit 6 é reservado.
+            // Os três bits de status e o bit reservado não são graváveis.
             DISPSTAT_OFFSET => (old & !0xB8) | (value & 0xB8),
             DISPSTAT_HIGH_OFFSET => value,
-            // VCOUNT é um registrador de status somente leitura.
-            VCOUNT_OFFSET | VCOUNT_HIGH_OFFSET => old,
+            VCOUNT_OFFSET => {
+                next_vcount = (next_vcount & 0xFF00) | u16::from(value);
+                vcount_touched = true;
+                old
+            }
+            VCOUNT_HIGH_OFFSET => {
+                next_vcount = (next_vcount & 0x00FF) | (u16::from(value & 0x01) << 8);
+                vcount_touched = true;
+                old
+            }
             _ => value,
         };
         if old != next {
@@ -460,6 +596,15 @@ fn write_main_register_bytes(registers: &mut [u8], offset: usize, input: &[u8]) 
             changed = true;
         }
     }
+
+    if vcount_touched {
+        let next_vcount = next_vcount & DS_VCOUNT_MASK;
+        if *pending_vcount_write != Some(next_vcount) {
+            *pending_vcount_write = Some(next_vcount);
+            changed = true;
+        }
+    }
+
     changed
 }
 
