@@ -367,10 +367,10 @@ impl DsDisplayMemory {
             return Err(DsDisplayTimingError::CycleOutOfRange(cycle_in_line));
         }
 
-        let scanline_index = u128::from(frame) * u128::from(DS_SCANLINES_PER_FRAME)
-            + u128::from(line);
-        let timing_cycle = scanline_index * u128::from(DS_CYCLES_PER_SCANLINE)
-            + u128::from(cycle_in_line);
+        let scanline_index =
+            u128::from(frame) * u128::from(DS_SCANLINES_PER_FRAME) + u128::from(line);
+        let timing_cycle =
+            scanline_index * u128::from(DS_CYCLES_PER_SCANLINE) + u128::from(cycle_in_line);
         if self
             .last_scanline_index
             .is_some_and(|previous| scanline_index < previous)
@@ -444,8 +444,7 @@ impl DsDisplayMemory {
         let hblank = cycle_in_line >= DS_HBLANK_STATUS_START_CYCLE;
         let hblank_crossed = self.last_timing_cycle.is_some_and(|previous| {
             let previous_line = previous / u128::from(DS_CYCLES_PER_SCANLINE);
-            let previous_cycle =
-                previous % u128::from(DS_CYCLES_PER_SCANLINE);
+            let previous_cycle = previous % u128::from(DS_CYCLES_PER_SCANLINE);
             let next_edge = previous_line * u128::from(DS_CYCLES_PER_SCANLINE)
                 + u128::from(DS_HBLANK_STATUS_START_CYCLE);
             let next_edge = if next_edge > previous {
@@ -453,7 +452,8 @@ impl DsDisplayMemory {
             } else {
                 next_edge + u128::from(DS_CYCLES_PER_SCANLINE)
             };
-            next_edge <= timing_cycle && timing_cycle > previous
+            next_edge <= timing_cycle
+                && timing_cycle > previous
                 && (previous_cycle < u128::from(DS_HBLANK_STATUS_START_CYCLE)
                     || previous_line < scanline_index)
         });
@@ -511,12 +511,15 @@ impl DsDisplayMemory {
         }
         let previous_frame = self
             .last_scanline_index
-            .map(|index| u64::try_from(index / u128::from(DS_SCANLINES_PER_FRAME)).unwrap_or(u64::MAX))
+            .map(|index| {
+                u64::try_from(index / u128::from(DS_SCANLINES_PER_FRAME)).unwrap_or(u64::MAX)
+            })
             .unwrap_or(0);
         let previous_line = self
             .last_scanline_index
             .map(|index| (index % u128::from(DS_SCANLINES_PER_FRAME)) as u16);
-        let frame = previous_frame.saturating_add(u64::from(previous_line.is_some_and(|last| line < last)));
+        let frame =
+            previous_frame.saturating_add(u64::from(previous_line.is_some_and(|last| line < last)));
         self.update_scanline_timing_at_cycle(frame, line, dot * 6)
     }
 
@@ -753,11 +756,15 @@ mod tests {
         ));
 
         assert_eq!(
-            memory.update_scanline_timing_at_cycle(0, 41, 1_605).unwrap(),
+            memory
+                .update_scanline_timing_at_cycle(0, 41, 1_605)
+                .unwrap(),
             DsDisplayTimingEvents::default()
         );
 
-        let hblank = memory.update_scanline_timing_at_cycle(0, 41, 1_606).unwrap();
+        let hblank = memory
+            .update_scanline_timing_at_cycle(0, 41, 1_606)
+            .unwrap();
         assert!(hblank.hblank_started);
         assert!(hblank.hblank_irq_requested);
         assert_eq!(
@@ -817,7 +824,9 @@ mod tests {
         assert!(start.vblank_started);
         assert!(start.vblank_irq_requested);
 
-        memory.update_scanline_timing_at_cycle(0, 261, 2_129).unwrap();
+        memory
+            .update_scanline_timing_at_cycle(0, 261, 2_129)
+            .unwrap();
         let during = u16::from_le_bytes([
             memory.snapshot().main_registers()[4],
             memory.snapshot().main_registers()[5],
@@ -834,9 +843,7 @@ mod tests {
 
     #[test]
     fn guest_cannot_write_dispstat_status_bits_and_vcount_write_latches_to_next_line() {
-        use super::{
-            DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS,
-        };
+        use super::{DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS};
 
         let mut memory = DsDisplayMemory::new();
         memory.update_scanline_timing_at_cycle(0, 192, 1_800).unwrap();
@@ -857,7 +864,10 @@ mod tests {
             memory.snapshot().main_registers()[6],
             memory.snapshot().main_registers()[7],
         ]);
-        assert_eq!(before_latch, 192, "a escrita de VCOUNT só vale na próxima linha");
+        assert_eq!(
+            before_latch, 192,
+            "a escrita de VCOUNT só vale na próxima linha"
+        );
 
         memory.update_scanline_timing_at_cycle(0, 193, 0).unwrap();
         let after_latch = u16::from_le_bytes([
@@ -869,7 +879,10 @@ mod tests {
             memory.snapshot().main_registers()[4],
             memory.snapshot().main_registers()[5],
         ]);
-        assert_eq!(next_status & DISPSTAT_VCOUNT_MATCH_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS);
+        assert_eq!(
+            next_status & DISPSTAT_VCOUNT_MATCH_STATUS,
+            DISPSTAT_VCOUNT_MATCH_STATUS
+        );
     }
 
     #[test]
