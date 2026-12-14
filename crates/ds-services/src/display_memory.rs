@@ -17,7 +17,9 @@ pub const DISPSTAT_HBLANK_IRQ_ENABLE: u16 = 1 << 4;
 pub const DISPSTAT_VCOUNT_IRQ_ENABLE: u16 = 1 << 5;
 /// Endereços relativos dos registradores temporais no bloco principal.
 const DISPSTAT_OFFSET: usize = 0x04;
+const DISPSTAT_HIGH_OFFSET: usize = DISPSTAT_OFFSET + 1;
 const VCOUNT_OFFSET: usize = 0x06;
+const VCOUNT_HIGH_OFFSET: usize = VCOUNT_OFFSET + 1;
 /// Máscara de nove bits usada por VCOUNT e pelo comparador LYC.
 pub const DS_VCOUNT_MASK: u16 = 0x01FF;
 
@@ -451,10 +453,10 @@ fn write_main_register_bytes(registers: &mut [u8], offset: usize, input: &[u8]) 
         let next = match register_offset {
             // Status VBlank/HBlank/VCount são somente leitura; bit 6 é reservado.
             DISPSTAT_OFFSET => (old & !0xB8) | (value & 0xB8),
-            DISPSTAT_OFFSET + 1 => value,
+            DISPSTAT_HIGH_OFFSET => value,
             // VCOUNT pode ser escrito para sincronização, mas só possui 9 bits.
             VCOUNT_OFFSET => value,
-            VCOUNT_OFFSET + 1 => value & 0x01,
+            VCOUNT_HIGH_OFFSET => value & 0x01,
             _ => value,
         };
         if old != next {
