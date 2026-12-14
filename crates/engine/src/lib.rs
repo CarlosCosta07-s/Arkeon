@@ -1474,8 +1474,9 @@ impl GameRuntime {
     /// depois que o callback de Halt retornar. Retorna `None` sem sessão guest.
     pub fn update_platinum_display_timing(
         &self,
+        frame: u64,
         line: u16,
-        dot: u16,
+        cycle_in_line: u16,
     ) -> Result<Option<DsDisplayTimingEvents>, DsDisplayTimingError> {
         let events = {
             let mut guest_session = self
@@ -1485,7 +1486,9 @@ impl GameRuntime {
             let Some(session) = guest_session.as_mut() else {
                 return Ok(None);
             };
-            session.memory_mut().update_display_timing(line, dot)?
+            session
+                .memory_mut()
+                .update_display_timing(frame, line, cycle_in_line)?
         };
 
         let mut irq_bits = 0_u32;
