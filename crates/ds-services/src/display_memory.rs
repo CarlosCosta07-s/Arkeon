@@ -753,11 +753,11 @@ mod tests {
         ));
 
         assert_eq!(
-            memory.update_scanline_timing(41, 255).unwrap(),
+            memory.update_scanline_timing_at_cycle(0, 41, 1_605).unwrap(),
             DsDisplayTimingEvents::default()
         );
 
-        let hblank = memory.update_scanline_timing(41, 256).unwrap();
+        let hblank = memory.update_scanline_timing_at_cycle(0, 41, 1_606).unwrap();
         assert!(hblank.hblank_started);
         assert!(hblank.hblank_irq_requested);
         assert_eq!(
@@ -768,7 +768,7 @@ mod tests {
             DISPSTAT_HBLANK_STATUS
         );
 
-        let vcount = memory.update_scanline_timing(42, 0).unwrap();
+        let vcount = memory.update_scanline_timing_at_cycle(0, 42, 0).unwrap();
         assert!(vcount.vcount_match_started);
         assert!(vcount.vcount_irq_requested);
         assert!(!vcount.hblank_started);
@@ -782,12 +782,12 @@ mod tests {
 
         assert!(
             !memory
-                .update_scanline_timing(42, 300)
+                .update_scanline_timing_at_cycle(0, 42, 1_800)
                 .unwrap()
                 .vcount_irq_requested,
             "a flag held for the rest of the matching line must not retrigger"
         );
-        memory.update_scanline_timing(43, 0).unwrap();
+        memory.update_scanline_timing_at_cycle(0, 43, 0).unwrap();
         assert_eq!(
             u16::from_le_bytes([
                 memory.snapshot().main_registers()[4],
@@ -809,22 +809,22 @@ mod tests {
 
         assert!(
             !memory
-                .update_scanline_timing(191, 354)
+                .update_scanline_timing_at_cycle(0, 191, 2_129)
                 .unwrap()
                 .vblank_started
         );
-        let start = memory.update_scanline_timing(192, 0).unwrap();
+        let start = memory.update_scanline_timing_at_cycle(0, 192, 0).unwrap();
         assert!(start.vblank_started);
         assert!(start.vblank_irq_requested);
 
-        memory.update_scanline_timing(261, 354).unwrap();
+        memory.update_scanline_timing_at_cycle(0, 261, 2_129).unwrap();
         let during = u16::from_le_bytes([
             memory.snapshot().main_registers()[4],
             memory.snapshot().main_registers()[5],
         ]);
         assert_ne!(during & DISPSTAT_VBLANK_STATUS, 0);
 
-        memory.update_scanline_timing(262, 0).unwrap();
+        memory.update_scanline_timing_at_cycle(0, 262, 0).unwrap();
         let final_line = u16::from_le_bytes([
             memory.snapshot().main_registers()[4],
             memory.snapshot().main_registers()[5],
@@ -833,11 +833,13 @@ mod tests {
     }
 
     #[test]
-    fn guest_cannot_write_dispstat_status_bits_and_vcount_is_nine_bit() {
-        use super::{DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS};
+    fn guest_cannot_write_dispstat_status_bits_and_vcount_write_latches_to_next_line() {
+        use super::{
+            DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS,
+        };
 
         let mut memory = DsDisplayMemory::new();
-        memory.update_scanline_timing(192, 300).unwrap();
+        memory.update_scanline_timing_at_cycle(0, 192, 1_800).unwrap();
         assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &0xFFFF_u16.to_le_bytes()));
 
         let dispstat = u16::from_le_bytes([
@@ -851,12 +853,23 @@ mod tests {
         assert_eq!(dispstat & 0x0040, 0, "bit 6 é reservado no modo DS");
 
         assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &0xFFFF_u16.to_le_bytes()));
-        let vcount = u16::from_le_bytes([
+        let before_latch = u16::from_le_bytes([
             memory.snapshot().main_registers()[6],
             memory.snapshot().main_registers()[7],
         ]);
-        assert_eq!(vcount, 192, "VCOUNT é atualizado somente pelo relógio de scanlines");
-        assert_eq!(dispstat & DISPSTAT_VCOUNT_MATCH_STATUS, 0);
+        assert_eq!(before_latch, 192, "a escrita de VCOUNT só vale na próxima linha");
+
+        memory.update_scanline_timing_at_cycle(0, 193, 0).unwrap();
+        let after_latch = u16::from_le_bytes([
+            memory.snapshot().main_registers()[6],
+            memory.snapshot().main_registers()[7],
+        ]);
+        assert_eq!(after_latch, 0x01FF);
+        let next_status = u16::from_le_bytes([
+            memory.snapshot().main_registers()[4],
+            memory.snapshot().main_registers()[5],
+        ]);
+        assert_eq!(next_status & DISPSTAT_VCOUNT_MATCH_STATUS, DISPSTAT_VCOUNT_MATCH_STATUS);
     }
 
     #[test]
@@ -869,7 +882,7 @@ mod tests {
             ((compare & 0x00FF) << 8) | (((compare >> 8) & 1) << 7) | DISPSTAT_VCOUNT_IRQ_ENABLE;
         assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &dispstat.to_le_bytes()));
 
-        let events = memory.update_scanline_timing(260, 0).unwrap();
+        let events = memory.update_scanline_timing_at_cycle(0, 260, 0).unwrap();
         assert!(events.vcount_match_started);
         assert!(events.vcount_irq_requested);
         assert_ne!(
@@ -893,6 +906,10 @@ mod tests {
         assert_eq!(
             memory.update_scanline_timing(0, 355),
             Err(DsDisplayTimingError::DotOutOfRange(355))
+        );
+        assert_eq!(
+            memory.update_scanline_timing_at_cycle(0, 0, 2_130),
+            Err(DsDisplayTimingError::CycleOutOfRange(2_130))
         );
     }
 
