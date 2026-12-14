@@ -19,23 +19,23 @@ use arkeon_ds_services::geometry_fifo::{
 
 use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDisplayTimingError, DsDisplayTimingEvents,
-    DsDmaRegisterFile, DsInputDevice, DsInputError,
-    DsInputSnapshot, DsInputState, DsSharedWram, DsTouchCalibration, DsTouchPoint,
-    DsVramExclusiveLocks, DsVramMemory, DsVramMemorySnapshot, HW_BUTTON_XY_BUFFER_ADDRESS,
-    HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS,
-    HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS, HW_PXI_HANDLE_CHECKER_SUB_ADDRESS,
-    HW_SHARED_LOCK_BUFFER_END, HostRtcClock, MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister,
-    MiProcessor, OS_SYSTEM_WORK_SIZE, OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint,
-    OsSystemWork, OsThreadHostRuntime, OsThreadSchedulerError, PLATINUM_ARM9_MAIN_RAM_BASE,
-    PLATINUM_ARM9_MAIN_RAM_END, PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS,
-    PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS, PXI_RECV_FIFO_GUEST_ADDRESS,
-    PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response, PxiArm7StartupPeer,
-    PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable, PxiDispatchOutcome, PxiIpcSyncLink,
-    PxiMessage, PxiMessageError, PxiProcessor, PxiReceiveCallback, PxiTransport, PxiTransportError,
-    RTC_PXI_FIFO_TAG, RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE,
-    SHARED_WRAM_WINDOW_BYTES, SharedMemoryBacking, TouchPanelArm7Device, VAlarmInitState,
-    VRAM_CONTROL_REGISTER_BYTES, VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES,
-    VRAMCNT_REGISTER_BASE, run_host_os_init_lock_peer_pair,
+    DsDmaRegisterFile, DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsSharedWram,
+    DsTouchCalibration, DsTouchPoint, DsVramExclusiveLocks, DsVramMemory, DsVramMemorySnapshot,
+    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+    HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
+    MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, MiProcessor, OS_SYSTEM_WORK_SIZE,
+    OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime,
+    OsThreadSchedulerError, PLATINUM_ARM9_MAIN_RAM_BASE, PLATINUM_ARM9_MAIN_RAM_END,
+    PXI_FIFO_DEPTH, PXI_INTF_GUEST_ADDRESS, PXI_IPCFIFOCNT_GUEST_ADDRESS, PXI_MAX_FIFO_TAGS,
+    PXI_RECV_FIFO_GUEST_ADDRESS, PXI_SEND_FIFO_GUEST_ADDRESS, PmArm7Device, PmArm7Response,
+    PxiArm7StartupPeer, PxiCReceiveCallback, PxiCallbackEntry, PxiCallbackTable,
+    PxiDispatchOutcome, PxiIpcSyncLink, PxiMessage, PxiMessageError, PxiProcessor,
+    PxiReceiveCallback, PxiTransport, PxiTransportError, RTC_PXI_FIFO_TAG,
+    RTC_PXI_RESULT_FATAL_ERROR, RtcArm7Device, SHARED_WRAM_GUEST_BASE, SHARED_WRAM_WINDOW_BYTES,
+    SharedMemoryBacking, TouchPanelArm7Device, VAlarmInitState, VRAM_CONTROL_REGISTER_BYTES,
+    VRAM_CPU_ADDRESS_BASE, VRAM_CPU_WINDOW_BYTES, VRAMCNT_REGISTER_BASE,
+    run_host_os_init_lock_peer_pair,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -5349,8 +5349,7 @@ mod tests {
     #[test]
     fn session_publishes_dispstat_vcount_and_enabled_scanline_irq_edges() {
         use arkeon_ds_services::{
-            DISPSTAT_HBLANK_IRQ_ENABLE, DISPSTAT_VBLANK_IRQ_ENABLE,
-            DISPSTAT_VCOUNT_IRQ_ENABLE,
+            DISPSTAT_HBLANK_IRQ_ENABLE, DISPSTAT_VBLANK_IRQ_ENABLE, DISPSTAT_VCOUNT_IRQ_ENABLE,
         };
 
         const DISPSTAT: u32 = 0x0400_0004;
@@ -5362,11 +5361,7 @@ mod tests {
             | DISPSTAT_VBLANK_IRQ_ENABLE
             | DISPSTAT_VCOUNT_IRQ_ENABLE;
         session
-            .write_u16_le(
-                GuestMemoryDomain::Arm9,
-                GuestAddress::new(DISPSTAT),
-                config,
-            )
+            .write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT), config)
             .expect("configurar DISPSTAT por MMIO");
 
         let before_hblank = session
