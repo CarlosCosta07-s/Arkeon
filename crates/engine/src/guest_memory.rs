@@ -5401,7 +5401,7 @@ mod tests {
         );
 
         let vblank = session
-            .update_display_timing(192, 0)
+            .update_display_timing(0, 192, 0)
             .expect("iniciar VBlank");
         assert!(vblank.vblank_irq_requested);
         assert_eq!(
@@ -5413,7 +5413,7 @@ mod tests {
         );
 
         session
-            .update_display_timing(262, 0)
+            .update_display_timing(0, 262, 0)
             .expect("encerrar VBlank");
         assert_eq!(
             session
