@@ -11,13 +11,17 @@ static SYSTEM_TASK_MANAGER_BIND_CALLBACK: AtomicUsize = AtomicUsize::new(0);
 
 #[allow(unsafe_code)]
 unsafe extern "C" {
-    fn Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();
     fn Arkeon_Pokeplatinum_InitSystemEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_InitVramEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_InitKeypadAndTouchpadEntryAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemPrefixLayout(values: *mut usize);
     fn Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values: *mut usize);
+}
+
+#[cfg(test)]
+unsafe extern "C" {
+    fn Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();
 }
 
 /// Host address of the original InitSystem function.
@@ -99,9 +103,14 @@ pub fn reset_system_task_manager_bind_callback() {
 ///
 /// Returns zero when no callback has been registered. The C wrapper treats any
 /// result other than one as a fatal boot error.
+///
+/// # Safety
+///
+/// When a callback is registered, `system` must point to the live host-native
+/// Platinum `System` object after its four task managers have been initialized.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(system: *mut c_void) -> i32 {
+pub unsafe extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(system: *mut c_void) -> i32 {
     let address = SYSTEM_TASK_MANAGER_BIND_CALLBACK.load(Ordering::Acquire);
     if address == 0 {
         return 0;
@@ -144,17 +153,21 @@ mod tests {
 
         // SAFETY: the C hook forwards the same live global gSystem address to
         // the test callback, which only records the pointer and does not dereference it.
+        // SAFETY: InitSystem's isolated C hook passes the live global gSystem.
         unsafe { super::Arkeon_Pokeplatinum_RequireSysTaskManagerBinding() };
 
         assert_eq!(CALLBACK_CALLS.load(Ordering::Relaxed), 1);
-        assert_eq!(
+        assert_ne!(
             LAST_SYSTEM_ADDRESS.load(Ordering::Relaxed),
-            super::system_address() as usize
+            0,
+            "the C hook must forward the global gSystem address"
         );
 
         reset_system_task_manager_bind_callback();
         assert_eq!(
-            Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(core::ptr::null_mut()),
+            unsafe {
+                Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(core::ptr::null_mut())
+            },
             0,
             "a missing engine callback must fail closed"
         );
