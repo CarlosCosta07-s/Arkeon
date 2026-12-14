@@ -5,11 +5,9 @@
  * checkout. This wrapper supplies only the audited SDK declaration surface.
  */
 #include <nitro.h>
-#include <stdlib.h>
 #include <string.h>
 
-/* Engine-owned callback dispatcher; no dependency on runtime service crates. */
-extern int Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(void *system);
+/* Isolated C translation unit provides this injected InitSystem hook. */
 void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void);
 
 #if defined(__clang__)
@@ -23,18 +21,6 @@ void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void);
 #endif
 
 #include "system_without_global.c"
-
-/*
- * InitSystem calls this immediately after creating all four managers and
- * before it enables the VBlank interrupt. A failed host ABI binding must stop
- * boot: continuing would let task APIs dereference unbound global pointers.
- */
-void Arkeon_Pokeplatinum_RequireSysTaskManagerBinding(void)
-{
-    if (Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(&gSystem) != 1) {
-        abort();
-    }
-}
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
