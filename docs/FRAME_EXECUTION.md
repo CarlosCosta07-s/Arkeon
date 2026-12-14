@@ -122,6 +122,10 @@ A referência funcional é o contrato de `sdk/input.h` e `sdk/input.c` do Eidos;
 
 ## Modelo temporal sub-frame
 
-O módulo `arkeon_engine::scanline_clock` agora calcula a fase do display a partir do tempo monotônico absoluto e da razão exata do clock DS. Ele fornece posição de frame/linha/dot, flags HBlank/VBlank e deadlines absolutos para a próxima borda horizontal ou início de scanline. A conversão não acumula deriva quando uma amostra é perdida.
+O módulo `arkeon_engine::scanline_clock` calcula a fase do display a partir do tempo monotônico absoluto e da razão exata do clock DS. Ele fornece frame/linha/dot e deadlines absolutos para HBlank e início de scanline, sem acumular deriva por chamadas perdidas. O sinalizador VBlank fica ativo nas linhas 192–261 e é limpo ao iniciar a linha 262.
 
-Esse modelo ainda não é consumido pelo `IdleFramePump`: ele não cria esperas sub-frame, não escreve os registradores guest DISPSTAT/VCOUNT e não levanta pedidos IRQ. O pump continua produzindo somente o limite VBlank; os eventos HBlank/VCount e o scheduler VAlarm permanecem pendentes.
+A camada MMIO agora publica essa posição quando recebe uma amostra: `DsDisplayMemory::update_scanline_timing` atualiza VCOUNT e os bits de status de DISPSTAT do engine principal. Os bits de status são somente leitura, os enables de IRQ são preservados e o comparador LYC usa nove bits (DISPSTAT[15:8] e DISPSTAT[7]). HBlank começa no dot 256, inclusive nas linhas ocultas; VBlank começa na linha 192. `GuestMemorySession::update_display_timing` expõe a operação ao backing guest.
+
+`GameRuntime::update_platinum_display_timing` transforma as bordas habilitadas em pedidos IF HBlank/VBlank/VCount. Ele apenas registra os pedidos; os handlers continuam sendo tomados pelo dispatcher depois do retorno do callback de Halt.
+
+**Limite atual:** o `IdleFramePump` ainda não consome os deadlines sub-frame nem chama essa API em cada borda. Portanto a publicação MMIO e o enfileiramento de IRQ já podem ser testados/invocados pelo host, mas HBlank/VCount ainda não avançam automaticamente durante o boot. O scheduler VAlarm também permanece pendente.
