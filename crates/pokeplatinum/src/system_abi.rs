@@ -110,7 +110,9 @@ pub fn reset_system_task_manager_bind_callback() {
 /// Platinum `System` object after its four task managers have been initialized.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(system: *mut c_void) -> i32 {
+pub unsafe extern "C" fn Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(
+    system: *mut c_void,
+) -> i32 {
     let address = SYSTEM_TASK_MANAGER_BIND_CALLBACK.load(Ordering::Acquire);
     if address == 0 {
         return 0;
@@ -165,9 +167,7 @@ mod tests {
 
         reset_system_task_manager_bind_callback();
         assert_eq!(
-            unsafe {
-                Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(core::ptr::null_mut())
-            },
+            unsafe { Arkeon_Pokeplatinum_InvokeSystemTaskManagerBinding(core::ptr::null_mut()) },
             0,
             "a missing engine callback must fail closed"
         );
