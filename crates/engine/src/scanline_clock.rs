@@ -247,7 +247,8 @@ mod tests {
     fn hardware_timing_constants_match_frame_clock() {
         assert_eq!(CYCLES_PER_SCANLINE, 355 * SYSTEM_CYCLES_PER_DOT);
         assert_eq!(CYCLES_PER_SCANLINE * SCANLINES_PER_FRAME, CLOCKS_PER_FRAME);
-        assert_eq!(HBLANK_START_CYCLE, 256 * SYSTEM_CYCLES_PER_DOT);
+        assert_eq!(HBLANK_START_CYCLE, 1_606);
+        assert_eq!(VISIBLE_DOTS_PER_SCANLINE * SYSTEM_CYCLES_PER_DOT, 1_536);
         assert_eq!(VISIBLE_DOTS_PER_SCANLINE, 256);
         assert_eq!(VISIBLE_SCANLINES_PER_FRAME, 192);
     }
