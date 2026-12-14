@@ -415,7 +415,7 @@ pub extern "C" fn gxs_disp_on() {
 mod tests {
     use super::{
         DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, DISPSTAT, DISPSTAT_HBLANK_IRQ,
-        DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, VCOUNT,
+        DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT,
         g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_get_vcount,
         gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_vblank_intr,
         gxs_disp_on, gxs_set_visible_plane,
@@ -436,8 +436,10 @@ mod tests {
             )
         });
         assert_eq!(write, Some(Ok(())));
-        with_active_session_mut(|active| active.update_display_timing(0, 192, 0))
-            .expect("binding DISPSTAT para posicionar a scanline");
+        assert_eq!(
+            with_active_session_mut(|active| active.update_display_timing(0, 192, 0)),
+            Some(Ok(()))
+        );
 
         assert_eq!(gx_hblank_intr(1), 0);
         assert_eq!(gx_vblank_intr(1), 0);
@@ -463,8 +465,10 @@ mod tests {
             active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT), status)
         });
         assert_eq!(status_write, Some(Ok(())));
-        with_active_session_mut(|active| active.update_display_timing(0, 7, 1_800))
-            .expect("binding DISPSTAT/VCOUNT para posicionar a scanline");
+        assert_eq!(
+            with_active_session_mut(|active| active.update_display_timing(0, 7, 1_800)),
+            Some(Ok(()))
+        );
 
         assert_eq!(gx_is_hblank(), i32::from(DISPSTAT_HBLANK_STATUS));
         assert_eq!(gx_get_vcount(), 7);
