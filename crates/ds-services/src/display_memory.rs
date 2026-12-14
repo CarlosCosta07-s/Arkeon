@@ -167,6 +167,132 @@ pub struct DsDisplayMemory {
     last_timing_cycle: Option<u128>,
 }
 
+/// Resultado agregado do avanço do contador de vídeo sobre scanlines não observadas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScanlineCounterAdvance {
+    vcount: u16,
+    vblank: bool,
+    vblank_started: bool,
+    vcount_match_started: bool,
+}
+
+/// Próximo valor físico de VCOUNT após uma borda de scanline.
+const fn next_scanline_vcount(vcount: u16) -> u16 {
+    if vcount == 262 {
+        0
+    } else {
+        vcount.wrapping_add(1) & DS_VCOUNT_MASK
+    }
+}
+
+/// Distância positiva até a primeira transição que produz `target`.
+///
+/// O contador físico percorre 0..262. Valores guest sincronizados fora desse
+/// intervalo avançam até 511 e então retornam a zero.
+fn scanline_steps_to_vcount(start: u16, target: u16) -> Option<u128> {
+    if start <= 262 {
+        if target > 262 {
+            return None;
+        }
+        let distance = (u32::from(target) + 263 - u32::from(start)) % 263;
+        Some(u128::from(if distance == 0 { 263 } else { distance }))
+    } else if target > 262 {
+        if target > start {
+            Some(u128::from(target - start))
+        } else {
+            None
+        }
+    } else {
+        Some(u128::from(512 - start + target))
+    }
+}
+
+/// Última posição (1-based) em que o contador alcança `target` nos próximos
+/// `transitions` avanços, sem iterar sobre cada scanline.
+fn last_scanline_vcount_hit(start: u16, target: u16, transitions: u128) -> Option<u128> {
+    let first = scanline_steps_to_vcount(start, target)?;
+    if first > transitions {
+        return None;
+    }
+    if target > 262 {
+        return Some(first);
+    }
+    Some(first + ((transitions - first) / 263) * 263)
+}
+
+/// Avança VCOUNT em tempo constante, preservando os dois trechos de contagem.
+fn advance_scanline_vcount(start: u16, transitions: u128) -> u16 {
+    if start <= 262 {
+        return ((u128::from(start) + transitions % 263) % 263) as u16;
+    }
+
+    let steps_to_zero = u128::from(512 - start);
+    if transitions < steps_to_zero {
+        start + transitions as u16
+    } else {
+        ((transitions - steps_to_zero) % 263) as u16
+    }
+}
+
+/// Resume as mesmas bordas que o avanço sequencial, em custo independente do
+/// número de scanlines perdidas pelo host.
+fn advance_scanline_counters(
+    start_vcount: u16,
+    pending_write: Option<u16>,
+    transitions: u128,
+    compare: u16,
+    initial_vblank: bool,
+) -> ScanlineCounterAdvance {
+    if transitions == 0 {
+        return ScanlineCounterAdvance {
+            vcount: start_vcount,
+            vblank: initial_vblank,
+            vblank_started: false,
+            vcount_match_started: false,
+        };
+    }
+
+    // O hardware avalia a borda de VBlank no contador incrementado antes de
+    // aplicar a escrita guest sincronizada para esta scanline.
+    let first_incremented = next_scanline_vcount(start_vcount);
+    let mut vblank = initial_vblank;
+    let mut vblank_started = false;
+    if first_incremented == 192 {
+        vblank = true;
+        vblank_started = true;
+    } else if first_incremented == 262 {
+        vblank = false;
+    }
+
+    let vcount = pending_write.unwrap_or(first_incremented);
+    let mut vcount_match_started = vcount == compare;
+    let remaining = transitions - 1;
+
+    if remaining != 0 {
+        let last_vblank_start = last_scanline_vcount_hit(vcount, 192, remaining);
+        let last_vblank_end = last_scanline_vcount_hit(vcount, 262, remaining);
+        vblank_started |= last_vblank_start.is_some();
+
+        match (last_vblank_start, last_vblank_end) {
+            (Some(start), Some(end)) if start > end => vblank = true,
+            (Some(_), Some(_)) => vblank = false,
+            (Some(_), None) => vblank = true,
+            (None, Some(_)) => vblank = false,
+            (None, None) => {}
+        }
+
+        vcount_match_started |=
+            last_scanline_vcount_hit(vcount, compare, remaining).is_some();
+    }
+
+    ScanlineCounterAdvance {
+        vcount: advance_scanline_vcount(vcount, remaining),
+        vblank,
+        vblank_started,
+        vcount_match_started,
+    }
+}
+
 impl Default for DsDisplayMemory {
     fn default() -> Self {
         Self::new()
@@ -402,35 +528,28 @@ impl DsDisplayMemory {
         match self.last_scanline_index {
             None => {
                 vcount = line & DS_VCOUNT_MASK;
-                vblank = vcount >= 192 && vcount < 262;
+                vblank = (192..262).contains(&vcount);
                 vblank_started = vcount == 192;
                 vcount_match_started = vcount == compare && !old_vcount_match;
             }
             Some(previous_index) => {
                 let transitions = scanline_index - previous_index;
-                for _ in 0..transitions {
-                    // O contador normal percorre 0..262. Uma escrita de
-                    // sincronização pode substituir o próximo valor.
-                    let incremented = if vcount == 262 {
-                        0
-                    } else {
-                        vcount.wrapping_add(1) & DS_VCOUNT_MASK
-                    };
-
-                    // O hardware avalia as bordas de VBlank no contador
-                    // incrementado antes de aplicar a escrita guest pendente.
-                    if incremented == 192 {
-                        vblank = true;
-                        vblank_started = true;
-                    } else if incremented == 262 {
-                        vblank = false;
-                    }
-
-                    vcount = self.pending_vcount_write.take().unwrap_or(incremented);
-                    if vcount == compare {
-                        vcount_match_started = true;
-                    }
-                }
+                let pending_write = if transitions != 0 {
+                    self.pending_vcount_write.take()
+                } else {
+                    None
+                };
+                let advanced = advance_scanline_counters(
+                    vcount,
+                    pending_write,
+                    transitions,
+                    compare,
+                    vblank,
+                );
+                vcount = advanced.vcount;
+                vblank = advanced.vblank;
+                vblank_started = advanced.vblank_started;
+                vcount_match_started = advanced.vcount_match_started;
             }
         }
 
@@ -743,6 +862,99 @@ mod tests {
         assert!(memory.overlaps_guest_access(last, 2));
         assert!(!memory.write_guest(last, &[1, 2]));
         assert_eq!(memory.generation(), 0);
+    }
+
+    #[test]
+    fn scanline_counter_catch_up_matches_the_sequential_hardware_model() {
+        use super::advance_scanline_counters;
+
+        fn reference(
+            start: u16,
+            pending_write: Option<u16>,
+            transitions: u128,
+            compare: u16,
+            initial_vblank: bool,
+        ) -> (u16, bool, bool, bool) {
+            let mut vcount = start;
+            let mut vblank = initial_vblank;
+            let mut vblank_started = false;
+            let mut vcount_match_started = false;
+            for step in 0..transitions {
+                let incremented = if vcount == 262 {
+                    0
+                } else {
+                    vcount.wrapping_add(1) & super::DS_VCOUNT_MASK
+                };
+                if incremented == 192 {
+                    vblank = true;
+                    vblank_started = true;
+                } else if incremented == 262 {
+                    vblank = false;
+                }
+                vcount = if step == 0 {
+                    pending_write.unwrap_or(incremented)
+                } else {
+                    incremented
+                };
+                if vcount == compare {
+                    vcount_match_started = true;
+                }
+            }
+            (vcount, vblank, vblank_started, vcount_match_started)
+        }
+
+        let starts = [0, 1, 41, 191, 192, 193, 260, 261, 262, 263, 264, 510, 511];
+        let compares = [0, 1, 42, 191, 192, 260, 262, 263, 511];
+        let writes = [None, Some(0), Some(192), Some(210), Some(262), Some(263), Some(511)];
+        let steps = [0, 1, 2, 3, 191, 192, 261, 262, 263, 264, 511, 512, 1_024];
+
+        for start in starts {
+            for compare in compares {
+                for pending_write in writes {
+                    for transitions in steps {
+                        for initial_vblank in [false, true] {
+                            let expected = reference(
+                                start,
+                                pending_write,
+                                transitions,
+                                compare,
+                                initial_vblank,
+                            );
+                            let actual = advance_scanline_counters(
+                                start,
+                                pending_write,
+                                transitions,
+                                compare,
+                                initial_vblank,
+                            );
+                            assert_eq!(
+                                (
+                                    actual.vcount,
+                                    actual.vblank,
+                                    actual.vblank_started,
+                                    actual.vcount_match_started,
+                                ),
+                                expected,
+                                "start={start}, compare={compare}, pending={pending_write:?}, transitions={transitions}, vblank={initial_vblank}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scanline_counter_catch_up_handles_extreme_elapsed_intervals_in_constant_time() {
+        use super::{DS_VCOUNT_MASK, advance_scanline_counters};
+
+        let transitions = 1_000_000_000_000_000_u128;
+        let actual = advance_scanline_counters(510, Some(211), transitions, 260, false);
+        let remaining = transitions - 1;
+        let expected_vcount = ((211_u128 + remaining % 263) % 263) as u16;
+        assert_eq!(actual.vcount, expected_vcount);
+        assert!(actual.vblank_started);
+        assert_eq!(actual.vcount, actual.vcount & DS_VCOUNT_MASK);
     }
 
     #[test]
