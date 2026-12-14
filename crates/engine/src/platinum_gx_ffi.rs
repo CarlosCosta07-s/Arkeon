@@ -436,10 +436,10 @@ mod tests {
             )
         });
         assert_eq!(write, Some(Ok(())));
-        assert_eq!(
+        assert!(matches!(
             with_active_session_mut(|active| active.update_display_timing(0, 192, 0)),
-            Some(Ok(()))
-        );
+            Some(Ok(_))
+        ));
 
         assert_eq!(gx_hblank_intr(1), 0);
         assert_eq!(gx_vblank_intr(1), 0);
@@ -465,10 +465,10 @@ mod tests {
             active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT), status)
         });
         assert_eq!(status_write, Some(Ok(())));
-        assert_eq!(
+        assert!(matches!(
             with_active_session_mut(|active| active.update_display_timing(0, 7, 1_800)),
-            Some(Ok(()))
-        );
+            Some(Ok(_))
+        ));
 
         assert_eq!(gx_is_hblank(), i32::from(DISPSTAT_HBLANK_STATUS));
         assert_eq!(gx_get_vcount(), 7);
