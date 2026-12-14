@@ -1113,3 +1113,20 @@ Limite: os providers gravam os registradores da sessão guest e o renderer host 
 Referências de contrato: NitroSDK `include/nitro/hw/ARM9/ioreg_GX.h` (endereços/bitfields DISPSTAT e VCOUNT), `include/nitro/gx/gx.h` (GX_IsHBlank/GX_GetVCount inline) e `libraries/gx/src/gx.c` (retorno anterior de GX_HBlankIntr/GX_VBlankIntr). Fonte consultada como referência técnica; nenhum código NitroSDK foi copiado.
 
 Limite: esses providers fazem leitura/escrita C ABI dos registradores. Não criam eventos de scanline nem fazem o VCOUNT avançar; os resultados só refletem o estado que o runtime ou um teste escrever no backing guest. Portanto ainda não há callback HBlank, efeito de fade sincronizado ou primeiro boot visual.
+
+
+## Subetapa 1.63 — relógio determinístico de scanline (14/12/2026)
+
+- [x] Criar `arkeon_engine::scanline_clock` usando o clock exato do DS (33.513.982 Hz) e a razão de `CLOCKS_PER_FRAME`.
+- [x] Modelar 355 dots por linha, 6 ciclos por dot, HBlank a partir do dot 256, 263 linhas por frame e VBlank a partir da linha 192.
+- [x] Converter amostras monotônicas absolutas em frame, VCOUNT, dot, fase HBlank e fase VBlank sem acumular deriva por chamadas perdidas.
+- [x] Calcular deadlines absolutos do próximo HBlank e do próximo início de scanline com arredondamento para cima, rejeitando regressão do relógio.
+- [x] Testar início de frame, HBlank no dot 256, VBlank na linha 192, rollover após 263 linhas, sequência de deadlines e relógio monotônico regressivo.
+- [ ] Ligar o relógio ao `IdleFramePump` com um waiter sub-frame que preserve a cadência absoluta de `FramePacer`, sem introduzir centenas de sleeps relativos por frame.
+- [ ] Publicar VCOUNT e os bits HBLK/VBLK em DISPSTAT no backing guest nas bordas temporais correspondentes.
+- [ ] Gerar e despachar IRQ HBlank/VCount somente quando os enables e comparadores correspondentes estiverem configurados, no contexto seguro do idle/dispatcher.
+- [ ] Alimentar VAlarm e somente depois habilitar os callbacks originais de `hardware_window.c`/`screen_fade.c` no runtime.
+
+Referência temporal: clock do sistema e geometria de frame já usados em `frame_clock.rs`; o novo módulo não copia código de SDK ou de outro port.
+
+Limite: `ScanlineClock` é um modelo puro de fase/deadline. Ele ainda não dorme, não agenda eventos, não grava DISPSTAT/VCOUNT e não gera IRQ. A implementação não habilita HBlank/VCount no runtime e não torna o fade original funcional.
