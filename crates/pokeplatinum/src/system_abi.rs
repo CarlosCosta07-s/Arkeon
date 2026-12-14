@@ -20,6 +20,7 @@ unsafe extern "C" {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 unsafe extern "C" {
     fn Arkeon_Pokeplatinum_RequireSysTaskManagerBinding();
 }
