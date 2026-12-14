@@ -346,7 +346,7 @@ impl DsDisplayMemory {
         let vblank = (192..262).contains(&line);
         let hblank = dot >= 256;
         let compare = ((old_dispstat >> 8) & 0x00FF)
-            | ((old_dispstat & 0x0080) << 2);
+            | ((old_dispstat & 0x0080) << 1);
         let vcount_match = line == compare;
 
         let mut next_dispstat = old_dispstat & !0x0047;
@@ -715,6 +715,34 @@ mod tests {
         ]);
         assert_eq!(vcount, 0x01FF);
         assert_eq!(dispstat & DISPSTAT_VCOUNT_MATCH_STATUS, 0);
+    }
+
+    #[test]
+    fn vcount_compare_uses_the_ninth_lyc_bit() {
+        use super::{
+            DISPSTAT_VCOUNT_IRQ_ENABLE, DISPSTAT_VCOUNT_MATCH_STATUS, DsDisplayMemory,
+        };
+
+        let mut memory = DsDisplayMemory::new();
+        let compare = 260_u16;
+        let dispstat = ((compare & 0x00FF) << 8)
+            | (((compare >> 8) & 1) << 7)
+            | DISPSTAT_VCOUNT_IRQ_ENABLE;
+        assert!(memory.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 4,
+            &dispstat.to_le_bytes()
+        ));
+
+        let events = memory.update_scanline_timing(260, 0).unwrap();
+        assert!(events.vcount_match_started);
+        assert!(events.vcount_irq_requested);
+        assert_ne!(
+            u16::from_le_bytes([
+                memory.snapshot().main_registers()[4],
+                memory.snapshot().main_registers()[5]
+            ]) & DISPSTAT_VCOUNT_MATCH_STATUS,
+            0
+        );
     }
 
     #[test]
