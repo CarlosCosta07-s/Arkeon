@@ -1069,7 +1069,11 @@ mod tests {
         memory
             .update_scanline_timing_at_cycle(0, 202, 1_800)
             .unwrap();
-        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &0xFFFF_u16.to_le_bytes()));
+        let dispstat_with_lyc_210 = (210_u16 << 8) | 0x007F;
+        assert!(memory.write_guest(
+            DISPLAY_MAIN_REGISTERS_BASE + 4,
+            &dispstat_with_lyc_210.to_le_bytes()
+        ));
 
         let dispstat = u16::from_le_bytes([
             memory.snapshot().main_registers()[4],

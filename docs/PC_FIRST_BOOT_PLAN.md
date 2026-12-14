@@ -1,0 +1,74 @@
+# Plano PC-first: primeiro boot visual de Pokémon Platinum
+
+**Data de revisão:** 14/12/2026  
+**Alvo imediato:** Windows x64. Linux x64 permanece no escopo PC, mas a primeira validação interativa será Windows. Android não será ampliado enquanto o caminho PC não estiver conectado.
+
+## Objetivo
+
+Abrir o Arkeon no PC, selecionar uma cópia local suportada de Pokémon Platinum, executar o código original do jogo compilado para o host e apresentar na janela os frames realmente produzidos pela sessão. A primeira meta visual é a abertura/tela de título; uma janela vazia ou uma tela sintética não conta como boot.
+
+## Estado confirmado na revisão
+
+| Área | Estado observado | O que falta |
+| --- | --- | --- |
+| Janela PC | `WindowHost` usa Winit e administra janela, resize, foco e eventos de entrada. | Integrar o ciclo da janela ao runtime persistente de jogo. |
+| Apresentação GPU | `WgpuPresenter` recebe uploads RGBA8, mantém staging/textura e apresenta o canvas. | Alimentar o presenter com frames do jogo real e validar em execução Windows. |
+| Submissão de frames | `HostRenderHandle` aceita `PresentedFrame`; `PlatinumFrameHostSession` tem um caminho de composição e submissão. | Chamar esse caminho no ciclo real de VBlank/IRQ, não somente em fixtures. |
+| Motores 2D/3D | Componentes genéricos MIT selecionados do Eidos compilam no crate `arkeon-eidos-native`; bridges consomem estado guest de Platinum. | Validar cenas reais e fechar os estados/opcodes ainda ausentes. |
+| Áudio | Sessão host pode processar dados SDAT. | Conectar as chamadas originais do driver de áudio e a saída do dispositivo PC. |
+| Código de jogo | `NitroMain` e `InitSystem` originais estão disponíveis no build host; `InitSystem` já é chamado pelo caminho de diagnóstico. | Fechar símbolos e dependências do fluxo, manter o runtime persistente e chamar NitroMain de verdade. |
+| Aplicações/overlays | Catálogo e loader Platinum existem; há testes para caminhos isolados. | Registrar e executar os overlays exigidos pelo fluxo de abertura/título, com dependências reais. |
+| Save e dados | Leitores e partes dos serviços de save/NitroFS já estão integrados. | Fechar a inicialização original para save vazio/válido e ligar tudo à sessão NitroMain. |
+
+O executável `arkeon-window-host` ainda é um diagnóstico de plataforma: abre uma janela e pode limpar a superfície para preto, mas não inicia Platinum. O binário CLI principal continua oferecendo validação e diagnósticos de cartucho. Essa distinção deve permanecer explícita até o primeiro frame real.
+
+## Sequência de implementação
+
+### P0 — Base verificável
+
+- Corrigir a fixture temporal de DISPSTAT/VCOUNT e restaurar a CI Linux/Windows.
+- Executar formatação, workspace tests, Clippy, auditoria de símbolos e o build do host PC.
+- Não avançar sobre falhas conhecidas da base.
+
+### P1 — Fechar o bootstrap do jogo
+
+- Reexecutar a auditoria atual de símbolos alcançáveis a partir de `NitroMain`; classificar provedores existentes, serviços faltantes e referências opcionais.
+- Resolver somente dependências necessárias ao caminho inicial, com implementações reais e contratos testados.
+- Completar o caminho de SaveData para os estados necessários ao boot e registrar os overlays de abertura/título efetivamente compilados.
+- Preservar o runtime, a sessão guest e o NitroFS durante toda a execução; nenhum ponteiro C pode sobreviver ao teardown de seu backing.
+
+### P2 — Loop original e temporização host
+
+- Executar `NitroMain` na thread/sessão de jogo sob os contratos originais de Platinum.
+- Ligar o scheduler, `OS_WaitIrq`, dispatcher e `IdleFramePump`: quando NitroMain aguarda VBlank, o host espera o prazo DS, confirma o estado de vídeo, produz o frame e entrega a IRQ.
+- Não usar `FrameDriver` como substituto do loop infinito original de NitroMain. Ele permanece útil para testes e fluxos headless delimitados.
+
+### P3 — Primeiro frame real na janela Windows
+
+- Fazer o produtor de frame chamar o compositor 2D/3D com snapshots da memória/registradores da sessão real.
+- Submeter o canvas produzido ao `HostRenderHandle` e apresentar no `WgpuPresenter`.
+- Confirmar que os dois painéis exibem pixels provenientes dos recursos e do estado escritos pelo jogo, com ordem correta de commit/VBlank/render.
+- Registrar captura, logs de boot e erros de serviços sem adicionar ROM ou dados extraídos ao Git/CI.
+
+### P4 — Experiência PC mínima
+
+- Mapear teclado e controle para as APIs de input Platinum e encaminhar toque/rato como stylus quando aplicável.
+- Conectar áudio ao dispositivo host e sincronizar com o clock/frames do jogo.
+- Tratar fechamento, suspensão, perda de superfície, reset e liberação de sessões/threads sem ponteiros pendurados.
+- Executar smoke test interativo em Windows x64; repetir em Linux x64 depois da validação inicial.
+
+## Critérios de aceitação do primeiro boot visual
+
+- [ ] Um arquivo local Platinum válido é selecionado e validado pelo fluxo do aplicativo.
+- [ ] O código original `NitroMain` é chamado e permanece no loop do jogo.
+- [ ] Serviços OS/FS/save/overlay necessários ao fluxo de abertura funcionam sem stubs de sucesso.
+- [ ] VBlank/IRQ acorda o jogo no ponto esperado; não existe loop paralelo avançando gameplay.
+- [ ] Pelo menos um frame real da abertura/título é produzido pelos motores 2D/3D e apresentado na janela Windows.
+- [ ] O fechamento do aplicativo encerra threads, libera bindings e restaura o estado host.
+- [ ] O comportamento é repetível em Windows x64; Linux x64 é a próxima validação PC.
+
+## Limites
+
+Compilar `NitroMain` não significa executá-lo. Executar `InitSystem` em um diagnóstico não significa alcançar o título. Compor frames sintéticos não significa que o jogo esteja gerando frames. Nenhuma etapa poderá ser marcada como concluída com base somente na existência de arquivos, APIs, stubs ou janelas de diagnóstico.
+
+A fonte de jogo permanece em `external/pokeplatinum`, obtida pela revisão e pelos termos documentados em `docs/UPSTREAM_ATTRIBUTION.md`. ROM, firmware, saves e dados extraídos permanecem no ambiente local do usuário.

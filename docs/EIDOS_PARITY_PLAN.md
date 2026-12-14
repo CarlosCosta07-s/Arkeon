@@ -1133,7 +1133,7 @@ Não adianta construir o launcher, o catálogo de mods ou as telas de multiplaye
 
 ### 13.6 Regras não negociáveis
 
-Continuam valendo integralmente docs/EIDOS_REFERENCE_POLICY.md, docs/UPSTREAM_ATTRIBUTION.md, docs/SDK_REUSE.md e docs/DATA_POLICY.md: consultar o Eidos antes de cada incremento relevante; reimplementar em código próprio; não copiar código, assets, fontes, temas, ferramentas, fixtures, formatos internos ou estruturas do Eidos; não ampliar a exceção histórica de primitivas licenciadas já isoladas; usar pret/pokeplatinum somente sob a proveniência autorizada e registrada; não colocar ROM, firmware, saves ou dados extraídos no Git/CI/releases; trabalhar somente em main; e só marcar algo como pronto após integração, testes e validação nas plataformas aplicáveis.
+Continuam valendo integralmente docs/EIDOS_REFERENCE_POLICY.md, docs/EIDOS_REUSE_POLICY.md, docs/UPSTREAM_ATTRIBUTION.md, docs/SDK_REUSE.md e docs/DATA_POLICY.md: consultar o Eidos antes de cada incremento relevante; reutilizar somente componentes genéricos cobertos pela MIT após auditoria de cada arquivo e dependência; preservar licenças, copyright e proveniência em third_party; excluir gameplay, fontes de aletheia, assets e dados de Black/White; usar pret/pokeplatinum somente sob a autorização específica e os créditos registrados; não colocar ROM, firmware, saves ou dados extraídos no Git/CI/releases; trabalhar somente em main; e só marcar algo como pronto após integração, testes e validação nas plataformas aplicáveis.
 
 
 ### 13.7 Primeira fundação One Screen e Battle Remaster de Platinum (07/12/2026)
