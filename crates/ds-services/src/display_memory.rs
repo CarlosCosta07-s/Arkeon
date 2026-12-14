@@ -575,10 +575,10 @@ fn write_main_register_bytes(
     offset: usize,
     input: &[u8],
 ) -> bool {
-    let current_vcount = (*pending_vcount_write).unwrap_or_else(|| {
+    let physical_vcount =
         u16::from_le_bytes([registers[VCOUNT_OFFSET], registers[VCOUNT_HIGH_OFFSET]])
-            & DS_VCOUNT_MASK
-    });
+            & DS_VCOUNT_MASK;
+    let current_vcount = (*pending_vcount_write).unwrap_or(physical_vcount);
     let mut next_vcount = current_vcount;
     let mut vcount_touched = false;
     let mut changed = false;
@@ -610,7 +610,13 @@ fn write_main_register_bytes(
 
     if vcount_touched {
         let next_vcount = next_vcount & DS_VCOUNT_MASK;
-        if *pending_vcount_write != Some(next_vcount) {
+        // Hardware synchronization writes are accepted only while both the
+        // current and requested counters are inside the documented 202..212
+        // interval. Other writes leave the physical counter untouched.
+        if (202..=212).contains(&physical_vcount)
+            && (202..=212).contains(&next_vcount)
+            && *pending_vcount_write != Some(next_vcount)
+        {
             *pending_vcount_write = Some(next_vcount);
             changed = true;
         }
@@ -847,7 +853,7 @@ mod tests {
 
         let mut memory = DsDisplayMemory::new();
         memory
-            .update_scanline_timing_at_cycle(0, 192, 1_800)
+            .update_scanline_timing_at_cycle(0, 202, 1_800)
             .unwrap();
         assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 4, &0xFFFF_u16.to_le_bytes()));
 
@@ -861,22 +867,19 @@ mod tests {
         );
         assert_eq!(dispstat & 0x0040, 0, "bit 6 é reservado no modo DS");
 
-        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &0xFFFF_u16.to_le_bytes()));
+        assert!(memory.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &210_u16.to_le_bytes()));
         let before_latch = u16::from_le_bytes([
             memory.snapshot().main_registers()[6],
             memory.snapshot().main_registers()[7],
         ]);
-        assert_eq!(
-            before_latch, 192,
-            "a escrita de VCOUNT só vale na próxima linha"
-        );
+        assert_eq!(before_latch, 202, "a escrita só vale na próxima linha");
 
-        memory.update_scanline_timing_at_cycle(0, 193, 0).unwrap();
+        memory.update_scanline_timing_at_cycle(0, 203, 0).unwrap();
         let after_latch = u16::from_le_bytes([
             memory.snapshot().main_registers()[6],
             memory.snapshot().main_registers()[7],
         ]);
-        assert_eq!(after_latch, 0x01FF);
+        assert_eq!(after_latch, 210);
         let next_status = u16::from_le_bytes([
             memory.snapshot().main_registers()[4],
             memory.snapshot().main_registers()[5],
@@ -885,6 +888,26 @@ mod tests {
             next_status & DISPSTAT_VCOUNT_MATCH_STATUS,
             DISPSTAT_VCOUNT_MATCH_STATUS
         );
+
+        let mut outside_window = DsDisplayMemory::new();
+        outside_window.update_scanline_timing_at_cycle(0, 191, 0).unwrap();
+        assert!(outside_window.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &210_u16.to_le_bytes()));
+        outside_window.update_scanline_timing_at_cycle(0, 192, 0).unwrap();
+        let unchanged = u16::from_le_bytes([
+            outside_window.snapshot().main_registers()[6],
+            outside_window.snapshot().main_registers()[7],
+        ]);
+        assert_eq!(unchanged, 192, "escrita fora da janela 202..212 deve ser ignorada");
+
+        let mut invalid_target = DsDisplayMemory::new();
+        invalid_target.update_scanline_timing_at_cycle(0, 202, 0).unwrap();
+        assert!(invalid_target.write_guest(DISPLAY_MAIN_REGISTERS_BASE + 6, &250_u16.to_le_bytes()));
+        invalid_target.update_scanline_timing_at_cycle(0, 203, 0).unwrap();
+        let unchanged_target = u16::from_le_bytes([
+            invalid_target.snapshot().main_registers()[6],
+            invalid_target.snapshot().main_registers()[7],
+        ]);
+        assert_eq!(unchanged_target, 203, "destino fora da janela 202..212 deve ser ignorado");
     }
 
     #[test]
