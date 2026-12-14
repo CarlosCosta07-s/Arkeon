@@ -51,6 +51,8 @@ A unidade original `hardware_window.c` já está compilada no arquivo estático 
 
 O módulo `arkeon_engine::platinum_gx_ffi`, que usa o mesmo binding de sessão instalado pelo bootstrap original, fornece `GX_HBlankIntr`/`GX_VBlankIntr`, que atualizam somente os bits HBI/VBI de `DISPSTAT` e devolvem o estado anterior, e os getters `GX_IsHBlank`/`GX_GetVCount`, que leem os bits/contadores do backing guest. Isso fecha o acesso C ABI aos registradores, não o sinal temporal: nenhum produtor de scanlines atualiza HBLK/VCOUNT nem gera os eventos HBlank/VCount no dispatcher host.
 
+O novo módulo `arkeon_engine::scanline_clock` calcula a fase temporal a partir de uma época monotônica e do clock exato DS: frame, linha 0..262, dot 0..354, início de HBlank no dot 256 e início de VBlank na linha 192. Ele também calcula o prazo absoluto da próxima borda HBlank ou início de scanline, com arredondamento para cima. Essa peça é pura e testada; ainda não está ligada ao `IdleFramePump`, não atualiza DISPSTAT/VCOUNT e não dispara IRQ.
+
 ## Limites
 
 As APIs de janela/mosaico e o compositor continuam headless: a leitura dos registradores e a composição de frames sintéticos não equivalem a uma janela de jogo ou a um boot de Platinum. O produtor de scanlines, o despacho temporal HBlank/VCount, a integração dos handlers IRQ e a execução de `ExecScreenFade` no loop original continuam pendentes. Também permanecem pendentes OBJ semitransparente, bitmap OBJ, extended affine BG com mapa de 16 bits, paletas estendidas e a apresentação integrada do frame do runtime. Portanto, suporte a janelas/mosaico nos registradores não significa renderer 2D completo nem primeiro boot visual.
