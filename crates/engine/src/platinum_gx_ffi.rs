@@ -793,5 +793,4 @@ mod tests {
             assert_eq!(value, Some(Ok(0)));
         }
     }
-
 }
