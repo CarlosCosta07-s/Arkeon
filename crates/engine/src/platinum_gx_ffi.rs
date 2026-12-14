@@ -414,11 +414,11 @@ pub extern "C" fn gxs_disp_on() {
 #[cfg(test)]
 mod tests {
     use super::{
-        DISPSTAT, DISPSTAT_HBLANK_IRQ, DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ,
-        DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, VCOUNT,
-        VCOUNT_MASK, g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_off,
-        gx_disp_on, gx_get_vcount, gx_hblank_intr, gx_is_hblank, gx_power_state,
-        gx_set_visible_plane, gx_vblank_intr, gxs_disp_off, gxs_disp_on, gxs_set_visible_plane,
+        DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, DISPSTAT, DISPSTAT_HBLANK_IRQ,
+        DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, VCOUNT,
+        VCOUNT_MASK, g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_off, gx_disp_on,
+        gx_get_vcount, gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane,
+        gx_vblank_intr, gxs_disp_off, gxs_disp_on, gxs_set_visible_plane,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
@@ -429,7 +429,11 @@ mod tests {
         let _binding = bind_platinum_boot_api(&mut session);
         let initial = 0xA5A1_u16;
         let write = with_active_session_mut(|active| {
-            active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(DISPSTAT), initial)
+            active.write_u16_le(
+                GuestMemoryDomain::Arm9,
+                GuestAddress::new(DISPSTAT),
+                initial,
+            )
         });
         assert_eq!(write, Some(Ok(())));
 
