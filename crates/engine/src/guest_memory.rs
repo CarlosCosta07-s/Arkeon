@@ -2102,10 +2102,12 @@ impl GuestMemorySession {
     /// esta operação não executa handlers C sob o borrow da memória guest.
     pub fn update_display_timing(
         &mut self,
+        frame: u64,
         line: u16,
-        dot: u16,
+        cycle_in_line: u16,
     ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
-        self.display_memory.update_scanline_timing(line, dot)
+        self.display_memory
+            .update_scanline_timing_at_cycle(frame, line, cycle_in_line)
     }
 
     /// Snapshot dos registradores de controle 3D (0x04000330..0x040003FF).
@@ -5365,7 +5367,7 @@ mod tests {
             .expect("configurar DISPSTAT por MMIO");
 
         let before_hblank = session
-            .update_display_timing(41, 255)
+            .update_display_timing(0, 41, 1_605)
             .expect("publicar posição visível");
         assert!(!before_hblank.hblank_irq_requested);
         assert_eq!(
@@ -5376,7 +5378,7 @@ mod tests {
         );
 
         let hblank = session
-            .update_display_timing(41, 256)
+            .update_display_timing(0, 41, 1_606)
             .expect("iniciar HBlank");
         assert!(hblank.hblank_irq_requested);
         assert_eq!(
@@ -5388,7 +5390,7 @@ mod tests {
         );
 
         let vcount = session
-            .update_display_timing(42, 0)
+            .update_display_timing(0, 42, 0)
             .expect("comparar VCOUNT/LYC");
         assert!(vcount.vcount_irq_requested);
         assert_eq!(
