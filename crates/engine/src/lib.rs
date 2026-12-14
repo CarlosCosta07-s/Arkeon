@@ -147,7 +147,8 @@ use arkeon_pokeplatinum::{
 };
 
 use arkeon_ds_services::{
-    HostRtcClock, IrqMask, IrqWaitError, IrqWaitQueue, PlatinumAudioService, PlatinumRng, RngError,
+    DsDisplayTimingError, DsDisplayTimingEvents, HostRtcClock, IrqMask, IrqWaitError,
+    IrqWaitQueue, PlatinumAudioService, PlatinumRng, RngError,
     RtcError, VBlankService,
 };
 
@@ -1464,6 +1465,45 @@ impl GameRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// Publica DISPSTAT/VCOUNT a partir de uma amostra temporal do DS.
+    ///
+    /// Quando a sessão ARM9 existe, atualiza os registradores guest e converte
+    /// somente as bordas habilitadas em pedidos IF HBlank/VBlank/VCount. Os
+    /// handlers não são executados aqui: o dispatcher deve tomar os pedidos
+    /// depois que o callback de Halt retornar. Retorna `None` sem sessão guest.
+    pub fn update_platinum_display_timing(
+        &self,
+        line: u16,
+        dot: u16,
+    ) -> Result<Option<DsDisplayTimingEvents>, DsDisplayTimingError> {
+        let events = {
+            let mut guest_session = self
+                .platinum_guest_session
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let Some(session) = guest_session.as_mut() else {
+                return Ok(None);
+            };
+            session.memory_mut().update_display_timing(line, dot)?
+        };
+
+        let mut irq_bits = 0_u32;
+        if events.vblank_irq_requested {
+            irq_bits |= os_irq_ffi::OS_IE_V_BLANK;
+        }
+        if events.hblank_irq_requested {
+            irq_bits |= os_irq_ffi::OS_IE_H_BLANK;
+        }
+        if events.vcount_irq_requested {
+            irq_bits |= os_irq_ffi::OS_IE_V_COUNT;
+        }
+        if irq_bits != 0 {
+            os_irq_ffi::raise_host_irq_request(IrqMask::new(irq_bits));
+        }
+
+        Ok(Some(events))
     }
 
     /// Número de falhas ao drenar PXI após uma IRQ 18 entregue.
