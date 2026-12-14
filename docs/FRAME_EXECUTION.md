@@ -118,3 +118,10 @@ Quando uma `GuestMemorySession` é instalada pelo seu `ds_input_service()` no `G
 A camada `arkeon_engine::input_router` agora separa estado físico host, eventos de script e injeções temporizadas. O `GameRuntime` publica a saída mesclada na `DsInputService` antes da amostragem automática ARM7/PXI. O roteador é opcional para preservar as fixtures que alimentam `GuestMemorySession` diretamente.
 
 A referência funcional é o contrato de `sdk/input.h` e `sdk/input.c` do Eidos; a adaptação Rust e os limites da etapa estão em [INPUT_ROUTING.md](INPUT_ROUTING.md). A integração cobre reprodução headless e a fronteira de estado, não a captura de eventos físicos: teclado, gamepad, mouse, toque Android, foco e hot-plug ainda pertencem ao adaptador de plataforma, que não está conectado ao app.
+
+
+## Modelo temporal sub-frame
+
+O módulo `arkeon_engine::scanline_clock` agora calcula a fase do display a partir do tempo monotônico absoluto e da razão exata do clock DS. Ele fornece posição de frame/linha/dot, flags HBlank/VBlank e deadlines absolutos para a próxima borda horizontal ou início de scanline. A conversão não acumula deriva quando uma amostra é perdida.
+
+Esse modelo ainda não é consumido pelo `IdleFramePump`: ele não cria esperas sub-frame, não escreve os registradores guest DISPSTAT/VCOUNT e não levanta pedidos IRQ. O pump continua produzindo somente o limite VBlank; os eventos HBlank/VCount e o scheduler VAlarm permanecem pendentes.
