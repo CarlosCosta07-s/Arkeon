@@ -7688,7 +7688,7 @@ int Arkeon_SaveData_InitThreadProbe(void)
     return returnedBoundObject ? 1 : 0;
 }
 
-"#
+"#,
     );
     save_data_thread_binding.push_str(
         r#"int Arkeon_SaveData_FullSaveRequiredSessionProbe(void)
