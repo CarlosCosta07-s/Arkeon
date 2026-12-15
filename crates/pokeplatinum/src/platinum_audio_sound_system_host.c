@@ -30,18 +30,18 @@ void SoundSystem_Tick(void)
 }
 
 
-/* Test seam: exercise the actual C symbols used by NitroMain and observe the
- * status written by the bound Rust runtime. These helpers are never called by
- * the game and are pulled from the archive only by Rust integration tests. */
+/* Host diagnostic seam: exercise the same C symbols NitroMain calls, with
+ * optional save/chatot pointers absent, and return the Rust-recorded status.
+ * These helpers are only used by the explicit local diagnostic and tests. */
 extern int32_t Arkeon_SoundSystem_HostStatus(void);
 
-int32_t arkeon_test_invoke_platinum_sound_system_init(void)
+int32_t arkeon_host_invoke_platinum_sound_system_init(void)
 {
     SoundSystem_Init((ChatotCry *)0, (Options *)0);
     return Arkeon_SoundSystem_HostStatus();
 }
 
-int32_t arkeon_test_invoke_platinum_sound_system_tick(void)
+int32_t arkeon_host_invoke_platinum_sound_system_tick(void)
 {
     SoundSystem_Tick();
     return Arkeon_SoundSystem_HostStatus();

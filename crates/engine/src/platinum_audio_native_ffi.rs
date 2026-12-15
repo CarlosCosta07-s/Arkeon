@@ -159,26 +159,27 @@ pub fn platinum_audio_native_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
 }
 
-/// Executa SoundSystem_Init através do shim C real; disponível somente em testes.
-#[cfg(test)]
+/// Invoca o símbolo C host de SoundSystem_Init com argumentos opcionais nulos.
+///
+/// O shim preserva a assinatura C original e encaminha para a sessão vinculada.
+/// Esta chamada é destinada ao diagnóstico local; não cria heap NNS nem driver ARM7.
 pub fn invoke_sound_system_init_through_c_shim() -> i32 {
     unsafe extern "C" {
-        fn arkeon_test_invoke_platinum_sound_system_init() -> i32;
+        fn arkeon_host_invoke_platinum_sound_system_init() -> i32;
     }
-    // SAFETY: the C test helper passes null opaque arguments to the C shim and
-    // returns the thread-local status written by this module's exported entry.
-    unsafe { arkeon_test_invoke_platinum_sound_system_init() }
+    // SAFETY: the helper calls the C SoundSystem_Init shim with null optional
+    // pointers, then reads the status recorded by the bound Rust entrypoint.
+    unsafe { arkeon_host_invoke_platinum_sound_system_init() }
 }
 
-/// Executa SoundSystem_Tick através do shim C real; disponível somente em testes.
-#[cfg(test)]
+/// Invoca o símbolo C host de SoundSystem_Tick e retorna o status da sessão vinculada.
 pub fn invoke_sound_system_tick_through_c_shim() -> i32 {
     unsafe extern "C" {
-        fn arkeon_test_invoke_platinum_sound_system_tick() -> i32;
+        fn arkeon_host_invoke_platinum_sound_system_tick() -> i32;
     }
-    // SAFETY: the C test helper invokes the no-argument SoundSystem_Tick shim
-    // and returns the thread-local status written by this module's exported entry.
-    unsafe { arkeon_test_invoke_platinum_sound_system_tick() }
+    // SAFETY: the helper calls the no-argument C SoundSystem_Tick shim and
+    // reads the status recorded by the bound Rust entrypoint.
+    unsafe { arkeon_host_invoke_platinum_sound_system_tick() }
 }
 
 #[cfg(test)]

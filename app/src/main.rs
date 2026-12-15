@@ -22,7 +22,16 @@ use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
 use arkeon_engine::backup_flash_session::BackupFlashFileSession;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
-use arkeon_engine::{EnginePhase, GameRuntime, prepare_platinum_main_arena};
+use arkeon_engine::platinum_audio_native_ffi::{
+    SOUND_SYSTEM_HOST_STATUS_OK, bind_platinum_audio_runtime,
+    invoke_sound_system_init_through_c_shim, invoke_sound_system_tick_through_c_shim,
+};
+use arkeon_engine::platinum_audio_runtime::{
+    PlatinumAudioRuntime, read_platinum_sound_archive,
+};
+use arkeon_engine::{
+    EnginePhase, GameRuntime, prepare_platinum_main_arena,
+};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
@@ -32,6 +41,7 @@ enum DiagnosticAction {
     PrepareMainArena,
     PrepareOsInit,
     RunInitSystem,
+    RunSoundSystemInit,
     RunSaveInit {
         save_path: PathBuf,
         local_utc_offset_minutes: i16,
@@ -129,6 +139,13 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("--run-init-system não aceita argumentos adicionais.".to_owned());
         }
         return Ok(DiagnosticAction::RunInitSystem);
+    }
+
+    if command.to_str() == Some("--run-sound-system-init") {
+        if arguments.next().is_some() {
+            return Err("--run-sound-system-init não aceita argumentos adicionais.".to_owned());
+        }
+        return Ok(DiagnosticAction::RunSoundSystemInit);
     }
 
     if command.to_str() == Some("--run-save-init") {
@@ -239,6 +256,7 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds> --prepare-main-arena");
     println!("  {program} <arquivo.nds> --prepare-os-init");
     println!("  {program} <arquivo.nds> --run-init-system");
+    println!("  {program} <arquivo.nds> --run-sound-system-init");
     println!("  {program} <arquivo.nds> --run-save-init <arquivo.sav> <offset-UTC-minutos>");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --extract-data <cache-root>");
@@ -556,6 +574,67 @@ fn inspect_cartridge(
             );
             println!(
                 "Sessão ARM9, heaps, gSystem e NitroFS permanecem no GameRuntime até Stopped."
+            );
+        }
+        DiagnosticAction::RunSoundSystemInit => {
+            let runtime_reader: arkeon_engine::platinum_system_session::PlatinumCartridgeReader =
+                Box::new(File::open(path)?);
+            let nitro_fs = arkeon_engine::nitro_fs_runtime::NitroFsRuntime::new_owned(
+                runtime_reader,
+                std::sync::Arc::new(
+                    arkeon_engine::nitro_fs_archive_registry::FsArchiveTokenRegistry::new(),
+                ),
+                arkeon_engine::data_vfs::DataVfs::empty(),
+            )?;
+            nitro_fs.init(1)?;
+
+            println!();
+            println!("Lendo data/sound/pl_sound_data.sdat do NitroFS do cartucho...");
+            let sdat_bytes = read_platinum_sound_archive(&nitro_fs)?;
+            println!("SDAT carregado: {} bytes.", sdat_bytes.len());
+
+            let mut audio_runtime = PlatinumAudioRuntime::new(&sdat_bytes, 32_768)?;
+            let global_group = audio_runtime
+                .group_index_by_name("GROUP_GLOBAL")
+                .ok_or_else(|| {
+                    std::io::Error::other("GROUP_GLOBAL não existe na tabela SYMB do SDAT.")
+                })?;
+            println!("GROUP_GLOBAL: índice INFO {global_group}.");
+
+            // O mesmo binding TLS e os mesmos símbolos C usados por NitroMain
+            // são exercitados, mas NitroMain e o loop do jogo não são iniciados.
+            let _audio_binding = bind_platinum_audio_runtime(&mut audio_runtime);
+            let init_status = invoke_sound_system_init_through_c_shim();
+            if init_status != SOUND_SYSTEM_HOST_STATUS_OK {
+                return Err(std::io::Error::other(format!(
+                    "SoundSystem_Init host falhou com status {init_status}."
+                ))
+                .into());
+            }
+            let prepared_resources = audio_runtime
+                .prepared_group_resource_count(usize::from(global_group))
+                .ok_or_else(|| {
+                    std::io::Error::other("GROUP_GLOBAL não foi retido pelo runtime de áudio.")
+                })?;
+            println!(
+                "SoundSystem_Init C: OK; {prepared_resources} descritores de recurso GROUP_GLOBAL preparados."
+            );
+
+            let tick_status = invoke_sound_system_tick_through_c_shim();
+            if tick_status != SOUND_SYSTEM_HOST_STATUS_OK {
+                return Err(std::io::Error::other(format!(
+                    "SoundSystem_Tick host falhou com status {tick_status}."
+                ))
+                .into());
+            }
+            println!("SoundSystem_Tick C: OK.");
+            println!(
+                "Sequências ativas: {}; canais de áudio ocupados: {}.",
+                audio_runtime.active_sequence_count(),
+                audio_runtime.occupied_channel_count()
+            );
+            println!(
+                "Limite: este diagnóstico não inicializa NNS/ARM7, não reproduz BGM/SFX e não chama NitroMain."
             );
         }
         DiagnosticAction::RunSaveInit {
@@ -967,6 +1046,21 @@ mod tests {
             parse_action(Vec::<OsString>::new().into_iter()).expect("ação padrão"),
             DiagnosticAction::Summary
         );
+    }
+
+    #[test]
+    fn accepts_sound_system_host_diagnostic_mode() {
+        let arguments = [OsString::from("--run-sound-system-init")];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("diagnóstico SoundSystem"),
+            DiagnosticAction::RunSoundSystemInit
+        );
+
+        let extra = [
+            OsString::from("--run-sound-system-init"),
+            OsString::from("unexpected"),
+        ];
+        assert!(parse_action(extra.into_iter()).is_err());
     }
 
     #[test]
