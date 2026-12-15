@@ -86,6 +86,10 @@ impl Drop for PlatinumAudioNativeBindingGuard<'_> {
     }
 }
 
+// The archive lifetime is deliberately erased in ActiveBinding's NonNull and
+// restored only for this immediate callback cast; it cannot appear in this
+// erased function-pointer signature.
+#[allow(clippy::extra_unused_lifetimes)]
 unsafe fn initialize_runtime<'archive>(context: NonNull<()>) -> i32 {
     // SAFETY: bind_platinum_audio_runtime holds the exclusive mutable borrow for
     // the guard lifetime, stores a !Send/!Sync binding in this thread, and removes
@@ -97,6 +101,8 @@ unsafe fn initialize_runtime<'archive>(context: NonNull<()>) -> i32 {
     }
 }
 
+// Keep the same erased-lifetime contract as initialize_runtime.
+#[allow(clippy::extra_unused_lifetimes)]
 unsafe fn tick_runtime<'archive>(context: NonNull<()>) -> i32 {
     // SAFETY: the active guard preserves the same exclusive runtime borrow as
     // initialize_runtime; this function is called only on its binding thread.
