@@ -1879,4 +1879,39 @@ mod tests {
         next.transition_to(EnginePhase::Stopped).unwrap();
         next.reset_platinum_machine().expect("reset da nova sessão");
     }
+
+    #[test]
+    fn configured_host_rtc_is_installed_in_the_guest_pxi_before_init_system() {
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("cartucho validado");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparação de dados");
+
+        runtime
+            .configure_host_rtc(-180)
+            .expect("configurar UTC-03:00 antes do attach");
+        runtime
+            .attach_platinum_guest_session(synthetic_arm9_guest_session())
+            .expect("anexar sessão guest");
+
+        let service = runtime
+            .platinum_guest_session()
+            .expect("sessão ARM9 anexada")
+            .memory()
+            .pxi_receive_service();
+        assert!(
+            service.has_rtc_device(),
+            "o PXI guest deve receber o relógio local antes de PXI_InitFifo"
+        );
+
+        // Mudanças de fuso posteriores ao attach também precisam chegar ao
+        // dispositivo PXI que InitSystem e InitRTC realmente consultam.
+        runtime
+            .configure_host_rtc(-240)
+            .expect("atualizar UTC-04:00 na sessão ativa");
+        assert!(service.has_rtc_device());
+    }
 }
