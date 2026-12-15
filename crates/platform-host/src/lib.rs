@@ -6,6 +6,7 @@
 mod eidos_model_host;
 mod gx_geometry_host;
 mod hardware_2d_host;
+mod platinum_audio_frame_clock;
 mod platinum_frame_driver;
 mod platinum_frame_host;
 #[cfg(feature = "sdl3-host")]
@@ -28,6 +29,10 @@ pub use gx_geometry_host::{GxGeometryDrainReport, GxGeometryHostError, GxGeometr
 pub use hardware_2d_host::{
     EidosNsbmdFrameUpdate, Hardware2dEidosPlayerFrame, Hardware2dHostError, Hardware2dHostSession,
     Hardware2dUnifiedFrame, UnifiedSceneRequest,
+};
+pub use platinum_audio_frame_clock::{
+    PLATINUM_AUDIO_SAMPLE_RATE_HZ, PLATINUM_CLOCKS_PER_VBLANK, PLATINUM_SYSTEM_CLOCK_HZ,
+    PlatinumAudioFrameClock,
 };
 pub use platinum_frame_driver::{
     PlatinumFrameCallbackError, PlatinumFrameCallbacks, execute_platinum_frame,
