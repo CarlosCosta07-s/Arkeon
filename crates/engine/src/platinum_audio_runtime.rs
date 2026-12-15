@@ -560,9 +560,11 @@ mod tests {
     }
 
     fn new_block(signature: &[u8; 4]) -> Vec<u8> {
-        let mut block = vec![0; 0x28];
+        // INFO/SYMB reserve 0x40 bytes for their fixed header and eight
+        // relative table offsets, matching SDAT_METADATA_HEADER_SIZE.
+        let mut block = vec![0; 0x40];
         block[..4].copy_from_slice(signature);
-        put_u32(&mut block, 4, 0x28);
+        put_u32(&mut block, 4, 0x40);
         block
     }
 
@@ -697,8 +699,8 @@ mod tests {
         put_u32(&mut bytes, fat_offset + 16, 4);
 
         // Keep the raw INFO extent and its internal size field in sync. The
-        // BANK table is appended after the GROUP record and starts at offset 60.
-        assert_eq!(info.len(), 80);
+        // BANK table follows the GROUP table in the 0x40-byte fixed header.
+        assert_eq!(info.len(), 104);
         assert_eq!(
             u32::from_le_bytes([bytes[0x1C], bytes[0x1D], bytes[0x1E], bytes[0x1F]]) as usize,
             info.len()
@@ -719,7 +721,7 @@ mod tests {
                 bytes[info_offset + 18],
                 bytes[info_offset + 19],
             ]),
-            60
+            84
         );
 
         put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
