@@ -11,6 +11,8 @@ use std::ptr::NonNull;
 use arkeon_ds_services::{DsInputState, DsTouchPoint};
 use arkeon_engine::input_router::InputRouterHandle;
 
+use crate::PlatinumAudioFrameClock;
+
 /// Snapshot de entrada SDL3 normalizado para a convenção de botões DS.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -436,6 +438,20 @@ impl Sdl3Host {
             remaining -= chunk_frames;
         }
         Ok(rendered_total)
+    }
+
+    /// Renderiza e envia o bloco PCM correspondente a um VBlank DS concluído.
+    ///
+    /// O acumulador distribui blocos de 547/548 frames a 32.768 Hz para manter
+    /// sincronismo exato com os 560.190 ciclos de cada frame DS. Chame uma vez
+    /// por VBlank, na mesma ordem em que o runtime confirma os frames.
+    pub fn render_platinum_audio_for_vblank(
+        &mut self,
+        runtime: &mut arkeon_engine::platinum_audio_runtime::PlatinumAudioRuntime<'_>,
+        clock: &mut PlatinumAudioFrameClock,
+    ) -> Result<usize, Sdl3HostError> {
+        let frames = clock.advance_vblank();
+        self.render_platinum_audio(runtime, frames)
     }
 
     /// Indica se o dispositivo de áudio foi aberto com sucesso.
