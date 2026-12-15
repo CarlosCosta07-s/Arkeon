@@ -456,10 +456,10 @@ pub extern "C" fn card_try_wait_backup_async() -> i32 {
 }
 
 /// C ABI: cancels a pending asynchronous backup operation.
-////
-//// This backend completes CARD async reads/writes inline, before returning.
-//// A successful binding therefore has no worker or transfer left to cancel;
-//// the export is a no-op in that completed state and preserves the last result.
+///
+/// This backend completes CARD async reads/writes inline, before returning.
+/// A successful binding therefore has no worker or transfer left to cancel;
+/// the export is a no-op in that completed state and preserves the last result.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "CARD_CancelBackupAsync")]
 pub extern "C" fn card_cancel_backup_async() {
