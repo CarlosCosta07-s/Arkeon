@@ -24,7 +24,10 @@ pub enum PlatinumAudioRuntimeError {
     /// O índice não cabe no identificador INFO SEQ de 16 bits.
     SequenceIndexOutOfRange(usize),
     /// O player foi registrado, mas seu owner não pôde ser consultado.
-    SequenceTrackMaskUnavailable { output_owner: u64 },
+    SequenceTrackMaskUnavailable {
+        /// Identificador exclusivo do owner no mixer host.
+        output_owner: u64,
+    },
     /// O SDAT/SSEQ ou seus instrumentos não puderam ser preparados.
     Sequence(AudioSequencePreparationError),
     /// Os controles ou a saída PCM falharam.
