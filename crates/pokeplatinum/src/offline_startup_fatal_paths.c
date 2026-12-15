@@ -2,14 +2,14 @@
  * Host-side fail-closed handlers for NitroMain error paths that are not
  * reachable in a supported PC session:
  *
- * - sub_02039A64 is the DS network-settings recovery screen. The Arkeon
- *   offline DWC adapter returns DWC_INIT_RESULT_NOERROR and creates no DWC
- *   session, so this screen must never be entered.
+ * - NetworkError_DisplayNetworkError and sub_02039A64 display DS-specific
+ *   network/recovery UI. The PC offline backend does not have these overlays;
+ *   the DWC adapter returns NOERROR and does not create a DWC session.
  * - sub_0209A74C is the DS no-backup-chip screen/power-off path. Arkeon
  *   attaches a virtual backup flash device before SaveData initialization.
  *
- * If either invariant is violated, terminate the process instead of silently
- * pretending that the unsupported hardware-specific recovery succeeded.
+ * If one of these host invariants is violated, terminate the process instead
+ * of silently pretending that unsupported hardware-specific recovery worked.
  */
 #include <stdlib.h>
 
