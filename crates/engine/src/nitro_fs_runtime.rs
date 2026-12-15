@@ -85,9 +85,16 @@ impl Display for NitroFsRuntimeError {
                 write!(formatter, "arquivo NitroFS não encontrado: {path}")
             }
             Self::FileExtentUnavailable { file_id } => {
-                write!(formatter, "extensão FAT indisponível para o File ID {file_id}")
+                write!(
+                    formatter,
+                    "extensão FAT indisponível para o File ID {file_id}"
+                )
             }
-            Self::InvalidFileExtent { file_id, start, end } => write!(
+            Self::InvalidFileExtent {
+                file_id,
+                start,
+                end,
+            } => write!(
                 formatter,
                 "extensão FAT inválida para o File ID {file_id}: {start:#X}..{end:#X}"
             ),
@@ -96,7 +103,10 @@ impl Display for NitroFsRuntimeError {
                 "arquivo NitroFS {path} tem {size} bytes; limite de leitura é {limit}"
             ),
             Self::FileAllocationFailed { size } => {
-                write!(formatter, "falha ao reservar {size} bytes para arquivo NitroFS")
+                write!(
+                    formatter,
+                    "falha ao reservar {size} bytes para arquivo NitroFS"
+                )
             }
             Self::TableBufferTooSmall {
                 required,
@@ -421,25 +431,28 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
             return Err(NitroFsRuntimeError::NotInitialized);
         }
 
-        let file_id = self
-            .files
-            .file_id_by_path(path)
-            .ok_or_else(|| NitroFsRuntimeError::FileNotFound {
-                path: path.to_owned(),
-            })?;
+        let file_id =
+            self.files
+                .file_id_by_path(path)
+                .ok_or_else(|| NitroFsRuntimeError::FileNotFound {
+                    path: path.to_owned(),
+                })?;
         let (start, end) = self
             .files
             .file_extent_by_id(file_id)
             .ok_or(NitroFsRuntimeError::FileExtentUnavailable { file_id })?;
         let length = end
             .checked_sub(start)
-            .ok_or(NitroFsRuntimeError::InvalidFileExtent { file_id, start, end })?;
-        let size =
-            usize::try_from(length).map_err(|_| NitroFsRuntimeError::InvalidFileExtent {
+            .ok_or(NitroFsRuntimeError::InvalidFileExtent {
                 file_id,
                 start,
                 end,
             })?;
+        let size = usize::try_from(length).map_err(|_| NitroFsRuntimeError::InvalidFileExtent {
+            file_id,
+            start,
+            end,
+        })?;
 
         if size > max_size {
             return Err(NitroFsRuntimeError::FileTooLarge {
