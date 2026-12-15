@@ -2927,6 +2927,35 @@ mod host_rtc_runtime_tests {
     }
 
     #[test]
+    fn original_scene_initializer_requires_loading_phase() {
+        let mut runtime = GameRuntime::new();
+        assert_eq!(
+            runtime.initialize_platinum_scene_state(),
+            Err(GameRuntimeError::PlatinumSceneInitOutsideLoadingPhase {
+                actual: EnginePhase::AwaitingCartridge,
+            })
+        );
+        assert!(!runtime.is_platinum_scene_initialized());
+    }
+
+    #[test]
+    fn original_scene_initializer_requires_completed_system_boot() {
+        let mut runtime = GameRuntime::new();
+        runtime
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("cartucho validado");
+        runtime
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("dados em preparação");
+
+        assert_eq!(
+            runtime.initialize_platinum_scene_state(),
+            Err(GameRuntimeError::PlatinumSceneInitBeforeSystemBoot)
+        );
+        assert!(!runtime.is_platinum_scene_initialized());
+    }
+
+    #[test]
     fn prepared_vblank_publishes_session_input_before_commit_and_irq() {
         use crate::guest_memory::GuestMemorySession;
 
