@@ -1075,6 +1075,32 @@ mod tests {
     }
 
     #[test]
+    fn accepts_local_save_initialization_with_timezone_offset() {
+        let arguments = [
+            OsString::from("--run-save-init"),
+            OsString::from("/tmp/platinum.sav"),
+            OsString::from("-180"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("diagnóstico de SaveData"),
+            DiagnosticAction::RunSaveInit {
+                save_path: PathBuf::from("/tmp/platinum.sav"),
+                local_utc_offset_minutes: -180,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_out_of_range_save_initialization_timezone() {
+        let arguments = [
+            OsString::from("--run-save-init"),
+            OsString::from("/tmp/platinum.sav"),
+            OsString::from("900"),
+        ];
+        assert!(parse_action(arguments.into_iter()).is_err());
+    }
+
+    #[test]
     fn accepts_explicit_huffman_member_inspection() {
         let arguments = [
             OsString::from("--inspect-narc-member"),
