@@ -2181,6 +2181,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn can_abort_while_loading_game_data() {
+        let mut engine = EngineLifecycle::new();
+        engine
+            .transition_to(EnginePhase::CartridgeValidated)
+            .expect("cartucho validado");
+        engine
+            .transition_to(EnginePhase::LoadingGameData)
+            .expect("preparação de dados");
+        engine
+            .transition_to(EnginePhase::Stopped)
+            .expect("abortar preparação de dados");
+        assert_eq!(engine.phase(), EnginePhase::Stopped);
+    }
+
     fn runtime_in_loading_phase() -> GameRuntime {
         let mut runtime = GameRuntime::new();
         runtime
