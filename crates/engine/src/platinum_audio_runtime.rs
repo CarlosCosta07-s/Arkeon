@@ -12,6 +12,29 @@ use arkeon_ds_services::{
     PlatinumAudioService,
 };
 
+use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
+use std::io::{Read, Seek};
+
+/// Caminho NitroFS usado por SoundSystem_Init para abrir o SDAT de Platinum.
+pub const PLATINUM_SOUND_ARCHIVE_PATH: &str = "data/sound/pl_sound_data.sdat";
+
+/// Limite defensivo de memória para a cópia do SDAT a partir do cartucho.
+pub const PLATINUM_SOUND_ARCHIVE_MAX_SIZE: usize = 64 * 1024 * 1024;
+
+/// Lê o SDAT original do ROM para um buffer de propriedade do chamador.
+///
+/// O buffer retornado deve permanecer vivo enquanto PlatinumAudioRuntime o
+/// utilizar. Esta função apenas lê/valida o limite do arquivo NitroFS; ela não
+/// simula NNS_SndArcInit, não cria o heap NNS e não inicia a reprodução.
+pub fn read_platinum_sound_archive<R>(
+    nitro_fs: &NitroFsRuntime<'_, R>,
+) -> Result<Vec<u8>, NitroFsRuntimeError>
+where
+    R: Read + Seek + Send,
+{
+    nitro_fs.read_rom_file_by_path(PLATINUM_SOUND_ARCHIVE_PATH, PLATINUM_SOUND_ARCHIVE_MAX_SIZE)
+}
+
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
 use crate::audio_sequence::{AudioSequencePreparationError, prepare_sdat_sequence_into_output};
 use crate::platinum_audio_scene::{PlatinumAudioSceneController, PlatinumAudioSceneDecision};
