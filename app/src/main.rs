@@ -17,7 +17,9 @@ use arkeon_cartridge::{
     PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END, PLATINUM_SDK_TS_MAIN_RAM_START, assess_platinum_image,
     decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
 };
+use arkeon_ds_services::BackupFlashType;
 use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
+use arkeon_engine::backup_flash_session::BackupFlashFileSession;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
 use arkeon_engine::{EnginePhase, GameRuntime, prepare_platinum_main_arena};
@@ -30,6 +32,10 @@ enum DiagnosticAction {
     PrepareMainArena,
     PrepareOsInit,
     RunInitSystem,
+    RunSaveInit {
+        save_path: PathBuf,
+        local_utc_offset_minutes: i16,
+    },
     ListFiles,
     ExtractData(PathBuf),
     InspectNarc(String),
@@ -44,15 +50,28 @@ enum DiagnosticAction {
 
 /// Resets process-global diagnostic services before the runtime-owned System
 /// prefix and its guest Main-arena backing are released. No callbacks/workers run.
-struct HostArenaResetGuard;
+struct HostArenaResetGuard {
+    active: bool,
+}
+
+impl HostArenaResetGuard {
+    const fn new() -> Self {
+        Self { active: true }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
 
 #[allow(unsafe_code)]
 impl Drop for HostArenaResetGuard {
     fn drop(&mut self) {
-        // SAFETY: the diagnostic has not started task execution. GameRuntime
-        // owns the boxed System prefix and guest backing for longer than this
-        // guard, so the reset clears all C pointers before those owners drop.
-        unsafe { Arkeon_ResetHostArenas() };
+        if self.active {
+            // SAFETY: diagnostics do not leave callbacks/workers running. The
+            // owner must keep GuestRuntime alive until this guard is dropped.
+            unsafe { Arkeon_ResetHostArenas() };
+        }
     }
 }
 
@@ -110,6 +129,30 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("--run-init-system não aceita argumentos adicionais.".to_owned());
         }
         return Ok(DiagnosticAction::RunInitSystem);
+    }
+
+    if command.to_str() == Some("--run-save-init") {
+        let Some(save_path) = arguments.next() else {
+            return Err("Erro: informe o caminho local do arquivo .sav.".to_owned());
+        };
+        let Some(offset) = arguments.next() else {
+            return Err("Erro: informe o offset UTC local em minutos (ex.: -180).".to_owned());
+        };
+        if arguments.next().is_some() {
+            return Err("--run-save-init aceita somente o caminho .sav e o offset UTC.".to_owned());
+        }
+        let offset = offset
+            .into_string()
+            .map_err(|_| "Erro: o offset UTC precisa ser numérico.".to_owned())?
+            .parse::<i16>()
+            .map_err(|_| "Erro: o offset UTC precisa ser um inteiro em minutos.".to_owned())?;
+        if !(-14 * 60..=14 * 60).contains(&offset) {
+            return Err("Erro: o offset UTC deve estar entre -840 e +840 minutos.".to_owned());
+        }
+        return Ok(DiagnosticAction::RunSaveInit {
+            save_path: PathBuf::from(save_path),
+            local_utc_offset_minutes: offset,
+        });
     }
 
     if command.to_str() == Some("--list-files") {
@@ -196,6 +239,7 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds> --prepare-main-arena");
     println!("  {program} <arquivo.nds> --prepare-os-init");
     println!("  {program} <arquivo.nds> --run-init-system");
+    println!("  {program} <arquivo.nds> --run-save-init <arquivo.sav> <offset-UTC-minutos>");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --extract-data <cache-root>");
     println!("  {program} <arquivo.nds> --inspect-narc <caminho-interno>");
@@ -414,7 +458,7 @@ fn inspect_cartridge(
 
             // Keep the global Main Arena bindings alive until the guest session drops.
             // O GameRuntime (declarado antes) sobrevive a este guard.
-            let _arena_reset = HostArenaResetGuard;
+            let _arena_reset = HostArenaResetGuard::new();
             let guest_session = preparation.install_into_guest_session()?;
             runtime.attach_platinum_guest_session(guest_session)?;
 
@@ -522,6 +566,99 @@ fn inspect_cartridge(
                 "Sessão ARM9, heaps, gSystem e NitroFS permanecem no GameRuntime até Stopped."
             );
         }
+        DiagnosticAction::RunSaveInit {
+            save_path,
+            local_utc_offset_minutes,
+        } => {
+            let preparation =
+                prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
+            runtime.transition_to(EnginePhase::LoadingGameData)?;
+            runtime.configure_host_rtc(local_utc_offset_minutes)?;
+
+            // O reset é desarmado somente depois que GameRuntime libera
+            // SaveData antes dos heaps e remove bindings antes dos backings.
+            let mut arena_reset = HostArenaResetGuard::new();
+            let operation = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let guest_session = preparation.install_into_guest_session()?;
+                runtime.attach_platinum_guest_session(guest_session)?;
+
+                let backup =
+                    BackupFlashFileSession::open(&save_path, BackupFlashType::Flash4Mbit)?;
+                let save_image_was_persisted = backup.has_persisted_image();
+                runtime.attach_platinum_backup_session(backup)?;
+
+                let runtime_reader: arkeon_engine::platinum_system_session::PlatinumCartridgeReader =
+                    Box::new(File::open(path)?);
+                let nitro_runtime = arkeon_engine::nitro_fs_runtime::NitroFsRuntime::new_owned(
+                    runtime_reader,
+                    std::sync::Arc::new(
+                        arkeon_engine::nitro_fs_archive_registry::FsArchiveTokenRegistry::new(),
+                    ),
+                    arkeon_engine::data_vfs::DataVfs::empty(),
+                )?;
+                runtime.attach_platinum_nitro_fs(nitro_runtime)?;
+
+                println!();
+                println!("Executando InitSystem original para preparar SaveData...");
+                let boot = runtime.run_platinum_init_system()?.clone();
+                println!(
+                    "InitSystem: heaps={}, task managers={:?}, GX={}",
+                    boot.init_system.platinum_heap_initialized,
+                    boot.init_system.system_task_managers_initialized,
+                    boot.init_system.gx_initialized
+                );
+
+                println!("Executando InitRTC original...");
+                let rtc = runtime.initialize_platinum_rtc()?;
+                println!(
+                    "RTC Platinum: 20{:02}-{:02}-{:02} {:02}:{:02}:{:02} (offset UTC {:+} min)",
+                    rtc.year_since_2000,
+                    rtc.month,
+                    rtc.day,
+                    rtc.hour,
+                    rtc.minute,
+                    rtc.second,
+                    local_utc_offset_minutes
+                );
+
+                println!("Executando SaveData_Init original...");
+                runtime.initialize_platinum_save_data()?;
+                let state = runtime.with_platinum_save_data(|save| {
+                    (
+                        save.load_result(),
+                        save.backup_exists(),
+                        save.data_exists(),
+                        save.is_new_game_data(),
+                        save.full_save_required(),
+                    )
+                })?;
+                println!("SaveData_Init: LOAD_RESULT={}", state.0);
+                println!("Dispositivo backup reconhecido pelo jogo: {}", state.1);
+                println!("Save válido encontrado: {}", state.2);
+                println!("Flag original de novo jogo: {}", state.3);
+                println!("Gravação completa necessária: {}", state.4);
+                println!("Imagem .sav já existente ao abrir: {}", save_image_was_persisted);
+                println!("Arquivo de backup: {}", save_path.display());
+                println!(
+                    "Persistência: não solicitada; a sessão não chama BackupFlashFileSession::persist."
+                );
+                println!(
+                    "Limite do diagnóstico: InitApplication, NitroMain, áudio, overlays de abertura e loop de frames não foram executados."
+                );
+                Ok(())
+            })();
+
+            runtime.transition_to(EnginePhase::Stopped)?;
+            let reset = runtime.reset_platinum_machine()?;
+            arena_reset.disarm();
+            println!(
+                "Teardown: SaveData liberado antes dos heaps; sessão guest/NitroFS/backup liberados: {}/{}/{}",
+                reset.released_guest_session,
+                reset.released_nitro_fs,
+                reset.released_backup_session
+            );
+            operation?;
+        }
         DiagnosticAction::PrepareOsInit => {
             let preparation =
                 prepare_platinum_main_arena(&mut filesystem, MAX_NITRO_DECOMPRESSED_OUTPUT, 32)?;
@@ -529,7 +666,7 @@ fn inspect_cartridge(
 
             // O prefixo System é propriedade boxed da sessão ARM9; seu endereço
             // permanece estável enquanto os símbolos C estiverem vinculados.
-            let _arena_reset = HostArenaResetGuard;
+            let _arena_reset = HostArenaResetGuard::new();
             let guest_session = preparation.install_into_guest_session()?;
             let main_arena_low = guest_session.layout().linker_low();
             let main_arena_high = guest_session.layout().arena_high();
