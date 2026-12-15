@@ -320,6 +320,7 @@ pub struct GameRuntime {
     platinum_save_data: Mutex<Option<SaveDataInitEmptySession>>,
     platinum_nitro_fs: Mutex<Option<PlatinumNitroFsSlot>>,
     platinum_system_boot: PlatinumSystemBootState,
+    platinum_scene_initialized: bool,
     platinum_rtc_initialized: bool,
     player_economy: Option<PlayerEconomy>,
     os_tick_clock: OsTickClock,
@@ -357,6 +358,7 @@ impl GameRuntime {
             platinum_save_data: Mutex::new(None),
             platinum_nitro_fs: Mutex::new(None),
             platinum_system_boot: PlatinumSystemBootState::NotStarted,
+            platinum_scene_initialized: false,
             platinum_rtc_initialized: false,
             player_economy: None,
             os_tick_clock: OsTickClock::new(),
@@ -885,6 +887,7 @@ impl GameRuntime {
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        self.platinum_scene_initialized = false;
         self.platinum_rtc_initialized = false;
         let report = PlatinumMachineResetReport {
             previous_boot_state: std::mem::replace(
@@ -984,10 +987,49 @@ impl GameRuntime {
         self.platinum_rtc_initialized
     }
 
-    /// Executa InitRTC original uma única vez depois do InitSystem e do vínculo PXI.
+    /// Executa sub_0202419C original antes de InitRTC, como em NitroMain.
+    ///
+    /// A rotina prepara o estado de troca de buffers da máquina. Ela é
+    /// executada sob as mesmas bindings guest/NitroFS/CARD de InitSystem e
+    /// precisa limpar a flag de troca pendente antes de o RTC ser inicializado.
+    pub fn initialize_platinum_scene_state(&mut self) -> Result<(), GameRuntimeError> {
+        let actual = self.phase();
+        if actual != EnginePhase::LoadingGameData {
+            return Err(GameRuntimeError::PlatinumSceneInitOutsideLoadingPhase { actual });
+        }
+        if self.platinum_system_boot_report().is_none() {
+            return Err(GameRuntimeError::PlatinumSceneInitBeforeSystemBoot);
+        }
+        if self.platinum_scene_initialized {
+            return Err(GameRuntimeError::PlatinumSceneAlreadyInitialized);
+        }
+
+        self.with_platinum_system_bindings(|| {
+            crate::platinum_scene_ffi::run_original_platinum_scene_state_init();
+            !crate::platinum_scene_ffi::platinum_scene_swap_is_pending()
+        })?
+        .then_some(())
+        .ok_or(GameRuntimeError::PlatinumSceneInitFailed)?;
+        self.platinum_scene_initialized = true;
+        Ok(())
+    }
+
+    /// Informa se o estado original de cena/swaps concluiu nesta sessão.
+    #[must_use]
+    pub const fn is_platinum_scene_initialized(&self) -> bool {
+        self.platinum_scene_initialized
+    }
+
+    /// Executa InitRTC original uma única vez depois de InitSystem e sub_0202419C.
     pub fn initialize_platinum_rtc(
         &mut self,
     ) -> Result<crate::platinum_rtc_ffi::PlatinumRtcInitReport, GameRuntimeError> {
+        if self.platinum_system_boot_report().is_none() {
+            return Err(GameRuntimeError::PlatinumSystemNotBooted);
+        }
+        if !self.platinum_scene_initialized {
+            return Err(GameRuntimeError::PlatinumSceneNotInitialized);
+        }
         if self.platinum_rtc_initialized {
             return Err(GameRuntimeError::PlatinumRtcAlreadyInitialized);
         }
@@ -1914,6 +1956,19 @@ pub enum GameRuntimeError {
     PlatinumInitSystem(PlatinumInitSystemError),
     /// InitVRAM/InitKeypadAndTouchpad originais falharam.
     PlatinumPostInit(PlatinumPostInitError),
+    /// Inicialização de estado de cena só pode ocorrer durante LoadingGameData.
+    PlatinumSceneInitOutsideLoadingPhase {
+        /// Fase observada no momento da tentativa.
+        actual: EnginePhase,
+    },
+    /// InitSystem original ainda não concluiu nesta sessão.
+    PlatinumSceneInitBeforeSystemBoot,
+    /// O estado original de cena já foi inicializado nesta sessão.
+    PlatinumSceneAlreadyInitialized,
+    /// sub_0202419C deixou uma troca de buffers pendente após a inicialização.
+    PlatinumSceneInitFailed,
+    /// InitRTC original exige que sub_0202419C já tenha concluído.
+    PlatinumSceneNotInitialized,
     /// InitRTC original falhou ao consultar o serviço RTC via PXI.
     PlatinumRtcInitFailure(i32),
     /// InitRTC já concluiu nesta sessão e não pode ser repetido.
@@ -2051,6 +2106,22 @@ impl Display for GameRuntimeError {
             Self::PlatinumInitSystem(error) => write!(formatter, "InitSystem: {error}"),
             Self::PlatinumPostInit(error) => {
                 write!(formatter, "InitVRAM/InitKeypadAndTouchpad: {error}")
+            }
+            Self::PlatinumSceneInitOutsideLoadingPhase { actual } => write!(
+                formatter,
+                "sub_0202419C só pode ser executada em LoadingGameData (fase atual: {actual:?})"
+            ),
+            Self::PlatinumSceneInitBeforeSystemBoot => {
+                formatter.write_str("sub_0202419C exige InitSystem concluído")
+            }
+            Self::PlatinumSceneAlreadyInitialized => {
+                formatter.write_str("sub_0202419C já foi executada nesta sessão")
+            }
+            Self::PlatinumSceneInitFailed => {
+                formatter.write_str("sub_0202419C deixou uma troca de buffers pendente")
+            }
+            Self::PlatinumSceneNotInitialized => {
+                formatter.write_str("InitRTC exige sub_0202419C concluída")
             }
             Self::PlatinumRtcInitFailure(code) => {
                 write!(formatter, "InitRTC original falhou com RTCResult={code}")
