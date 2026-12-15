@@ -8,9 +8,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{
-    SdatArchive, SdatAudioEngine, SdatAudioEngineError, SdatAudioError, SdatError,
-    SdatInfo, SdatMetadataError, SdatPlayerError, SdatRecordKind, SdatSequencePlayer, SseqError,
-    SseqFile,
+    SdatArchive, SdatAudioEngine, SdatAudioEngineError, SdatAudioError, SdatError, SdatInfo,
+    SdatMetadataError, SdatPlayerError, SdatRecordKind, SdatSequencePlayer, SseqError, SseqFile,
     SseqFrameError, SseqFrameTimeline, SseqRunLimits, SseqTimeline, SseqTimelineError,
 };
 

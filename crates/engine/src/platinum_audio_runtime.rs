@@ -137,8 +137,8 @@ impl<'a> PlatinumAudioRuntime<'a> {
                 AudioSequencePreparationError::ZeroOutputSampleRate,
             ));
         }
-        let archive = SdatArchive::parse(sdat_bytes)
-            .map_err(AudioSequencePreparationError::from)?;
+        let archive =
+            SdatArchive::parse(sdat_bytes).map_err(AudioSequencePreparationError::from)?;
         let info = archive
             .parse_info()
             .map_err(AudioSequencePreparationError::from)?;
