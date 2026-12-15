@@ -63,8 +63,8 @@ pub fn bind_platinum_audio_runtime<'binding, 'archive>(
     });
     let binding = ActiveBinding {
         runtime: NonNull::from(&mut *runtime).cast::<()>(),
-        initialize: initialize_runtime::<'archive>,
-        tick: tick_runtime::<'archive>,
+        initialize: initialize_runtime,
+        tick: tick_runtime,
     };
     ACTIVE_BINDINGS.with(|bindings| bindings.borrow_mut().push((id, binding)));
 
@@ -86,7 +86,7 @@ impl Drop for PlatinumAudioNativeBindingGuard<'_> {
     }
 }
 
-unsafe fn initialize_runtime<'archive>(mut context: NonNull<()>) -> i32 {
+unsafe fn initialize_runtime<'archive>(context: NonNull<()>) -> i32 {
     // SAFETY: bind_platinum_audio_runtime holds the exclusive mutable borrow for
     // the guard lifetime, stores a !Send/!Sync binding in this thread, and removes
     // it when the guard is dropped.
@@ -97,7 +97,7 @@ unsafe fn initialize_runtime<'archive>(mut context: NonNull<()>) -> i32 {
     }
 }
 
-unsafe fn tick_runtime<'archive>(mut context: NonNull<()>) -> i32 {
+unsafe fn tick_runtime<'archive>(context: NonNull<()>) -> i32 {
     // SAFETY: the active guard preserves the same exclusive runtime borrow as
     // initialize_runtime; this function is called only on its binding thread.
     let runtime = unsafe { context.cast::<PlatinumAudioRuntime<'archive>>().as_mut() };
@@ -116,7 +116,7 @@ fn record_status(status: i32) -> i32 {
 }
 
 fn active_binding() -> Option<ActiveBinding> {
-    ACTIVE_BINDINGS.with(|bindings| bindings.borrow().last().copied())
+    ACTIVE_BINDINGS.with(|bindings| bindings.borrow().last().map(|(_, binding)| *binding))
 }
 
 /// Entrada C utilizada pela adaptação host de SoundSystem_Init.
