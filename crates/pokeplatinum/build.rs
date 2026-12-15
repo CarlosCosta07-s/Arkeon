@@ -5421,6 +5421,25 @@ int Arkeon_SaveData_Init_EmptySaveProbe_GetVideoResult(void)
     )
     .map_err(|error| format!("não foi possível gerar harness de novo save vazio: {error}"))?;
 
+    // Keep the original cancellation state machine available to NitroMain.
+    // The host CARD backend completes asynchronous operations inline, so its
+    // CARD_CancelBackupAsync provider only observes the no-pending-operation case.
+    let save_state_cancel_helper =
+        extract_c_function_named(&savedata_source, "SaveDataState_Cancel")?;
+    let save_state_cancel_entry =
+        extract_c_function_named(&savedata_source, "SaveData_SaveStateCancel")?;
+    let mut save_state_cancel_c = String::from(
+        "#include <nitro.h>\n#include \"savedata.h\"\n#include \"system.h\"\n\n",
+    );
+    save_state_cancel_c.push_str(&save_state_cancel_helper);
+    save_state_cancel_c.push_str("\n\n");
+    save_state_cancel_c.push_str(&save_state_cancel_entry);
+    fs::write(
+        out_dir.join("savedata_cancel_state.c"),
+        save_state_cancel_c,
+    )
+    .map_err(|error| format!("não foi possível gerar SaveData_SaveStateCancel original: {error}"))?;
+
     let mut layout_c = String::from(
         "/* Harness C: executa SavePageInfo_Init e SaveBlockInfo_Init originais. */\n\
          #include <nitro.h>\n\
@@ -8027,6 +8046,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/dwc_user_data_host.c")
         .file(out_dir.join("savedata_clear_probe.c"))
         .file(out_dir.join("savedata_empty_boot_probe.c"))
+        .file(out_dir.join("savedata_cancel_state.c"))
         .file("src/player_save_layout.c")
         .file("src/save_data_layout.c")
         .file("src/nitro_fs_host_layout_probe.c")
