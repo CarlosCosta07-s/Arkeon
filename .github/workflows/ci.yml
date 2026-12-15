@@ -86,6 +86,14 @@ jobs:
 
       - name: Install SDL3 build dependencies
         run: |
+          # The hosted image may include Microsoft's optional apt feed. SDL3
+          # uses only Ubuntu packages here; disable that unrelated feed so a
+          # transient 403 from packages.microsoft.com cannot block this job.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install --yes cmake ninja-build pkg-config libgl-dev
 
