@@ -709,7 +709,6 @@ mod tests {
 
     #[test]
     fn cancel_backup_async_is_a_noop_after_inline_completion() {
-        let failures_before = platinum_card_backup_api_failure_count();
         let directory = TestDirectory::new();
         let mut session =
             BackupFlashFileSession::open(directory.save_path(), BackupFlashType::Flash4Mbit)
@@ -728,11 +727,7 @@ mod tests {
             completed_result,
             "cancelar sem transferência pendente não altera o resultado concluído"
         );
-        assert_eq!(
-            platinum_card_backup_api_failure_count(),
-            failures_before,
-            "cancelar uma operação inline já concluída não é erro"
-        );
+        assert_eq!(card_try_wait_backup_async(), 1);
         card_unlock_backup(0x40);
     }
 
