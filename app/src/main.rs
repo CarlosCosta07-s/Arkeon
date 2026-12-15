@@ -512,15 +512,20 @@ fn inspect_cartridge(
 
             // As etapas seguintes reutilizam a mesma sessão, heaps, gSystem e
             // NitroFS retidos pelo runtime, como fará o laço de frames.
-            let (top_backlight, bottom_backlight) = runtime
-                .with_platinum_system_bindings(|| {
-                    arkeon_engine::platinum_boot_ffi::platinum_pm_backlight_state()
-                        .ok_or_else(|| std::io::Error::other("PM_GetBackLight não recebeu resposta PXI"))
+            let (top_backlight, bottom_backlight) =
+                runtime.with_platinum_system_bindings(|| {
+                    arkeon_engine::platinum_boot_ffi::platinum_pm_backlight_state().ok_or_else(
+                        || std::io::Error::other("PM_GetBackLight não recebeu resposta PXI"),
+                    )
                 })??;
             println!(
                 "PM_GetBackLight original: tela superior {}; tela inferior {}",
                 if top_backlight { "ligada" } else { "desligada" },
-                if bottom_backlight { "ligada" } else { "desligada" }
+                if bottom_backlight {
+                    "ligada"
+                } else {
+                    "desligada"
+                }
             );
 
             println!("Executando sub_0202419C original...");
@@ -528,7 +533,9 @@ fn inspect_cartridge(
             println!(
                 "Estado de troca de buffers original inicializado; G3X_Reset/G3_SwapBuffers ainda pendentes."
             );
-            println!("Estado de cena original preparado; G3X_Reset/G3_SwapBuffers ainda pendentes.");
+            println!(
+                "Estado de cena original preparado; G3X_Reset/G3_SwapBuffers ainda pendentes."
+            );
 
             println!("Executando InitRTC original dentro do GameRuntime persistente...");
             let rtc = runtime.initialize_platinum_rtc()?;
