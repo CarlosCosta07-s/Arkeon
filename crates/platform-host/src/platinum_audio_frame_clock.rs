@@ -39,8 +39,7 @@ impl PlatinumAudioFrameClock {
     /// `sample_rate * clocks_per_vblank / system_clock_hz`; o resto é carregado
     /// para o próximo VBlank em vez de arredondar cada quadro isoladamente.
     pub fn advance_vblank(&mut self) -> usize {
-        let numerator = u64::from(PLATINUM_AUDIO_SAMPLE_RATE_HZ)
-            * PLATINUM_CLOCKS_PER_VBLANK;
+        let numerator = u64::from(PLATINUM_AUDIO_SAMPLE_RATE_HZ) * PLATINUM_CLOCKS_PER_VBLANK;
         let accumulated = self.sample_remainder + numerator;
         let frames = accumulated / PLATINUM_SYSTEM_CLOCK_HZ;
         self.sample_remainder = accumulated % PLATINUM_SYSTEM_CLOCK_HZ;
@@ -71,8 +70,8 @@ impl PlatinumAudioFrameClock {
 #[cfg(test)]
 mod tests {
     use super::{
-        PLATINUM_AUDIO_SAMPLE_RATE_HZ, PLATINUM_CLOCKS_PER_VBLANK,
-        PLATINUM_SYSTEM_CLOCK_HZ, PlatinumAudioFrameClock,
+        PLATINUM_AUDIO_SAMPLE_RATE_HZ, PLATINUM_CLOCKS_PER_VBLANK, PLATINUM_SYSTEM_CLOCK_HZ,
+        PlatinumAudioFrameClock,
     };
 
     #[test]
@@ -101,9 +100,7 @@ mod tests {
             clock.advance_vblank();
         }
 
-        let expected = u64::from(PLATINUM_AUDIO_SAMPLE_RATE_HZ)
-            * 60
-            * PLATINUM_CLOCKS_PER_VBLANK
+        let expected = u64::from(PLATINUM_AUDIO_SAMPLE_RATE_HZ) * 60 * PLATINUM_CLOCKS_PER_VBLANK
             / PLATINUM_SYSTEM_CLOCK_HZ;
         assert_eq!(clock.rendered_sample_frames(), expected);
         assert_eq!(expected, 32_863);
@@ -111,18 +108,16 @@ mod tests {
 
     #[test]
     fn one_hour_of_frames_has_no_per_vblank_rounding_drift() {
-        let frame_count = 3_600_u64 * PLATINUM_SYSTEM_CLOCK_HZ
-            / PLATINUM_CLOCKS_PER_VBLANK;
+        let frame_count = 3_600_u64 * PLATINUM_SYSTEM_CLOCK_HZ / PLATINUM_CLOCKS_PER_VBLANK;
         let mut clock = PlatinumAudioFrameClock::new();
 
         for _ in 0..frame_count {
             clock.advance_vblank();
         }
 
-        let expected = u64::from(PLATINUM_AUDIO_SAMPLE_RATE_HZ)
-            * frame_count
-            * PLATINUM_CLOCKS_PER_VBLANK
-            / PLATINUM_SYSTEM_CLOCK_HZ;
+        let expected =
+            u64::from(PLATINUM_AUDIO_SAMPLE_RATE_HZ) * frame_count * PLATINUM_CLOCKS_PER_VBLANK
+                / PLATINUM_SYSTEM_CLOCK_HZ;
         assert_eq!(clock.frame_count(), frame_count);
         assert_eq!(clock.rendered_sample_frames(), expected);
         assert!(clock.sample_remainder() < PLATINUM_SYSTEM_CLOCK_HZ);
