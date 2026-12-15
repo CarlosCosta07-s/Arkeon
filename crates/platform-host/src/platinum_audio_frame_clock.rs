@@ -68,12 +68,6 @@ impl PlatinumAudioFrameClock {
     }
 }
 
-impl Default for PlatinumAudioFrameClock {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
