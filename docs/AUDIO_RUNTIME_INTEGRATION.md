@@ -25,7 +25,7 @@ Eidos é referência funcional, não fonte de implementação. Não copiar nem t
 
 ## 3. Estado já existente no Arkeon
 
-O caminho de dados do SDAT do jogo agora pode ser resolvido pelo NitroFS do cartucho: `read_platinum_sound_archive` lê `data/sound/pl_sound_data.sdat` com limite de 64 MiB e devolve um `Vec<u8>` pertencente ao chamador. Esse vetor deve permanecer vivo durante a sessão que o empresta a `PlatinumAudioRuntime`. O helper não inicializa heap NNS, não cria `NNSSndArc` e não afirma que os callsites `SoundSystem_Init/Tick` estão ligados.
+O caminho de dados do SDAT do jogo agora pode ser resolvido pelo NitroFS do cartucho: `read_platinum_sound_archive` lê `data/sound/pl_sound_data.sdat` com limite de 64 MiB e devolve um `Vec<u8>` pertencente ao chamador. Esse vetor deve permanecer vivo durante a sessão que o empresta a `PlatinumAudioRuntime`. O construtor de `PlatinumAudioRuntime` valida o contêiner e indexa as tabelas SDAT/INFO uma única vez; o início posterior de cada sequência reutiliza os índices e prepara somente seus dados SSEQ/instrumentos. O helper não inicializa heap NNS, não cria `NNSSndArc` e não afirma que os callsites `SoundSystem_Init/Tick` estão ligados.
 
 A revisão do Arkeon em `main`, commit `025e3de22f0d041807bedf88fb73adc3466ae7c5654476e45b79c1f7694fd74f`, confirma:
 
