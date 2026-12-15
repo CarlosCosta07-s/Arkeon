@@ -567,7 +567,7 @@ mod tests {
     #[test]
     fn resolves_title_sequence_and_persistent_group_from_sdat_symbols() {
         let bytes = synthetic_sdat_with_symbol_tables();
-        let runtime = PlatinumAudioRuntime::new(&bytes, 32_768).unwrap();
+        let mut runtime = PlatinumAudioRuntime::new(&bytes, 32_768).unwrap();
 
         assert_eq!(runtime.sequence_index_by_name("SEQ_TITLE01"), Some(1));
         assert_eq!(runtime.sequence_index_by_name("MISSING"), None);
