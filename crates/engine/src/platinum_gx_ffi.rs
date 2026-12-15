@@ -6,9 +6,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
 const SUB_DISPCNT: u32 = 0x0400_1000;
-const DISPCNT_VISIBLE_WINDOWS_MASK: u32 = 0x7 << 13;
-const BLDCNT_MAIN: u32 = 0x0400_0050;
-const BLDCNT_SUB: u32 = 0x0400_1050;
 const DISPCNT_VISIBLE_PLANES_SHIFT: u32 = 8;
 const DISPCNT_VISIBLE_PLANES_MASK: u32 = 0x1F << DISPCNT_VISIBLE_PLANES_SHIFT;
 const DISPCNT_MODE_MASK: u32 = 0x3 << 16;
@@ -70,28 +67,6 @@ fn write_u32(
     session
         .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
         .is_ok()
-}
-
-fn set_visible_windows(address: u32, windows: core::ffi::c_int) -> bool {
-    if windows < 0 || (windows as u32) & !0x07 != 0 {
-        return false;
-    }
-
-    with_active_session_mut(|session| {
-        let Some(current) = read_u32(session, address) else {
-            return false;
-        };
-        write_u32(
-            session,
-            address,
-            (current & !DISPCNT_VISIBLE_WINDOWS_MASK) | ((windows as u32) << 13),
-        )
-    })
-    .unwrap_or(false)
-}
-
-fn disable_blending(address: u32) -> bool {
-    with_active_session_mut(|session| write_u16(session, address, 0)).unwrap_or(false)
 }
 
 fn set_visible_planes(address: u32, planes: i32) -> bool {
@@ -396,42 +371,6 @@ pub extern "C" fn gxs_set_visible_plane(planes: core::ffi::c_int) {
     }
 }
 
-/// GX_SetVisibleWnd altera somente os bits WIN0/WIN1/OBJ-window de DISPCNT.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GX_SetVisibleWnd")]
-pub extern "C" fn gx_set_visible_wnd(windows: core::ffi::c_int) {
-    if !set_visible_windows(MAIN_DISPCNT, windows) {
-        record_failure();
-    }
-}
-
-/// GXS_SetVisibleWnd altera os bits de janela do engine secundário.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "GXS_SetVisibleWnd")]
-pub extern "C" fn gxs_set_visible_wnd(windows: core::ffi::c_int) {
-    if !set_visible_windows(SUB_DISPCNT, windows) {
-        record_failure();
-    }
-}
-
-/// G2_BlendNone desativa os efeitos de cor do engine principal.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "G2_BlendNone")]
-pub extern "C" fn g2_blend_none() {
-    if !disable_blending(BLDCNT_MAIN) {
-        record_failure();
-    }
-}
-
-/// G2S_BlendNone desativa os efeitos de cor do engine secundário.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "G2S_BlendNone")]
-pub extern "C" fn g2s_blend_none() {
-    if !disable_blending(BLDCNT_SUB) {
-        record_failure();
-    }
-}
-
 /// GX_DispOn seleciona o modo GRAPHICS sem sobrescrever camadas ou janelas.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "GX_DispOn")]
@@ -475,12 +414,14 @@ pub extern "C" fn gxs_disp_on() {
 #[cfg(test)]
 mod tests {
     use super::{
-        BLDCNT_MAIN, BLDCNT_SUB, DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK,
-        DISPCNT_VISIBLE_WINDOWS_MASK, DISPSTAT, DISPSTAT_HBLANK_IRQ, DISPSTAT_HBLANK_STATUS,
-        DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT, g2_blend_none, g2s_blend_none,
+        DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, DISPSTAT, DISPSTAT_HBLANK_IRQ,
+        DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT,
         g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_get_vcount,
-        gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_set_visible_wnd,
-        gx_vblank_intr, gxs_disp_on, gxs_set_visible_plane, gxs_set_visible_wnd,
+        gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_vblank_intr,
+        gxs_disp_on, gxs_set_visible_plane,
+    };
+    use crate::gx_bg_ffi::{
+        g2_blend_none, g2s_blend_none, gx_set_visible_wnd, gxs_set_visible_wnd,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
@@ -739,36 +680,15 @@ mod tests {
         assert_eq!(
             main_after,
             Some(Ok(
-                (main_before & !DISPCNT_VISIBLE_WINDOWS_MASK) | (0x05 << 13)
+                (main_before & !0x0000_E000) | (0x05 << 13)
             ))
         );
         assert_eq!(
             sub_after,
             Some(Ok(
-                (sub_before & !DISPCNT_VISIBLE_WINDOWS_MASK) | (0x02 << 13)
+                (sub_before & !0x0000_E000) | (0x02 << 13)
             ))
         );
-    }
-
-    #[test]
-    fn visible_window_api_rejects_unknown_bits_without_modifying_dispcnt() {
-        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut session = GuestMemorySession::new(4096, 4096);
-        let _binding = bind_platinum_boot_api(&mut session);
-        let before = with_active_session_mut(|active| {
-            active.read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
-        });
-        let failures_before = gx_api_failure_count();
-
-        gx_set_visible_wnd(0x08);
-
-        let after = with_active_session_mut(|active| {
-            active.read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
-        });
-        assert_eq!(after, before);
-        assert_eq!(gx_api_failure_count(), failures_before + 1);
     }
 
     #[test]
@@ -776,7 +696,7 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
 
-        for address in [BLDCNT_MAIN, BLDCNT_SUB] {
+        for address in [0x0400_0050, 0x0400_1050] {
             let write = with_active_session_mut(|active| {
                 active.write_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), 0xFFFF)
             });
@@ -786,7 +706,7 @@ mod tests {
         g2_blend_none();
         g2s_blend_none();
 
-        for address in [BLDCNT_MAIN, BLDCNT_SUB] {
+        for address in [0x0400_0050, 0x0400_1050] {
             let value = with_active_session_mut(|active| {
                 active.read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(address))
             });
