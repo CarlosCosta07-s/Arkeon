@@ -15,6 +15,22 @@
 //! amostragem periódica do touch_pad.c original. Por isso os hooks de tampa não
 //! alteram o snapshot de entrada.
 
+/// Resultado Nitro-DWC que permite seguir sem erro de inicialização.
+/// O modo Arkeon offline não cria sessão DWC nem indica conectividade.
+const DWC_INIT_RESULT_NOERROR: i32 = 0;
+
+/// Inicialização de comunicação solicitada por NitroMain, satisfeita pelo
+/// backend explicitamente offline.
+///
+/// O dispositivo PC não inicializa DWC/WFC: a rotina retorna o resultado
+/// neutro de continuação e o restante do runtime mantém CommSys_Update e
+/// CommManager no estado sem conexão. Não há login, matchmaking ou tráfego.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "sub_02038FFC")]
+pub extern "C" fn platinum_network_init_offline(_heap_id: i32) -> i32 {
+    DWC_INIT_RESULT_NOERROR
+}
+
 /// CommSys_Update sem sessão de comunicação ativa.
 ///
 /// O retorno TRUE permite que NitroMain continue a processar aplicações e
@@ -77,6 +93,13 @@ mod tests {
         assert_eq!(comm_manager_exit_or_reset_offline(), 1);
         assert_eq!(comm_manager_get_reset_type_offline(), 0);
         assert_eq!(comm_manager_is_connected_to_wifi_offline(), 0);
+    }
+
+    #[test]
+    fn nitromain_network_init_selects_offline_mode_without_claiming_wifi() {
+        assert_eq!(super::platinum_network_init_offline(0), 0);
+        assert_eq!(comm_manager_is_connected_to_wifi_offline(), 0);
+        assert_eq!(comm_sys_update_offline(), 1);
     }
 
     #[test]
