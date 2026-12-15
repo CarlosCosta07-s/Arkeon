@@ -254,6 +254,7 @@ impl EngineLifecycle {
                 | (EnginePhase::Running, EnginePhase::Stopped)
                 | (EnginePhase::Paused, EnginePhase::Stopped)
                 | (EnginePhase::Ready, EnginePhase::Stopped)
+                | (EnginePhase::LoadingGameData, EnginePhase::Stopped)
                 | (EnginePhase::AwaitingCartridge, EnginePhase::Stopped)
         );
 
@@ -470,6 +471,12 @@ impl GameRuntime {
             .unwrap_or_else(PoisonError::into_inner);
         if guest_session.is_some() {
             return Err(GameRuntimeError::PlatinumGuestSessionAlreadyAttached);
+        }
+
+        // Preserve a civil RTC configured by the frontend before the guest
+        // session is attached. InitSystem configures PXI before InitRTC runs.
+        if let Some(clock) = self.host_rtc_clock {
+            session.memory().pxi_receive_service().configure_rtc_clock(clock);
         }
         *guest_session = Some(session);
         Ok(())
@@ -1031,11 +1038,25 @@ impl GameRuntime {
             }
         }
 
+        let clock = self.host_rtc_clock.expect("RTC host configurado acima");
+
+        // The guest PXI responder is owned by the ARM9 session, not by the
+        // runtime's optional platform-facing receive service. Update it when
+        // the timezone changes after attachment as well as before attachment.
+        if let Some(session) = self
+            .platinum_guest_session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            session.memory().pxi_receive_service().configure_rtc_clock(clock);
+        }
+
         let current_service = self
             .pxi_receive_service
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let (Some(clock), Some(service)) = (self.host_rtc_clock, current_service.as_ref()) {
+        if let Some(service) = current_service.as_ref() {
             service.configure_rtc_clock(clock);
         }
         Ok(())
