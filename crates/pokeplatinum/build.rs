@@ -5428,17 +5428,14 @@ int Arkeon_SaveData_Init_EmptySaveProbe_GetVideoResult(void)
         extract_c_function_named(&savedata_source, "SaveDataState_Cancel")?;
     let save_state_cancel_entry =
         extract_c_function_named(&savedata_source, "SaveData_SaveStateCancel")?;
-    let mut save_state_cancel_c = String::from(
-        "#include <nitro.h>\n#include \"savedata.h\"\n#include \"system.h\"\n\n",
-    );
+    let mut save_state_cancel_c =
+        String::from("#include <nitro.h>\n#include \"savedata.h\"\n#include \"system.h\"\n\n");
     save_state_cancel_c.push_str(&save_state_cancel_helper);
     save_state_cancel_c.push_str("\n\n");
     save_state_cancel_c.push_str(&save_state_cancel_entry);
-    fs::write(
-        out_dir.join("savedata_cancel_state.c"),
-        save_state_cancel_c,
-    )
-    .map_err(|error| format!("não foi possível gerar SaveData_SaveStateCancel original: {error}"))?;
+    fs::write(out_dir.join("savedata_cancel_state.c"), save_state_cancel_c).map_err(|error| {
+        format!("não foi possível gerar SaveData_SaveStateCancel original: {error}")
+    })?;
 
     let mut layout_c = String::from(
         "/* Harness C: executa SavePageInfo_Init e SaveBlockInfo_Init originais. */\n\
