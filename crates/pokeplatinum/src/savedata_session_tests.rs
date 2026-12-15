@@ -2,6 +2,19 @@ use std::ffi::c_int;
 
 unsafe extern "C" {
     fn Arkeon_SaveData_FullSaveRequiredSessionProbe() -> c_int;
+    fn Arkeon_SaveData_InitThreadProbe() -> c_int;
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn nitromain_savedata_init_returns_the_runtime_bound_original_object() {
+    // NitroMain's SaveData_Init entry is a hand-off to the original object
+    // already initialized and owned by GameRuntime, never a second allocation.
+    assert_eq!(
+        unsafe { Arkeon_SaveData_InitThreadProbe() },
+        1,
+        "SaveData_Init must return the SaveData object bound to this thread"
+    );
 }
 
 #[test]
