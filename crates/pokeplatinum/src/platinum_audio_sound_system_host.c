@@ -4,7 +4,10 @@
  */
 #include <stdint.h>
 
-#include "sound_system.h"
+/* Match only the pointer tags from the upstream SoundSystem_Init prototype.
+ * These incomplete declarations avoid importing NitroSystem layout types. */
+typedef struct ChatotCry ChatotCry;
+typedef struct Options Options;
 
 extern int32_t arkeon_platinum_audio_sound_system_init(void);
 extern int32_t arkeon_platinum_audio_sound_system_tick(void);
