@@ -582,8 +582,7 @@ fn inspect_cartridge(
                 let guest_session = preparation.install_into_guest_session()?;
                 runtime.attach_platinum_guest_session(guest_session)?;
 
-                let backup =
-                    BackupFlashFileSession::open(&save_path, BackupFlashType::Flash4Mbit)?;
+                let backup = BackupFlashFileSession::open(&save_path, BackupFlashType::Flash4Mbit)?;
                 let save_image_was_persisted = backup.has_persisted_image();
                 runtime.attach_platinum_backup_session(backup)?;
 
@@ -637,7 +636,10 @@ fn inspect_cartridge(
                 println!("Save válido encontrado: {}", state.2);
                 println!("Flag original de novo jogo: {}", state.3);
                 println!("Gravação completa necessária: {}", state.4);
-                println!("Imagem .sav já existente ao abrir: {}", save_image_was_persisted);
+                println!(
+                    "Imagem .sav já existente ao abrir: {}",
+                    save_image_was_persisted
+                );
                 println!("Arquivo de backup: {}", save_path.display());
                 println!(
                     "Persistência: não solicitada; a sessão não chama BackupFlashFileSession::persist."
