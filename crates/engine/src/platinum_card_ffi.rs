@@ -455,6 +455,19 @@ pub extern "C" fn card_try_wait_backup_async() -> i32 {
     }
 }
 
+/// C ABI: cancels a pending asynchronous backup operation.
+////
+//// This backend completes CARD async reads/writes inline, before returning.
+//// A successful binding therefore has no worker or transfer left to cancel;
+//// the export is a no-op in that completed state and preserves the last result.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "CARD_CancelBackupAsync")]
+pub extern "C" fn card_cancel_backup_async() {
+    if with_active_context(|_| ()).is_none() {
+        record_failure();
+    }
+}
+
 /// C ABI: synchronously reads bytes from the selected backup flash.
 ///
 /// # Safety
@@ -573,8 +586,9 @@ mod tests {
         CARD_BACKUP_TYPE_FLASH_2MBITS, CARD_BACKUP_TYPE_FLASH_4MBITS, CARD_RESULT_SUCCESS,
         bind_platinum_card_backup_api, card_get_backup_page_size, card_get_backup_sector_size,
         card_get_backup_total_size, card_get_current_backup_type, card_get_result_code,
-        card_identify_backup, card_lock_backup, card_read_flash, card_read_flash_async,
-        card_try_wait_backup_async, card_unlock_backup, card_wait_backup_async,
+        card_cancel_backup_async, card_identify_backup, card_lock_backup, card_read_flash,
+        card_read_flash_async, card_try_wait_backup_async, card_unlock_backup,
+        card_wait_backup_async,
         card_write_and_verify_flash_async, platinum_card_backup_api_failure_count,
     };
     use crate::backup_flash_session::BackupFlashFileSession;
@@ -691,6 +705,35 @@ mod tests {
 
         card_unlock_backup(0x40);
         assert_eq!(card_get_result_code(), CARD_RESULT_SUCCESS);
+    }
+
+    #[test]
+    fn cancel_backup_async_is_a_noop_after_inline_completion() {
+        let failures_before = platinum_card_backup_api_failure_count();
+        let directory = TestDirectory::new();
+        let mut session =
+            BackupFlashFileSession::open(directory.save_path(), BackupFlashType::Flash4Mbit)
+                .expect("abrir backup flash");
+        let _binding = bind_platinum_card_backup_api(&mut session);
+
+        card_lock_backup(0x40);
+        assert_eq!(card_identify_backup(CARD_BACKUP_TYPE_FLASH_4MBITS), 1);
+        assert_eq!(card_try_wait_backup_async(), 1);
+        let completed_result = card_get_result_code();
+
+        card_cancel_backup_async();
+
+        assert_eq!(
+            card_get_result_code(),
+            completed_result,
+            "cancelar sem transferência pendente não altera o resultado concluído"
+        );
+        assert_eq!(
+            platinum_card_backup_api_failure_count(),
+            failures_before,
+            "cancelar uma operação inline já concluída não é erro"
+        );
+        card_unlock_backup(0x40);
     }
 
     #[test]
