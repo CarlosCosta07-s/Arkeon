@@ -9,8 +9,8 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
 use arkeon_cartridge::{
-    SdatArchive, SdatGroupError, SdatGroupResource, SdatInfo, SdatMetadataError,
-    SdatRecordKind, SdatSymbols,
+    SdatArchive, SdatGroupError, SdatGroupResource, SdatInfo, SdatMetadataError, SdatRecordKind,
+    SdatSymbols,
 };
 use arkeon_ds_services::{
     PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioSequence,
