@@ -50,6 +50,11 @@ use crate::platinum_audio_scene::{PlatinumAudioSceneController, PlatinumAudioSce
 pub enum PlatinumAudioRuntimeError {
     /// Uma transição de controle de player ou handle foi recusada.
     Service(PlatinumAudioError),
+    /// O nome solicitado não existe no bloco SYMB do SDAT.
+    SequenceSymbolUnavailable {
+        /// Nome da sequência solicitado pelo chamador.
+        name: String,
+    },
     /// O índice não cabe no identificador INFO SEQ de 16 bits.
     SequenceIndexOutOfRange(usize),
     /// O player foi registrado, mas seu owner não pôde ser consultado.
@@ -71,6 +76,9 @@ impl Display for PlatinumAudioRuntimeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Service(error) => write!(formatter, "controle de áudio Platinum: {error}"),
+            Self::SequenceSymbolUnavailable { name } => {
+                write!(formatter, "símbolo de sequência SDAT não encontrado: {name}")
+            }
             Self::SequenceIndexOutOfRange(index) => {
                 write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
             }
@@ -94,7 +102,9 @@ impl Error for PlatinumAudioRuntimeError {
             Self::Group(error) => Some(error),
             Self::Sequence(error) => Some(error),
             Self::Output(error) => Some(error),
-            Self::SequenceIndexOutOfRange(_) | Self::SequenceTrackMaskUnavailable { .. } => None,
+            Self::SequenceSymbolUnavailable { .. }
+            | Self::SequenceIndexOutOfRange(_)
+            | Self::SequenceTrackMaskUnavailable { .. } => None,
         }
     }
 }
@@ -198,6 +208,23 @@ impl<'a> PlatinumAudioRuntime<'a> {
             }
         }
         None
+    }
+
+    /// Inicia uma sequência pelo nome exato registrado no SYMB do SDAT.
+    ///
+    /// Usa os índices validados na criação da sessão e delega a preparação
+    /// SSEQ/instrumentos ao mesmo caminho do início por índice.
+    pub fn start_sequence_by_name(
+        &mut self,
+        name: &str,
+        player_no: u8,
+    ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
+        let sequence_index = self
+            .sequence_index_by_name(name)
+            .ok_or_else(|| PlatinumAudioRuntimeError::SequenceSymbolUnavailable {
+                name: name.to_owned(),
+            })?;
+        self.start_sequence(usize::from(sequence_index), player_no)
     }
 
     /// Resolve os membros de um GROUP pelas tabelas INFO e FAT.
@@ -541,5 +568,16 @@ mod tests {
         assert_eq!(runtime.sequence_index_by_name("MISSING"), None);
         assert_eq!(runtime.group_index_by_name("GROUP_GLOBAL"), Some(0));
         assert_eq!(runtime.resolve_group(0).unwrap().len(), 0);
+        assert!(matches!(
+            runtime.start_sequence_by_name("MISSING", 0),
+            Err(PlatinumAudioRuntimeError::SequenceSymbolUnavailable { name })
+                if name == "MISSING"
+        ));
+        assert!(matches!(
+            runtime.start_sequence_by_name("SEQ_TITLE01", 0),
+            Err(PlatinumAudioRuntimeError::Sequence(
+                AudioSequencePreparationError::MissingSequenceEntry { sequence_index: 1 }
+            ))
+        ));
     }
 }
