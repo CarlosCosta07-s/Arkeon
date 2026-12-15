@@ -26,12 +26,8 @@ use arkeon_engine::platinum_audio_native_ffi::{
     SOUND_SYSTEM_HOST_STATUS_OK, bind_platinum_audio_runtime,
     invoke_sound_system_init_through_c_shim, invoke_sound_system_tick_through_c_shim,
 };
-use arkeon_engine::platinum_audio_runtime::{
-    PlatinumAudioRuntime, read_platinum_sound_archive,
-};
-use arkeon_engine::{
-    EnginePhase, GameRuntime, prepare_platinum_main_arena,
-};
+use arkeon_engine::platinum_audio_runtime::{PlatinumAudioRuntime, read_platinum_sound_archive};
+use arkeon_engine::{EnginePhase, GameRuntime, prepare_platinum_main_arena};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
 
