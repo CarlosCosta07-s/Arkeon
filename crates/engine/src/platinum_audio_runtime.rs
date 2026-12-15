@@ -292,11 +292,11 @@ impl<'a> PlatinumAudioRuntime<'a> {
         &mut self,
         name: &str,
     ) -> Result<usize, PlatinumAudioRuntimeError> {
-        let group_index = self
-            .group_index_by_name(name)
-            .ok_or_else(|| PlatinumAudioRuntimeError::GroupSymbolUnavailable {
+        let group_index = self.group_index_by_name(name).ok_or_else(|| {
+            PlatinumAudioRuntimeError::GroupSymbolUnavailable {
                 name: name.to_owned(),
-            })?;
+            }
+        })?;
         self.prepare_group(usize::from(group_index))
     }
 
@@ -642,13 +642,21 @@ mod tests {
         bytes[fat_offset..fat_offset + 4].copy_from_slice(b"FAT ");
         put_u32(&mut bytes, fat_offset + 4, u32::try_from(fat_size).unwrap());
         put_u32(&mut bytes, fat_offset + 8, 1);
-        put_u32(&mut bytes, fat_offset + 12, u32::try_from(resource_offset).unwrap());
+        put_u32(
+            &mut bytes,
+            fat_offset + 12,
+            u32::try_from(resource_offset).unwrap(),
+        );
         put_u32(&mut bytes, fat_offset + 16, 4);
 
         put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
         put_u32(&mut bytes, 0x2C, u32::try_from(files_size).unwrap());
         bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
-        put_u32(&mut bytes, files_offset + 4, u32::try_from(files_size).unwrap());
+        put_u32(
+            &mut bytes,
+            files_offset + 4,
+            u32::try_from(files_size).unwrap(),
+        );
         put_u32(&mut bytes, files_offset + 8, 1);
         bytes[resource_offset..resource_offset + 4].copy_from_slice(b"SBNK");
         bytes
@@ -694,9 +702,11 @@ mod tests {
         );
         // The second call reuses the prepared resource descriptor.
         assert_eq!(runtime.prepare_group(0), Ok(1));
-        assert!(matches!(runtime.prepare_group_by_name("MISSING_GROUP"), Err(
-            PlatinumAudioRuntimeError::GroupSymbolUnavailable { name }
-        ) if name == "MISSING_GROUP"));
+        assert!(
+            matches!(runtime.prepare_group_by_name("MISSING_GROUP"), Err(
+                PlatinumAudioRuntimeError::GroupSymbolUnavailable { name }
+            ) if name == "MISSING_GROUP")
+        );
         assert!(matches!(
             runtime.start_sequence_by_name("MISSING", 0),
             Err(PlatinumAudioRuntimeError::SequenceSymbolUnavailable { name })
