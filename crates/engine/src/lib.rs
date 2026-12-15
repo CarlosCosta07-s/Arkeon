@@ -476,7 +476,10 @@ impl GameRuntime {
         // Preserve a civil RTC configured by the frontend before the guest
         // session is attached. InitSystem configures PXI before InitRTC runs.
         if let Some(clock) = self.host_rtc_clock {
-            session.memory().pxi_receive_service().configure_rtc_clock(clock);
+            session
+                .memory()
+                .pxi_receive_service()
+                .configure_rtc_clock(clock);
         }
         *guest_session = Some(session);
         Ok(())
@@ -1049,7 +1052,10 @@ impl GameRuntime {
             .unwrap_or_else(PoisonError::into_inner)
             .as_mut()
         {
-            session.memory().pxi_receive_service().configure_rtc_clock(clock);
+            session
+                .memory()
+                .pxi_receive_service()
+                .configure_rtc_clock(clock);
         }
 
         let current_service = self
