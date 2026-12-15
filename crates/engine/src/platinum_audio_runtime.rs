@@ -77,7 +77,10 @@ impl Display for PlatinumAudioRuntimeError {
         match self {
             Self::Service(error) => write!(formatter, "controle de áudio Platinum: {error}"),
             Self::SequenceSymbolUnavailable { name } => {
-                write!(formatter, "símbolo de sequência SDAT não encontrado: {name}")
+                write!(
+                    formatter,
+                    "símbolo de sequência SDAT não encontrado: {name}"
+                )
             }
             Self::SequenceIndexOutOfRange(index) => {
                 write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
@@ -219,11 +222,11 @@ impl<'a> PlatinumAudioRuntime<'a> {
         name: &str,
         player_no: u8,
     ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
-        let sequence_index = self
-            .sequence_index_by_name(name)
-            .ok_or_else(|| PlatinumAudioRuntimeError::SequenceSymbolUnavailable {
+        let sequence_index = self.sequence_index_by_name(name).ok_or_else(|| {
+            PlatinumAudioRuntimeError::SequenceSymbolUnavailable {
                 name: name.to_owned(),
-            })?;
+            }
+        })?;
         self.start_sequence(usize::from(sequence_index), player_no)
     }
 
