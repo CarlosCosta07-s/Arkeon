@@ -496,7 +496,7 @@ impl<'a> PlatinumAudioRuntime<'a> {
 mod tests {
     use super::{PlatinumAudioRuntime, PlatinumAudioRuntimeError};
     use crate::audio_sequence::AudioSequencePreparationError;
-    use arkeon_cartridge::SdatRecordKind;
+    use arkeon_cartridge::{SdatGroupResourceKind, SdatRecordKind};
 
     fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
         bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
@@ -694,14 +694,14 @@ mod tests {
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0].kind(), SdatGroupResourceKind::Bank);
         assert_eq!(resources[0].bytes(), b"SBNK");
-        assert_eq!(runtime.prepare_group_by_name("GROUP_GLOBAL"), Ok(1));
+        assert_eq!(runtime.prepare_group_by_name("GROUP_GLOBAL").unwrap(), 1);
         assert_eq!(runtime.prepared_group_resource_count(0), Some(1));
         assert_eq!(
             runtime.prepared_group_resource(0, 0).unwrap().bytes(),
             b"SBNK"
         );
         // The second call reuses the prepared resource descriptor.
-        assert_eq!(runtime.prepare_group(0), Ok(1));
+        assert_eq!(runtime.prepare_group(0).unwrap(), 1);
         assert!(
             matches!(runtime.prepare_group_by_name("MISSING_GROUP"), Err(
                 PlatinumAudioRuntimeError::GroupSymbolUnavailable { name }
