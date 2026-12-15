@@ -9,8 +9,8 @@ use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Seek};
 
 use arkeon_cartridge::{
-    SdatArchive, SdatGroupError, SdatGroupResource, SdatInfo, SdatMetadataError, SdatRecordKind,
-    SdatSymbols,
+    SdatArchive, SdatGroupError, SdatGroupResource, SdatGroupResourceKind, SdatInfo,
+    SdatMetadataError, SdatRecordKind, SdatSymbols,
 };
 use arkeon_ds_services::{
     PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioSequence,
@@ -66,6 +66,11 @@ pub enum PlatinumAudioRuntimeError {
     Symbols(SdatMetadataError),
     /// O grupo solicitado não pôde ser resolvido através das tabelas INFO/FAT.
     Group(SdatGroupError),
+    /// O nome de grupo solicitado não existe no bloco SYMB.
+    GroupSymbolUnavailable {
+        /// Nome do grupo solicitado pelo chamador.
+        name: String,
+    },
     /// O SDAT/SSEQ ou seus instrumentos não puderam ser preparados.
     Sequence(AudioSequencePreparationError),
     /// Os controles ou a saída PCM falharam.
@@ -91,6 +96,9 @@ impl Display for PlatinumAudioRuntimeError {
             ),
             Self::Symbols(error) => write!(formatter, "símbolos SDAT: {error}"),
             Self::Group(error) => write!(formatter, "grupo SDAT: {error}"),
+            Self::GroupSymbolUnavailable { name } => {
+                write!(formatter, "símbolo de grupo SDAT não encontrado: {name}")
+            }
             Self::Sequence(error) => write!(formatter, "preparação da sequência: {error}"),
             Self::Output(error) => write!(formatter, "saída de áudio Platinum: {error}"),
         }
@@ -106,6 +114,7 @@ impl Error for PlatinumAudioRuntimeError {
             Self::Sequence(error) => Some(error),
             Self::Output(error) => Some(error),
             Self::SequenceSymbolUnavailable { .. }
+            | Self::GroupSymbolUnavailable { .. }
             | Self::SequenceIndexOutOfRange(_)
             | Self::SequenceTrackMaskUnavailable { .. } => None,
         }
@@ -136,6 +145,12 @@ struct ActiveSequence {
     output_owner: u64,
 }
 
+#[derive(Debug)]
+struct PreparedSdatGroup<'a> {
+    group_index: usize,
+    resources: Vec<SdatGroupResource<'a>>,
+}
+
 /// Sessão de áudio por jogo, com estado de controles e mixer compartilhado.
 ///
 /// Os bytes SDAT devem permanecer vivos enquanto a sessão existir. A resolução
@@ -148,6 +163,7 @@ pub struct PlatinumAudioRuntime<'a> {
     service: PlatinumAudioService,
     output: AudioEngineOutputSession<'a>,
     sequences: Vec<ActiveSequence>,
+    prepared_groups: Vec<PreparedSdatGroup<'a>>,
     scene_controller: PlatinumAudioSceneController,
 }
 
@@ -184,6 +200,7 @@ impl<'a> PlatinumAudioRuntime<'a> {
             service,
             output: AudioEngineOutputSession::new(),
             sequences: Vec::new(),
+            prepared_groups: Vec::new(),
             scene_controller: PlatinumAudioSceneController::new(),
         })
     }
@@ -242,6 +259,69 @@ impl<'a> PlatinumAudioRuntime<'a> {
         self.archive
             .resolve_group(&self.info, group_index)
             .map_err(PlatinumAudioRuntimeError::Group)
+    }
+
+    /// Prepara e retém os descritores de recursos de um GROUP pelo índice INFO.
+    ///
+    /// Os recursos permanecem emprestados do SDAT da sessão; não são copiados
+    /// para um heap NNS nem registrados como handles NitroSystem. Repetir a
+    /// operação para o mesmo grupo reutiliza os descritores já preparados.
+    pub fn prepare_group(
+        &mut self,
+        group_index: usize,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        if let Some(prepared) = self
+            .prepared_groups
+            .iter()
+            .find(|prepared| prepared.group_index == group_index)
+        {
+            return Ok(prepared.resources.len());
+        }
+
+        let resources = self.resolve_group(group_index)?;
+        let resource_count = resources.len();
+        self.prepared_groups.push(PreparedSdatGroup {
+            group_index,
+            resources,
+        });
+        Ok(resource_count)
+    }
+
+    /// Prepara um GROUP usando o nome exacto do bloco SYMB.
+    pub fn prepare_group_by_name(
+        &mut self,
+        name: &str,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        let group_index = self
+            .group_index_by_name(name)
+            .ok_or_else(|| PlatinumAudioRuntimeError::GroupSymbolUnavailable {
+                name: name.to_owned(),
+            })?;
+        self.prepare_group(usize::from(group_index))
+    }
+
+    /// Consulta quantos recursos o runtime reteve para um grupo preparado.
+    #[must_use]
+    pub fn prepared_group_resource_count(&self, group_index: usize) -> Option<usize> {
+        self.prepared_groups
+            .iter()
+            .find(|prepared| prepared.group_index == group_index)
+            .map(|prepared| prepared.resources.len())
+    }
+
+    /// Retorna um descritor emprestado de recurso de um grupo preparado.
+    #[must_use]
+    pub fn prepared_group_resource(
+        &self,
+        group_index: usize,
+        member_index: usize,
+    ) -> Option<SdatGroupResource<'a>> {
+        self.prepared_groups
+            .iter()
+            .find(|prepared| prepared.group_index == group_index)?
+            .resources
+            .get(member_index)
+            .copied()
     }
 
     /// Registra e inicia uma sequência SDAT no player Platinum solicitado.
@@ -444,18 +524,28 @@ mod tests {
         put_u32(block, 4, size);
     }
 
-    fn add_empty_group_record(info: &mut Vec<u8>) {
+    fn add_info_table(info: &mut Vec<u8>, kind_index: usize, records: &[Vec<u8>]) {
         align4(info);
         let table_offset = info.len();
-        put_u32(info, 8 + 5 * 4, u32::try_from(table_offset).unwrap());
-        info.extend_from_slice(&1_u32.to_le_bytes());
+        put_u32(
+            info,
+            8 + kind_index * 4,
+            u32::try_from(table_offset).unwrap(),
+        );
+        info.extend_from_slice(&u32::try_from(records.len()).unwrap().to_le_bytes());
         let entries_start = info.len();
-        info.extend_from_slice(&[0; 4]);
-        align4(info);
-        let record_offset = info.len();
-        put_u32(info, entries_start, u32::try_from(record_offset).unwrap());
-        info.extend_from_slice(&0_u32.to_le_bytes());
-        finish_block(info);
+        info.resize(entries_start + records.len() * 4, 0);
+
+        for (index, record) in records.iter().enumerate() {
+            align4(info);
+            let record_offset = info.len();
+            put_u32(
+                info,
+                entries_start + index * 4,
+                u32::try_from(record_offset).unwrap(),
+            );
+            info.extend_from_slice(record);
+        }
     }
 
     fn append_symbol_name(symbols: &mut Vec<u8>, name: &[u8]) -> u32 {
@@ -493,8 +583,20 @@ mod tests {
 
     fn synthetic_sdat_with_symbol_tables() -> Vec<u8> {
         let mut info = new_block(b"INFO");
-        add_empty_group_record(&mut info);
-        info.resize(0x40, 0);
+
+        let mut group = Vec::new();
+        group.extend_from_slice(&1_u32.to_le_bytes());
+        group.extend_from_slice(&0x0601_u32.to_le_bytes());
+        group.extend_from_slice(&0_u32.to_le_bytes());
+        add_info_table(&mut info, 5, &[group]);
+
+        let mut bank = Vec::new();
+        bank.extend_from_slice(&0_u16.to_le_bytes());
+        bank.extend_from_slice(&0_u16.to_le_bytes());
+        for _ in 0..4 {
+            bank.extend_from_slice(&u16::MAX.to_le_bytes());
+        }
+        add_info_table(&mut info, 2, &[bank]);
         finish_block(&mut info);
 
         let mut symbols = new_block(b"SYMB");
@@ -513,8 +615,11 @@ mod tests {
         let symbol_offset = 0x40_usize;
         let info_offset = symbol_offset + symbols.len();
         let fat_offset = info_offset + info.len();
-        let files_offset = fat_offset + 12;
-        let total_size = files_offset + 12;
+        let fat_size = 12 + 8;
+        let files_offset = fat_offset + fat_size;
+        let files_size = 12 + 4;
+        let resource_offset = files_offset + 12;
+        let total_size = resource_offset + 4;
         let mut bytes = vec![0; total_size];
 
         bytes[..4].copy_from_slice(b"SDAT");
@@ -533,14 +638,19 @@ mod tests {
         bytes[info_offset..fat_offset].copy_from_slice(&info);
 
         put_u32(&mut bytes, 0x20, u32::try_from(fat_offset).unwrap());
-        put_u32(&mut bytes, 0x24, 12);
+        put_u32(&mut bytes, 0x24, u32::try_from(fat_size).unwrap());
         bytes[fat_offset..fat_offset + 4].copy_from_slice(b"FAT ");
-        put_u32(&mut bytes, fat_offset + 4, 12);
+        put_u32(&mut bytes, fat_offset + 4, u32::try_from(fat_size).unwrap());
+        put_u32(&mut bytes, fat_offset + 8, 1);
+        put_u32(&mut bytes, fat_offset + 12, u32::try_from(resource_offset).unwrap());
+        put_u32(&mut bytes, fat_offset + 16, 4);
 
         put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
-        put_u32(&mut bytes, 0x2C, 12);
+        put_u32(&mut bytes, 0x2C, u32::try_from(files_size).unwrap());
         bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
-        put_u32(&mut bytes, files_offset + 4, 12);
+        put_u32(&mut bytes, files_offset + 4, u32::try_from(files_size).unwrap());
+        put_u32(&mut bytes, files_offset + 8, 1);
+        bytes[resource_offset..resource_offset + 4].copy_from_slice(b"SBNK");
         bytes
     }
 
@@ -572,7 +682,21 @@ mod tests {
         assert_eq!(runtime.sequence_index_by_name("SEQ_TITLE01"), Some(1));
         assert_eq!(runtime.sequence_index_by_name("MISSING"), None);
         assert_eq!(runtime.group_index_by_name("GROUP_GLOBAL"), Some(0));
-        assert_eq!(runtime.resolve_group(0).unwrap().len(), 0);
+        let resources = runtime.resolve_group(0).unwrap();
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0].kind(), SdatGroupResourceKind::Bank);
+        assert_eq!(resources[0].bytes(), b"SBNK");
+        assert_eq!(runtime.prepare_group_by_name("GROUP_GLOBAL"), Ok(1));
+        assert_eq!(runtime.prepared_group_resource_count(0), Some(1));
+        assert_eq!(
+            runtime.prepared_group_resource(0, 0).unwrap().bytes(),
+            b"SBNK"
+        );
+        // The second call reuses the prepared resource descriptor.
+        assert_eq!(runtime.prepare_group(0), Ok(1));
+        assert!(matches!(runtime.prepare_group_by_name("MISSING_GROUP"), Err(
+            PlatinumAudioRuntimeError::GroupSymbolUnavailable { name }
+        ) if name == "MISSING_GROUP"));
         assert!(matches!(
             runtime.start_sequence_by_name("MISSING", 0),
             Err(PlatinumAudioRuntimeError::SequenceSymbolUnavailable { name })
