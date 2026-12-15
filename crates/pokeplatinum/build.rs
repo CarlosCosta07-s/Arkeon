@@ -7668,6 +7668,29 @@ int Arkeon_SaveData_IsThreadBound(void)
         save_data_thread_binding.push_str("\n\n");
     }
     save_data_thread_binding.push_str(
+        r#"/*
+ * NitroMain calls SaveData_Init after the host has already initialized and
+ * attached the original SaveData object to GameRuntime. At that point this is
+ * a hand-off, not a second allocation/initialization: return the object bound
+ * to the current game thread by the runtime's RAII scope.
+ */
+SaveData *SaveData_Init(void)
+{
+    return SaveData_Ptr();
+}
+
+int Arkeon_SaveData_InitThreadProbe(void)
+{
+    SaveData saveData = {0};
+    SaveData *previous = Arkeon_SaveData_BindThread(&saveData);
+    int returnedBoundObject = SaveData_Init() == &saveData;
+    Arkeon_SaveData_RestoreThread(previous);
+    return returnedBoundObject ? 1 : 0;
+}
+
+"#
+    );
+    save_data_thread_binding.push_str(
         r#"int Arkeon_SaveData_FullSaveRequiredSessionProbe(void)
 {
     SaveData saveData = {0};
