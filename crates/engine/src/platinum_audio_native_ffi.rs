@@ -159,6 +159,28 @@ pub fn platinum_audio_native_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
 }
 
+/// Executa SoundSystem_Init através do shim C real; disponível somente em testes.
+#[cfg(test)]
+pub fn invoke_sound_system_init_through_c_shim() -> i32 {
+    unsafe extern "C" {
+        fn arkeon_test_invoke_platinum_sound_system_init() -> i32;
+    }
+    // SAFETY: the C test helper passes null opaque arguments to the C shim and
+    // returns the thread-local status written by this module's exported entry.
+    unsafe { arkeon_test_invoke_platinum_sound_system_init() }
+}
+
+/// Executa SoundSystem_Tick através do shim C real; disponível somente em testes.
+#[cfg(test)]
+pub fn invoke_sound_system_tick_through_c_shim() -> i32 {
+    unsafe extern "C" {
+        fn arkeon_test_invoke_platinum_sound_system_tick() -> i32;
+    }
+    // SAFETY: the C test helper invokes the no-argument SoundSystem_Tick shim
+    // and returns the thread-local status written by this module's exported entry.
+    unsafe { arkeon_test_invoke_platinum_sound_system_tick() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

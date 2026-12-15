@@ -747,31 +747,48 @@ mod tests {
             runtime.prepared_group_resource(0, 0).unwrap().bytes(),
             b"SBNK"
         );
-        // The SoundSystem adapter consumes the already prepared persistent group.
+        // The upstream C symbols used by NitroMain must reach the bound Rust
+        // runtime. A nested session must restore the previous binding on drop.
+        let mut nested_runtime = PlatinumAudioRuntime::new(&bytes, 32_768).unwrap();
         {
             let _binding =
                 crate::platinum_audio_native_ffi::bind_platinum_audio_runtime(&mut runtime);
             assert_eq!(
-                crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_init(),
+                crate::platinum_audio_native_ffi::invoke_sound_system_init_through_c_shim(),
                 crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
             );
             assert_eq!(
                 crate::platinum_audio_native_ffi::arkeon_sound_system_host_status(),
                 crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
             );
+            {
+                let _nested_binding =
+                    crate::platinum_audio_native_ffi::bind_platinum_audio_runtime(
+                        &mut nested_runtime,
+                    );
+                assert_eq!(
+                    crate::platinum_audio_native_ffi::invoke_sound_system_init_through_c_shim(),
+                    crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
+                );
+                assert_eq!(
+                    crate::platinum_audio_native_ffi::invoke_sound_system_tick_through_c_shim(),
+                    crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
+                );
+            }
             assert_eq!(
-                crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_tick(),
+                crate::platinum_audio_native_ffi::invoke_sound_system_tick_through_c_shim(),
                 crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
             );
             assert_eq!(
-                crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_init(),
+                crate::platinum_audio_native_ffi::invoke_sound_system_init_through_c_shim(),
                 crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_INIT_FAILED
             );
         }
         assert!(runtime.is_sound_system_initialized());
+        assert!(nested_runtime.is_sound_system_initialized());
         assert_eq!(runtime.prepared_group_resource_count(0), Some(1));
         assert_eq!(
-            crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_tick(),
+            crate::platinum_audio_native_ffi::invoke_sound_system_tick_through_c_shim(),
             crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_NO_BINDING
         );
         // The second group preparation reuses the resource descriptor.
