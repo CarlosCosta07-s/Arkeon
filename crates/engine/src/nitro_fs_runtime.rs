@@ -31,6 +31,39 @@ pub enum NitroFsRuntimeError {
     NotInitialized,
     /// FS_Init foi chamado mais de uma vez.
     AlreadyInitialized,
+    /// O caminho solicitado não existe na FAT do ROM principal.
+    FileNotFound {
+        /// Caminho NitroFS consultado.
+        path: String,
+    },
+    /// A entrada FAT não possui uma extensão disponível.
+    FileExtentUnavailable {
+        /// File ID da entrada FAT.
+        file_id: u16,
+    },
+    /// A extensão FAT possui limites invertidos.
+    InvalidFileExtent {
+        /// File ID da entrada FAT.
+        file_id: u16,
+        /// Offset inicial absoluto.
+        start: u32,
+        /// Offset final exclusivo.
+        end: u32,
+    },
+    /// A entrada excede o limite de leitura fornecido pelo chamador.
+    FileTooLarge {
+        /// Caminho consultado.
+        path: String,
+        /// Tamanho reportado pela FAT.
+        size: usize,
+        /// Limite definido pelo chamador.
+        limit: usize,
+    },
+    /// Não foi possível reservar memória para a cópia do arquivo.
+    FileAllocationFailed {
+        /// Tamanho solicitado em bytes.
+        size: usize,
+    },
     /// O buffer do jogo é menor que o tamanho solicitado por FS_GetTableSize.
     TableBufferTooSmall {
         /// Tamanho mínimo exigido.
@@ -48,6 +81,23 @@ impl Display for NitroFsRuntimeError {
             Self::Registry(error) => write!(formatter, "handles NitroFS: {error}"),
             Self::NotInitialized => formatter.write_str("FS_Init ainda não foi chamado"),
             Self::AlreadyInitialized => formatter.write_str("FS_Init já foi chamado nesta sessão"),
+            Self::FileNotFound { path } => {
+                write!(formatter, "arquivo NitroFS não encontrado: {path}")
+            }
+            Self::FileExtentUnavailable { file_id } => {
+                write!(formatter, "extensão FAT indisponível para o File ID {file_id}")
+            }
+            Self::InvalidFileExtent { file_id, start, end } => write!(
+                formatter,
+                "extensão FAT inválida para o File ID {file_id}: {start:#X}..{end:#X}"
+            ),
+            Self::FileTooLarge { path, size, limit } => write!(
+                formatter,
+                "arquivo NitroFS {path} tem {size} bytes; limite de leitura é {limit}"
+            ),
+            Self::FileAllocationFailed { size } => {
+                write!(formatter, "falha ao reservar {size} bytes para arquivo NitroFS")
+            }
             Self::TableBufferTooSmall {
                 required,
                 available,
@@ -65,9 +115,14 @@ impl Error for NitroFsRuntimeError {
             Self::Tables(error) => Some(error),
             Self::FileSystem(error) => Some(error),
             Self::Registry(error) => Some(error),
-            Self::NotInitialized | Self::AlreadyInitialized | Self::TableBufferTooSmall { .. } => {
-                None
-            }
+            Self::NotInitialized
+            | Self::AlreadyInitialized
+            | Self::FileNotFound { .. }
+            | Self::FileExtentUnavailable { .. }
+            | Self::InvalidFileExtent { .. }
+            | Self::FileTooLarge { .. }
+            | Self::FileAllocationFailed { .. }
+            | Self::TableBufferTooSmall { .. } => None,
         }
     }
 }
@@ -346,6 +401,63 @@ impl<'a, R: Read + Seek + Send> NitroFsRuntime<'a, R> {
         &self.files
     }
 
+    /// Lê e copia um arquivo do NitroFS ROM por caminho, com limite explícito.
+    ///
+    /// A busca usa a FNT/FAT validadas desta sessão e lê a extensão absoluta do
+    /// cartucho sem criar um FSFile temporário. O limite evita que uma entrada
+    /// FAT inválida ou inesperadamente grande provoque alocação sem controle.
+    /// Este método lê o ROM principal; não aplica overrides do DataVfs/mods.
+    ///
+    /// # Errors
+    ///
+    /// Retorna erro antes de alocar quando FS_Init não ocorreu, o caminho não
+    /// existe, a extensão é inválida ou excede o limite informado.
+    pub fn read_rom_file_by_path(
+        &self,
+        path: &str,
+        max_size: usize,
+    ) -> Result<Vec<u8>, NitroFsRuntimeError> {
+        if !self.is_initialized() {
+            return Err(NitroFsRuntimeError::NotInitialized);
+        }
+
+        let file_id = self
+            .files
+            .file_id_by_path(path)
+            .ok_or_else(|| NitroFsRuntimeError::FileNotFound {
+                path: path.to_owned(),
+            })?;
+        let (start, end) = self
+            .files
+            .file_extent_by_id(file_id)
+            .ok_or(NitroFsRuntimeError::FileExtentUnavailable { file_id })?;
+        let length = end
+            .checked_sub(start)
+            .ok_or(NitroFsRuntimeError::InvalidFileExtent { file_id, start, end })?;
+        let size =
+            usize::try_from(length).map_err(|_| NitroFsRuntimeError::InvalidFileExtent {
+                file_id,
+                start,
+                end,
+            })?;
+
+        if size > max_size {
+            return Err(NitroFsRuntimeError::FileTooLarge {
+                path: path.to_owned(),
+                size,
+                limit: max_size,
+            });
+        }
+
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| NitroFsRuntimeError::FileAllocationFailed { size })?;
+        bytes.resize(size, 0);
+        self.read_rom_image_range(start, &mut bytes)?;
+        Ok(bytes)
+    }
+
     /// Lê uma faixa absoluta da imagem ROM para o backend de FSArchive.
     ///
     /// Exige FS_Init e valida o intervalo completo contra o tamanho da imagem.
@@ -543,6 +655,34 @@ pub(crate) mod tests {
         assert_eq!(runtime.files().read_file(file, &mut output, 4).unwrap(), 4);
         assert_eq!(&output, b"DATA");
         runtime.files().close_file(file).unwrap();
+    }
+
+    #[test]
+    fn raw_rom_file_read_is_bounded_and_uses_validated_nitrofs_tables() {
+        let mut reader = Cursor::new(synthetic_rom());
+        let runtime = NitroFsRuntime::new(&mut reader).expect("sessão NitroFS válida");
+
+        assert!(matches!(
+            runtime.read_rom_file_by_path("A.B", 4),
+            Err(super::NitroFsRuntimeError::NotInitialized)
+        ));
+        runtime.init(1).expect("FS_Init");
+        assert_eq!(
+            runtime.read_rom_file_by_path("ROM:/A.B", 4).unwrap(),
+            b"DATA"
+        );
+        assert!(matches!(
+            runtime.read_rom_file_by_path("MISSING", 4),
+            Err(super::NitroFsRuntimeError::FileNotFound { .. })
+        ));
+        assert!(matches!(
+            runtime.read_rom_file_by_path("A.B", 3),
+            Err(super::NitroFsRuntimeError::FileTooLarge {
+                size: 4,
+                limit: 3,
+                ..
+            })
+        ));
     }
 
     #[test]
