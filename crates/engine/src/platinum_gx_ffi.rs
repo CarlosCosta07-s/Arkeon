@@ -420,10 +420,10 @@ mod tests {
         gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_vblank_intr,
         gxs_disp_on, gxs_set_visible_plane,
     };
+    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::gx_bg_ffi::{
         g2_blend_none, g2s_blend_none, gx_set_visible_wnd, gxs_set_visible_wnd,
     };
-    use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 
     #[test]
@@ -679,15 +679,11 @@ mod tests {
         });
         assert_eq!(
             main_after,
-            Some(Ok(
-                (main_before & !0x0000_E000) | (0x05 << 13)
-            ))
+            Some(Ok((main_before & !0x0000_E000) | (0x05 << 13)))
         );
         assert_eq!(
             sub_after,
-            Some(Ok(
-                (sub_before & !0x0000_E000) | (0x02 << 13)
-            ))
+            Some(Ok((sub_before & !0x0000_E000) | (0x02 << 13)))
         );
     }
 
