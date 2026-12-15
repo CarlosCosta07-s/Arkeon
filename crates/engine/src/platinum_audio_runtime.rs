@@ -6,14 +6,15 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
 
+use arkeon_cartridge::{SdatArchive, SdatInfo};
 use arkeon_ds_services::{
     PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioSequence,
     PlatinumAudioService,
 };
 
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
-use std::io::{Read, Seek};
 
 /// Caminho NitroFS usado por SoundSystem_Init para abrir o SDAT de Platinum.
 pub const PLATINUM_SOUND_ARCHIVE_PATH: &str = "data/sound/pl_sound_data.sdat";
@@ -36,7 +37,9 @@ where
 }
 
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
-use crate::audio_sequence::{AudioSequencePreparationError, prepare_sdat_sequence_into_output};
+use crate::audio_sequence::{
+    AudioSequencePreparationError, prepare_sdat_sequence_into_output_from_archive,
+};
 use crate::platinum_audio_scene::{PlatinumAudioSceneController, PlatinumAudioSceneDecision};
 
 /// Erros da sessão host de áudio Platinum.
@@ -114,7 +117,8 @@ struct ActiveSequence {
 /// Os bytes SDAT devem permanecer vivos enquanto a sessão existir. A resolução
 /// de recursos ocorre ao iniciar uma sequência, fora do callback de áudio.
 pub struct PlatinumAudioRuntime<'a> {
-    sdat_bytes: &'a [u8],
+    archive: SdatArchive<'a>,
+    info: SdatInfo<'a>,
     sample_rate: u32,
     service: PlatinumAudioService,
     output: AudioEngineOutputSession<'a>,
@@ -123,16 +127,21 @@ pub struct PlatinumAudioRuntime<'a> {
 }
 
 impl<'a> PlatinumAudioRuntime<'a> {
-    /// Prepara o serviço host e uma saída vazia para os bytes SDAT informados.
+    /// Valida o SDAT e indexa suas tabelas INFO uma vez para toda a sessão.
     ///
-    /// O SDAT é validado quando uma sequência é solicitada. A sessão não
-    /// transforma ausência ou corrupção de recursos em início bem-sucedido.
+    /// A resolução de SSEQ/SBNK/SWAR/SWAV de cada sequência continua ocorrendo
+    /// fora do callback, mas não reinterpreta o contêiner SDAT inteiro.
     pub fn new(sdat_bytes: &'a [u8], sample_rate: u32) -> Result<Self, PlatinumAudioRuntimeError> {
         if sample_rate == 0 {
             return Err(PlatinumAudioRuntimeError::Sequence(
                 AudioSequencePreparationError::ZeroOutputSampleRate,
             ));
         }
+        let archive = SdatArchive::parse(sdat_bytes)
+            .map_err(AudioSequencePreparationError::from)?;
+        let info = archive
+            .parse_info()
+            .map_err(AudioSequencePreparationError::from)?;
         let mut service = PlatinumAudioService::new();
         service.initialize();
         // Estes estados representam disponibilidade no runtime host. Não são
@@ -140,7 +149,8 @@ impl<'a> PlatinumAudioRuntime<'a> {
         service.set_heap_ready(true)?;
         service.set_archive_ready(true)?;
         Ok(Self {
-            sdat_bytes,
+            archive,
+            info,
             sample_rate,
             service,
             output: AudioEngineOutputSession::new(),
@@ -160,9 +170,10 @@ impl<'a> PlatinumAudioRuntime<'a> {
     ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
         let sequence_id = u16::try_from(sequence_index)
             .map_err(|_| PlatinumAudioRuntimeError::SequenceIndexOutOfRange(sequence_index))?;
-        let output_owner = prepare_sdat_sequence_into_output(
+        let output_owner = prepare_sdat_sequence_into_output_from_archive(
             &mut self.output,
-            self.sdat_bytes,
+            &self.archive,
+            &self.info,
             sequence_index,
             player_no,
             self.sample_rate,
@@ -313,5 +324,31 @@ impl<'a> PlatinumAudioRuntime<'a> {
     #[must_use]
     pub fn occupied_channel_count(&self) -> usize {
         self.output.occupied_channel_count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PlatinumAudioRuntime, PlatinumAudioRuntimeError};
+    use crate::audio_sequence::AudioSequencePreparationError;
+
+    #[test]
+    fn rejects_zero_sample_rate_before_reading_sdat() {
+        assert!(matches!(
+            PlatinumAudioRuntime::new(&[], 0),
+            Err(PlatinumAudioRuntimeError::Sequence(
+                AudioSequencePreparationError::ZeroOutputSampleRate
+            ))
+        ));
+    }
+
+    #[test]
+    fn validates_sdat_before_reporting_the_archive_ready() {
+        assert!(matches!(
+            PlatinumAudioRuntime::new(&[], 32_768),
+            Err(PlatinumAudioRuntimeError::Sequence(
+                AudioSequencePreparationError::Archive(_)
+            ))
+        ));
     }
 }

@@ -9,7 +9,8 @@ use std::fmt::{self, Display, Formatter};
 
 use arkeon_cartridge::{
     SdatArchive, SdatAudioEngine, SdatAudioEngineError, SdatAudioError, SdatError,
-    SdatMetadataError, SdatPlayerError, SdatRecordKind, SdatSequencePlayer, SseqError, SseqFile,
+    SdatInfo, SdatMetadataError, SdatPlayerError, SdatRecordKind, SdatSequencePlayer, SseqError,
+    SseqFile,
     SseqFrameError, SseqFrameTimeline, SseqRunLimits, SseqTimeline, SseqTimelineError,
 };
 
@@ -225,10 +226,35 @@ pub fn prepare_sdat_sequence_managed<'a>(
     if output_sample_rate == 0 {
         return Err(AudioSequencePreparationError::ZeroOutputSampleRate);
     }
-    let sequence_id = u16::try_from(sequence_index)
-        .map_err(|_| AudioSequencePreparationError::SequenceIndexOutOfRange(sequence_index))?;
     let archive = SdatArchive::parse(sdat_bytes)?;
     let info = archive.parse_info()?;
+    prepare_sdat_sequence_managed_from_archive(
+        engine,
+        &archive,
+        &info,
+        sequence_index,
+        player_no,
+        output_sample_rate,
+    )
+}
+
+/// Prepara uma sequência usando um SDAT e metadados INFO já validados.
+///
+/// O chamador pode reutilizar as mesmas tabelas entre vários BGM/SFX sem
+/// revalidar o contêiner inteiro a cada início de sequência.
+pub fn prepare_sdat_sequence_managed_from_archive<'a>(
+    engine: &mut SdatAudioEngine<'a>,
+    archive: &SdatArchive<'a>,
+    info: &SdatInfo<'a>,
+    sequence_index: usize,
+    player_no: u8,
+    output_sample_rate: u32,
+) -> Result<u64, AudioSequencePreparationError> {
+    if output_sample_rate == 0 {
+        return Err(AudioSequencePreparationError::ZeroOutputSampleRate);
+    }
+    let sequence_id = u16::try_from(sequence_index)
+        .map_err(|_| AudioSequencePreparationError::SequenceIndexOutOfRange(sequence_index))?;
     let sequence_info = info
         .entry(SdatRecordKind::Sequence, sequence_index)
         .ok_or(AudioSequencePreparationError::MissingSequenceEntry { sequence_index })?;
@@ -244,7 +270,7 @@ pub fn prepare_sdat_sequence_managed<'a>(
     let sequence = SseqFile::parse(sequence_bytes)?;
     let timeline = SseqTimeline::run(sequence, SseqRunLimits::default())?;
     let frame_timeline = SseqFrameTimeline::new(&timeline, output_sample_rate)?;
-    let resolved_notes = archive.resolve_timeline_notes(&info, sequence_index, &timeline)?;
+    let resolved_notes = archive.resolve_timeline_notes(info, sequence_index, &timeline)?;
     let player = SdatSequencePlayer::new(
         &timeline,
         &frame_timeline,
@@ -269,6 +295,25 @@ pub fn prepare_sdat_sequence_into_output<'a>(
         output_sample_rate,
     )
 }
+/// Prepara uma sequência a partir de tabelas SDAT previamente validadas.
+pub fn prepare_sdat_sequence_into_output_from_archive<'a>(
+    output: &mut AudioEngineOutputSession<'a>,
+    archive: &SdatArchive<'a>,
+    info: &SdatInfo<'a>,
+    sequence_index: usize,
+    player_no: u8,
+    output_sample_rate: u32,
+) -> Result<u64, AudioSequencePreparationError> {
+    prepare_sdat_sequence_managed_from_archive(
+        output.engine_mut(),
+        archive,
+        info,
+        sequence_index,
+        player_no,
+        output_sample_rate,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AudioSequencePreparationError, prepare_sdat_sequence};
