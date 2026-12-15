@@ -162,9 +162,9 @@ pub fn platinum_audio_native_api_failure_count() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        arkeon_platinum_audio_sound_system_init, arkeon_platinum_audio_sound_system_tick,
-        arkeon_sound_system_host_status, platinum_audio_native_api_failure_count,
-        SOUND_SYSTEM_HOST_STATUS_NO_BINDING,
+        SOUND_SYSTEM_HOST_STATUS_NO_BINDING, arkeon_platinum_audio_sound_system_init,
+        arkeon_platinum_audio_sound_system_tick, arkeon_sound_system_host_status,
+        platinum_audio_native_api_failure_count,
     };
 
     #[test]

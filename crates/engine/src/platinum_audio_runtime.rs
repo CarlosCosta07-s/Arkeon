@@ -336,7 +336,9 @@ impl<'a> PlatinumAudioRuntime<'a> {
         if !self.sound_system_initialized {
             return Err(PlatinumAudioRuntimeError::SoundSystemNotInitialized);
         }
-        self.service.tick().map_err(PlatinumAudioRuntimeError::Service)
+        self.service
+            .tick()
+            .map_err(PlatinumAudioRuntimeError::Service)
     }
 
     /// Indica se a adaptação host de SoundSystem_Init concluiu nesta sessão.
@@ -746,13 +748,32 @@ mod tests {
             b"SBNK"
         );
         // The SoundSystem adapter consumes the already prepared persistent group.
-        assert_eq!(runtime.initialize_sound_system().unwrap(), 1);
+        {
+            let _binding =
+                crate::platinum_audio_native_ffi::bind_platinum_audio_runtime(&mut runtime);
+            assert_eq!(
+                crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_init(),
+                crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
+            );
+            assert_eq!(
+                crate::platinum_audio_native_ffi::arkeon_sound_system_host_status(),
+                crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
+            );
+            assert_eq!(
+                crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_tick(),
+                crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
+            );
+            assert_eq!(
+                crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_init(),
+                crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_INIT_FAILED
+            );
+        }
         assert!(runtime.is_sound_system_initialized());
-        assert_eq!(runtime.tick_sound_system().unwrap(), 1);
-        assert!(matches!(
-            runtime.initialize_sound_system(),
-            Err(PlatinumAudioRuntimeError::SoundSystemAlreadyInitialized)
-        ));
+        assert_eq!(runtime.prepared_group_resource_count(0), Some(1));
+        assert_eq!(
+            crate::platinum_audio_native_ffi::arkeon_platinum_audio_sound_system_tick(),
+            crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_NO_BINDING
+        );
         // The second group preparation reuses the resource descriptor.
         assert_eq!(runtime.prepare_group(0).unwrap(), 1);
         assert!(
