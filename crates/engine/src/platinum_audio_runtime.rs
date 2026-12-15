@@ -436,11 +436,7 @@ mod tests {
         offset
     }
 
-    fn add_symbol_table(
-        symbols: &mut Vec<u8>,
-        kind: SdatRecordKind,
-        names: &[Option<&[u8]>],
-    ) {
+    fn add_symbol_table(symbols: &mut Vec<u8>, kind: SdatRecordKind, names: &[Option<&[u8]>]) {
         align4(symbols);
         let kind_index = match kind {
             SdatRecordKind::Sequence => 0,
