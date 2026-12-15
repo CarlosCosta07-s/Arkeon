@@ -34,6 +34,7 @@ u32 CARD_GetBackupPageSize(void);
 CARDResult CARD_GetResultCode(void);
 BOOL CARD_WaitBackupAsync(void);
 BOOL CARD_TryWaitBackupAsync(void);
+void CARD_CancelBackupAsync(void);
 BOOL CARD_ReadFlash(u32 src, void *dst, u32 len);
 void CARD_ReadFlashAsync(u32 src, void *dst, u32 len, MIDmaCallback callback, void *arg);
 BOOL CARD_WriteAndVerifyFlash(u32 dst, const void *src, u32 len);
