@@ -8029,6 +8029,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // from Rust yet. The archive member is not pulled into active binaries
         // until the complete native dependency closure has been implemented.
         .file("src/main_upstream.c")
+        // Host adaptation for NitroMain's SoundSystem_Init/Tick calls. The Rust
+        // implementation is active only while a PlatinumAudioRuntime is bound.
+        .file("src/platinum_audio_sound_system_host.c")
         // Original GXLayers_SetBanks/plane toggles use the per-session GX providers.
         .file(upstream_source_dir.join("gx_layers.c"))
         // Original BgConfig/Window implementation; remains an archive member

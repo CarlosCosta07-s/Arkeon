@@ -63,6 +63,8 @@ pub mod overlay_runtime;
 pub mod platform_events;
 pub mod platform_input;
 pub mod platinum_audio_runtime;
+#[allow(unsafe_code)]
+pub mod platinum_audio_native_ffi;
 pub mod platinum_audio_scene;
 #[allow(unsafe_code)]
 pub mod platinum_boot_ffi;

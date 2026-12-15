@@ -71,6 +71,10 @@ pub enum PlatinumAudioRuntimeError {
         /// Nome do grupo solicitado pelo chamador.
         name: String,
     },
+    /// O SoundSystem host já foi inicializado nesta sessão.
+    SoundSystemAlreadyInitialized,
+    /// O SoundSystem host ainda não foi inicializado nesta sessão.
+    SoundSystemNotInitialized,
     /// O SDAT/SSEQ ou seus instrumentos não puderam ser preparados.
     Sequence(AudioSequencePreparationError),
     /// Os controles ou a saída PCM falharam.
@@ -99,6 +103,12 @@ impl Display for PlatinumAudioRuntimeError {
             Self::GroupSymbolUnavailable { name } => {
                 write!(formatter, "símbolo de grupo SDAT não encontrado: {name}")
             }
+            Self::SoundSystemAlreadyInitialized => {
+                formatter.write_str("SoundSystem host já foi inicializado nesta sessão")
+            }
+            Self::SoundSystemNotInitialized => {
+                formatter.write_str("SoundSystem host ainda não foi inicializado nesta sessão")
+            }
             Self::Sequence(error) => write!(formatter, "preparação da sequência: {error}"),
             Self::Output(error) => write!(formatter, "saída de áudio Platinum: {error}"),
         }
@@ -115,6 +125,8 @@ impl Error for PlatinumAudioRuntimeError {
             Self::Output(error) => Some(error),
             Self::SequenceSymbolUnavailable { .. }
             | Self::GroupSymbolUnavailable { .. }
+            | Self::SoundSystemAlreadyInitialized
+            | Self::SoundSystemNotInitialized
             | Self::SequenceIndexOutOfRange(_)
             | Self::SequenceTrackMaskUnavailable { .. } => None,
         }
@@ -164,6 +176,7 @@ pub struct PlatinumAudioRuntime<'a> {
     output: AudioEngineOutputSession<'a>,
     sequences: Vec<ActiveSequence>,
     prepared_groups: Vec<PreparedSdatGroup<'a>>,
+    sound_system_initialized: bool,
     scene_controller: PlatinumAudioSceneController,
 }
 
@@ -201,6 +214,7 @@ impl<'a> PlatinumAudioRuntime<'a> {
             output: AudioEngineOutputSession::new(),
             sequences: Vec::new(),
             prepared_groups: Vec::new(),
+            sound_system_initialized: false,
             scene_controller: PlatinumAudioSceneController::new(),
         })
     }
@@ -298,6 +312,37 @@ impl<'a> PlatinumAudioRuntime<'a> {
             }
         })?;
         self.prepare_group(usize::from(group_index))
+    }
+
+    /// Inicializa a adaptação host chamada por NitroMain::SoundSystem_Init.
+    ///
+    /// A sessão prepara GROUP_GLOBAL pelos metadados reais do SDAT e retém seus
+    /// descritores emprestados. Isto não cria heap NNS, NNSSndArc nem driver ARM7;
+    /// o host continua responsável por bind, saída PCM e diagnóstico de status.
+    pub fn initialize_sound_system(&mut self) -> Result<usize, PlatinumAudioRuntimeError> {
+        if self.sound_system_initialized {
+            return Err(PlatinumAudioRuntimeError::SoundSystemAlreadyInitialized);
+        }
+        let persistent_group_count = self.prepare_group_by_name("GROUP_GLOBAL")?;
+        self.sound_system_initialized = true;
+        Ok(persistent_group_count)
+    }
+
+    /// Avança o plano de controle host chamado por NitroMain::SoundSystem_Tick.
+    ///
+    /// Este tick não substitui NNS_SndMain, a atualização original de fades,
+    /// captura MIC ou tarefas de cries; a renderização PCM host é separada.
+    pub fn tick_sound_system(&mut self) -> Result<u64, PlatinumAudioRuntimeError> {
+        if !self.sound_system_initialized {
+            return Err(PlatinumAudioRuntimeError::SoundSystemNotInitialized);
+        }
+        self.service.tick().map_err(PlatinumAudioRuntimeError::Service)
+    }
+
+    /// Indica se a adaptação host de SoundSystem_Init concluiu nesta sessão.
+    #[must_use]
+    pub const fn is_sound_system_initialized(&self) -> bool {
+        self.sound_system_initialized
     }
 
     /// Consulta quantos recursos o runtime reteve para um grupo preparado.
@@ -700,7 +745,15 @@ mod tests {
             runtime.prepared_group_resource(0, 0).unwrap().bytes(),
             b"SBNK"
         );
-        // The second call reuses the prepared resource descriptor.
+        // The SoundSystem adapter consumes the already prepared persistent group.
+        assert_eq!(runtime.initialize_sound_system().unwrap(), 1);
+        assert!(runtime.is_sound_system_initialized());
+        assert_eq!(runtime.tick_sound_system().unwrap(), 1);
+        assert!(matches!(
+            runtime.initialize_sound_system(),
+            Err(PlatinumAudioRuntimeError::SoundSystemAlreadyInitialized)
+        ));
+        // The second group preparation reuses the resource descriptor.
         assert_eq!(runtime.prepare_group(0).unwrap(), 1);
         assert!(
             matches!(runtime.prepare_group_by_name("MISSING_GROUP"), Err(
