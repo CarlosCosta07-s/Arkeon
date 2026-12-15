@@ -23,6 +23,8 @@ pub enum PlatinumAudioRuntimeError {
     Service(PlatinumAudioError),
     /// O índice não cabe no identificador INFO SEQ de 16 bits.
     SequenceIndexOutOfRange(usize),
+    /// O player foi registrado, mas seu owner não pôde ser consultado.
+    SequenceTrackMaskUnavailable { output_owner: u64 },
     /// O SDAT/SSEQ ou seus instrumentos não puderam ser preparados.
     Sequence(AudioSequencePreparationError),
     /// Os controles ou a saída PCM falharam.
@@ -36,6 +38,10 @@ impl Display for PlatinumAudioRuntimeError {
             Self::SequenceIndexOutOfRange(index) => {
                 write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
             }
+            Self::SequenceTrackMaskUnavailable { output_owner } => write!(
+                formatter,
+                "máscara de trilhas indisponível para o owner de áudio {output_owner}"
+            ),
             Self::Sequence(error) => write!(formatter, "preparação da sequência: {error}"),
             Self::Output(error) => write!(formatter, "saída de áudio Platinum: {error}"),
         }
@@ -48,7 +54,7 @@ impl Error for PlatinumAudioRuntimeError {
             Self::Service(error) => Some(error),
             Self::Sequence(error) => Some(error),
             Self::Output(error) => Some(error),
-            Self::SequenceIndexOutOfRange(_) => None,
+            Self::SequenceIndexOutOfRange(_) | Self::SequenceTrackMaskUnavailable { .. } => None,
         }
     }
 }
@@ -128,21 +134,28 @@ impl<'a> PlatinumAudioRuntime<'a> {
     ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
         let sequence_id = u16::try_from(sequence_index)
             .map_err(|_| PlatinumAudioRuntimeError::SequenceIndexOutOfRange(sequence_index))?;
-        let handle = self
-            .service
-            .start_sequence(sequence_id, player_no, u16::MAX)?;
-
-        let output_owner = match prepare_sdat_sequence_into_output(
+        let output_owner = prepare_sdat_sequence_into_output(
             &mut self.output,
             self.sdat_bytes,
             sequence_index,
             player_no,
             self.sample_rate,
-        ) {
-            Ok(owner) => owner,
+        )
+        .map_err(PlatinumAudioRuntimeError::Sequence)?;
+
+        // O parser SSEQ sabe quais trilhas foram abertas; registrar sempre
+        // u16::MAX no plano de controle mascara a ocupação real da sequência.
+        let Some(track_mask) = self.output.sequence_track_mask(output_owner) else {
+            let _ = self.output.stop_sequence(output_owner);
+            return Err(PlatinumAudioRuntimeError::SequenceTrackMaskUnavailable {
+                output_owner,
+            });
+        };
+        let handle = match self.service.start_sequence(sequence_id, player_no, track_mask) {
+            Ok(handle) => handle,
             Err(error) => {
-                let _ = self.service.stop_sequence(handle);
-                return Err(PlatinumAudioRuntimeError::Sequence(error));
+                let _ = self.output.stop_sequence(output_owner);
+                return Err(PlatinumAudioRuntimeError::Service(error));
             }
         };
 

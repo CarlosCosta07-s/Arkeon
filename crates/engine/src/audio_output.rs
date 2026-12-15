@@ -215,6 +215,12 @@ impl<'a> AudioEngineOutputSession<'a> {
             .map_err(AudioOutputError::Engine)
     }
 
+    /// Retorna a máscara SSEQ da sequência registrada pelo owner exclusivo.
+    #[must_use]
+    pub fn sequence_track_mask(&self, owner_id: u64) -> Option<u16> {
+        self.engine.sequence_track_mask(owner_id)
+    }
+
     /// Aplica controles do driver Platinum às vozes reais do runtime.
     pub fn set_player_controls(
         &mut self,

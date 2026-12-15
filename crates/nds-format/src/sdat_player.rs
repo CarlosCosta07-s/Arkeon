@@ -2021,6 +2021,20 @@ impl<'a> SdatAudioEngine<'a> {
             .count()
     }
 
+    /// Máscara das trilhas SSEQ iniciadas por uma instância ainda ativa.
+    ///
+    /// Cada bit representa o índice de trilha original (0–15), conforme a
+    /// linha do tempo registrada no mixer. Owners encerrados ou desconhecidos
+    /// não expõem uma máscara residual.
+    #[must_use]
+    pub fn sequence_track_mask(&self, owner_id: u64) -> Option<u16> {
+        self.sequences
+            .iter()
+            .flatten()
+            .find(|sequence| sequence.owner_id == owner_id)
+            .map(|sequence| sequence.player.sseq_track_mask())
+    }
+
     /// Quantidade de canais físicos atualmente ocupados.
     #[must_use]
     pub fn occupied_channel_count(&self) -> usize {
@@ -2406,6 +2420,24 @@ mod shared_engine_tests {
         assert_eq!(engine.active_sequence_count(), 1);
         assert_eq!(engine.stop_sequence_by_id(12), 1);
         assert_eq!(engine.active_sequence_count(), 0);
+    }
+
+    #[test]
+    fn engine_reports_track_mask_for_each_active_sequence_owner() {
+        let mut engine = SdatAudioEngine::new();
+        let first = engine
+            .add_sequence(21, 0, player_with_scheduled_psg_notes(3))
+            .unwrap();
+        let second = engine
+            .add_sequence(22, 1, player_with_scheduled_psg_notes(5))
+            .unwrap();
+
+        assert_eq!(engine.sequence_track_mask(first), Some(0b0000_0000_0000_0111));
+        assert_eq!(engine.sequence_track_mask(second), Some(0b0000_0000_0001_1111));
+
+        assert!(engine.stop_sequence(first));
+        assert_eq!(engine.sequence_track_mask(first), None);
+        assert_eq!(engine.sequence_track_mask(second), Some(0b0000_0000_0001_1111));
     }
 
     fn player_with_scheduled_psg_notes(track_count: u8) -> SdatSequencePlayer<'static> {
