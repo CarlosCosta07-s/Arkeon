@@ -8064,6 +8064,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file(string_upstream_unit)
         .file(pc_boxes_init_unit)
         .file("src/dwc_user_data_host.c")
+        // Unreachable DS recovery screens fail closed if the offline
+        // backup/DWC invariants are ever violated by the PC runtime.
+        .file("src/offline_startup_fatal_paths.c")
         .file(out_dir.join("savedata_clear_probe.c"))
         .file(out_dir.join("savedata_empty_boot_probe.c"))
         .file(out_dir.join("savedata_cancel_state.c"))
