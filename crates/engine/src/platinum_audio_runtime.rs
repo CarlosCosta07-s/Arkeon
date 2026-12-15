@@ -662,7 +662,7 @@ mod tests {
         let symbol_offset = 0x40_usize;
         let info_offset = symbol_offset + symbols.len();
         let fat_offset = info_offset + info.len();
-        let fat_size = 12 + 8;
+        let fat_size = 12 + 16;
         let files_offset = fat_offset + fat_size;
         let files_size = 12 + 4;
         let resource_offset = files_offset + 12;
