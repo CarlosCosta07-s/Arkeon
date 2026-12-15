@@ -696,6 +696,32 @@ mod tests {
         );
         put_u32(&mut bytes, fat_offset + 16, 4);
 
+        // Keep the raw INFO extent and its internal size field in sync. The
+        // BANK table is appended after the GROUP record and starts at offset 60.
+        assert_eq!(info.len(), 80);
+        assert_eq!(
+            u32::from_le_bytes([bytes[0x1C], bytes[0x1D], bytes[0x1E], bytes[0x1F]]) as usize,
+            info.len()
+        );
+        assert_eq!(
+            u32::from_le_bytes([
+                bytes[info_offset + 4],
+                bytes[info_offset + 5],
+                bytes[info_offset + 6],
+                bytes[info_offset + 7],
+            ]) as usize,
+            info.len()
+        );
+        assert_eq!(
+            u32::from_le_bytes([
+                bytes[info_offset + 16],
+                bytes[info_offset + 17],
+                bytes[info_offset + 18],
+                bytes[info_offset + 19],
+            ]),
+            60
+        );
+
         put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
         put_u32(&mut bytes, 0x2C, u32::try_from(files_size).unwrap());
         bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
@@ -762,10 +788,9 @@ mod tests {
                 crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
             );
             {
-                let _nested_binding =
-                    crate::platinum_audio_native_ffi::bind_platinum_audio_runtime(
-                        &mut nested_runtime,
-                    );
+                let _nested_binding = crate::platinum_audio_native_ffi::bind_platinum_audio_runtime(
+                    &mut nested_runtime,
+                );
                 assert_eq!(
                     crate::platinum_audio_native_ffi::invoke_sound_system_init_through_c_shim(),
                     crate::platinum_audio_native_ffi::SOUND_SYSTEM_HOST_STATUS_OK
