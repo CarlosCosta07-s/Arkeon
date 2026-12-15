@@ -147,11 +147,12 @@ impl<'a> PlatinumAudioRuntime<'a> {
         // u16::MAX no plano de controle mascara a ocupação real da sequência.
         let Some(track_mask) = self.output.sequence_track_mask(output_owner) else {
             let _ = self.output.stop_sequence(output_owner);
-            return Err(PlatinumAudioRuntimeError::SequenceTrackMaskUnavailable {
-                output_owner,
-            });
+            return Err(PlatinumAudioRuntimeError::SequenceTrackMaskUnavailable { output_owner });
         };
-        let handle = match self.service.start_sequence(sequence_id, player_no, track_mask) {
+        let handle = match self
+            .service
+            .start_sequence(sequence_id, player_no, track_mask)
+        {
             Ok(handle) => handle,
             Err(error) => {
                 let _ = self.output.stop_sequence(output_owner);

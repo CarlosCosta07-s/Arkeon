@@ -2432,12 +2432,21 @@ mod shared_engine_tests {
             .add_sequence(22, 1, player_with_scheduled_psg_notes(5))
             .unwrap();
 
-        assert_eq!(engine.sequence_track_mask(first), Some(0b0000_0000_0000_0111));
-        assert_eq!(engine.sequence_track_mask(second), Some(0b0000_0000_0001_1111));
+        assert_eq!(
+            engine.sequence_track_mask(first),
+            Some(0b0000_0000_0000_0111)
+        );
+        assert_eq!(
+            engine.sequence_track_mask(second),
+            Some(0b0000_0000_0001_1111)
+        );
 
         assert!(engine.stop_sequence(first));
         assert_eq!(engine.sequence_track_mask(first), None);
-        assert_eq!(engine.sequence_track_mask(second), Some(0b0000_0000_0001_1111));
+        assert_eq!(
+            engine.sequence_track_mask(second),
+            Some(0b0000_0000_0001_1111)
+        );
     }
 
     fn player_with_scheduled_psg_notes(track_count: u8) -> SdatSequencePlayer<'static> {
