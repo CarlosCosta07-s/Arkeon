@@ -14,8 +14,17 @@
 #include <stdlib.h>
 
 #include "constants/heap.h"
+#include "unk_02039814.h"
 #include "unk_02039A64.h"
 #include "unk_0209A74C.h"
+
+void NetworkError_DisplayNetworkError(enum HeapID heapID, int networkErrorId, int errorCode)
+{
+    (void)heapID;
+    (void)networkErrorId;
+    (void)errorCode;
+    abort();
+}
 
 void sub_02039A64(enum HeapID heapID, int unused)
 {
