@@ -494,6 +494,8 @@ mod tests {
     fn synthetic_sdat_with_symbol_tables() -> Vec<u8> {
         let mut info = new_block(b"INFO");
         add_empty_group_record(&mut info);
+        info.resize(0x40, 0);
+        finish_block(&mut info);
 
         let mut symbols = new_block(b"SYMB");
         add_symbol_table(
