@@ -1,3 +1,531 @@
+//! Sessão host que conecta os controles de áudio de Platinum à saída SDAT/SSEQ.
+//!
+//! A sessão usa implementações Arkeon próprias e dados SDAT fornecidos pelo
+//! chamador. Ela não declara compatibilidade ABI Nitro/NNS nem substitui o
+//! driver ARM7; os símbolos NNS só poderão ser ligados após essa integração.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{Read, Seek};
+
+use arkeon_cartridge::{
+    SdatArchive, SdatGroupError, SdatGroupResource, SdatInfo, SdatMetadataError, SdatRecordKind,
+    SdatSymbols,
+};
+use arkeon_ds_services::{
+    PlatinumAudioError, PlatinumAudioHandle, PlatinumAudioPlayerState, PlatinumAudioSequence,
+    PlatinumAudioService,
+};
+
+use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
+
+/// Caminho NitroFS usado por SoundSystem_Init para abrir o SDAT de Platinum.
+pub const PLATINUM_SOUND_ARCHIVE_PATH: &str = "data/sound/pl_sound_data.sdat";
+
+/// Limite defensivo de memória para a cópia do SDAT a partir do cartucho.
+pub const PLATINUM_SOUND_ARCHIVE_MAX_SIZE: usize = 64 * 1024 * 1024;
+
+/// Lê o SDAT original do ROM para um buffer de propriedade do chamador.
+///
+/// O buffer retornado deve permanecer vivo enquanto PlatinumAudioRuntime o
+/// utilizar. Esta função apenas lê/valida o limite do arquivo NitroFS; ela não
+/// simula NNS_SndArcInit, não cria o heap NNS e não inicia a reprodução.
+pub fn read_platinum_sound_archive<R>(
+    nitro_fs: &NitroFsRuntime<'_, R>,
+) -> Result<Vec<u8>, NitroFsRuntimeError>
+where
+    R: Read + Seek + Send,
+{
+    nitro_fs.read_rom_file_by_path(PLATINUM_SOUND_ARCHIVE_PATH, PLATINUM_SOUND_ARCHIVE_MAX_SIZE)
+}
+
+use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
+use crate::audio_sequence::{
+    AudioSequencePreparationError, prepare_sdat_sequence_into_output_from_archive,
+};
+use crate::platinum_audio_scene::{PlatinumAudioSceneController, PlatinumAudioSceneDecision};
+
+/// Erros da sessão host de áudio Platinum.
+#[derive(Debug)]
+pub enum PlatinumAudioRuntimeError {
+    /// Uma transição de controle de player ou handle foi recusada.
+    Service(PlatinumAudioError),
+    /// O índice não cabe no identificador INFO SEQ de 16 bits.
+    SequenceIndexOutOfRange(usize),
+    /// O player foi registrado, mas seu owner não pôde ser consultado.
+    SequenceTrackMaskUnavailable {
+        /// Identificador exclusivo do owner no mixer host.
+        output_owner: u64,
+    },
+    /// O bloco SYMB opcional do SDAT não pôde ser indexado.
+    Symbols(SdatMetadataError),
+    /// O grupo solicitado não pôde ser resolvido através das tabelas INFO/FAT.
+    Group(SdatGroupError),
+    /// O SDAT/SSEQ ou seus instrumentos não puderam ser preparados.
+    Sequence(AudioSequencePreparationError),
+    /// Os controles ou a saída PCM falharam.
+    Output(AudioOutputError),
+}
+
+impl Display for PlatinumAudioRuntimeError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Service(error) => write!(formatter, "controle de áudio Platinum: {error}"),
+            Self::SequenceIndexOutOfRange(index) => {
+                write!(formatter, "índice INFO SEQ fora de 0..=65535: {index}")
+            }
+            Self::SequenceTrackMaskUnavailable { output_owner } => write!(
+                formatter,
+                "máscara de trilhas indisponível para o owner de áudio {output_owner}"
+            ),
+            Self::Symbols(error) => write!(formatter, "símbolos SDAT: {error}"),
+            Self::Group(error) => write!(formatter, "grupo SDAT: {error}"),
+            Self::Sequence(error) => write!(formatter, "preparação da sequência: {error}"),
+            Self::Output(error) => write!(formatter, "saída de áudio Platinum: {error}"),
+        }
+    }
+}
+
+impl Error for PlatinumAudioRuntimeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Service(error) => Some(error),
+            Self::Symbols(error) => Some(error),
+            Self::Group(error) => Some(error),
+            Self::Sequence(error) => Some(error),
+            Self::Output(error) => Some(error),
+            Self::SequenceIndexOutOfRange(_) | Self::SequenceTrackMaskUnavailable { .. } => None,
+        }
+    }
+}
+
+impl From<PlatinumAudioError> for PlatinumAudioRuntimeError {
+    fn from(error: PlatinumAudioError) -> Self {
+        Self::Service(error)
+    }
+}
+
+impl From<AudioSequencePreparationError> for PlatinumAudioRuntimeError {
+    fn from(error: AudioSequencePreparationError) -> Self {
+        Self::Sequence(error)
+    }
+}
+
+impl From<AudioOutputError> for PlatinumAudioRuntimeError {
+    fn from(error: AudioOutputError) -> Self {
+        Self::Output(error)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ActiveSequence {
+    handle: PlatinumAudioHandle,
+    output_owner: u64,
+}
+
+/// Sessão de áudio por jogo, com estado de controles e mixer compartilhado.
+///
+/// Os bytes SDAT devem permanecer vivos enquanto a sessão existir. A resolução
+/// de recursos ocorre ao iniciar uma sequência, fora do callback de áudio.
+pub struct PlatinumAudioRuntime<'a> {
+    archive: SdatArchive<'a>,
+    info: SdatInfo<'a>,
+    symbols: Option<SdatSymbols<'a>>,
+    sample_rate: u32,
+    service: PlatinumAudioService,
+    output: AudioEngineOutputSession<'a>,
+    sequences: Vec<ActiveSequence>,
+    scene_controller: PlatinumAudioSceneController,
+}
+
+impl<'a> PlatinumAudioRuntime<'a> {
+    /// Valida o SDAT e indexa suas tabelas INFO uma vez para toda a sessão.
+    ///
+    /// A resolução de SSEQ/SBNK/SWAR/SWAV de cada sequência continua ocorrendo
+    /// fora do callback, mas não reinterpreta o contêiner SDAT inteiro.
+    pub fn new(sdat_bytes: &'a [u8], sample_rate: u32) -> Result<Self, PlatinumAudioRuntimeError> {
+        if sample_rate == 0 {
+            return Err(PlatinumAudioRuntimeError::Sequence(
+                AudioSequencePreparationError::ZeroOutputSampleRate,
+            ));
+        }
+        let archive =
+            SdatArchive::parse(sdat_bytes).map_err(AudioSequencePreparationError::from)?;
+        let info = archive
+            .parse_info()
+            .map_err(AudioSequencePreparationError::from)?;
+        let symbols = archive
+            .parse_symbols()
+            .map_err(PlatinumAudioRuntimeError::Symbols)?;
+        let mut service = PlatinumAudioService::new();
+        service.initialize();
+        // Estes estados representam disponibilidade no runtime host. Não são
+        // handles de heap NNS nem confirmação de inicialização do driver ARM7.
+        service.set_heap_ready(true)?;
+        service.set_archive_ready(true)?;
+        Ok(Self {
+            archive,
+            info,
+            symbols,
+            sample_rate,
+            service,
+            output: AudioEngineOutputSession::new(),
+            sequences: Vec::new(),
+            scene_controller: PlatinumAudioSceneController::new(),
+        })
+    }
+
+    /// Resolve o índice INFO SEQ pelo nome exato presente no bloco SYMB.
+    ///
+    /// Retorna None quando SYMB não existe, o slot não tem nome ou o índice
+    /// não cabe no identificador de sequência de 16 bits.
+    #[must_use]
+    pub fn sequence_index_by_name(&self, name: &str) -> Option<u16> {
+        self.symbol_index(SdatRecordKind::Sequence, name)
+    }
+
+    /// Resolve o índice INFO GROUP pelo nome exato presente no bloco SYMB.
+    #[must_use]
+    pub fn group_index_by_name(&self, name: &str) -> Option<u16> {
+        self.symbol_index(SdatRecordKind::Group, name)
+    }
+
+    fn symbol_index(&self, kind: SdatRecordKind, name: &str) -> Option<u16> {
+        let table = self.symbols.as_ref()?.table(kind)?;
+        for index in 0..table.slot_count() {
+            if table.entry(index).and_then(|entry| entry.name()) == Some(name) {
+                return u16::try_from(index).ok();
+            }
+        }
+        None
+    }
+
+    /// Resolve os membros de um GROUP pelas tabelas INFO e FAT.
+    ///
+    /// O retorno fornece fatias dos recursos do archive. Isto valida a
+    /// composição do grupo; não representa alocação em heap NNS nem confirma
+    /// que NNS_SndArcLoadGroup foi executado.
+    pub fn resolve_group(
+        &self,
+        group_index: usize,
+    ) -> Result<Vec<SdatGroupResource<'a>>, PlatinumAudioRuntimeError> {
+        self.archive
+            .resolve_group(&self.info, group_index)
+            .map_err(PlatinumAudioRuntimeError::Group)
+    }
+
+    /// Registra e inicia uma sequência SDAT no player Platinum solicitado.
+    ///
+    /// Se parsing, resolução de instrumentos ou registro no mixer falhar, o
+    /// handle lógico recém-reservado é liberado antes de retornar o erro.
+    pub fn start_sequence(
+        &mut self,
+        sequence_index: usize,
+        player_no: u8,
+    ) -> Result<PlatinumAudioHandle, PlatinumAudioRuntimeError> {
+        let sequence_id = u16::try_from(sequence_index)
+            .map_err(|_| PlatinumAudioRuntimeError::SequenceIndexOutOfRange(sequence_index))?;
+        let output_owner = prepare_sdat_sequence_into_output_from_archive(
+            &mut self.output,
+            &self.archive,
+            &self.info,
+            sequence_index,
+            player_no,
+            self.sample_rate,
+        )
+        .map_err(PlatinumAudioRuntimeError::Sequence)?;
+
+        // O parser SSEQ sabe quais trilhas foram abertas; registrar sempre
+        // u16::MAX no plano de controle mascara a ocupação real da sequência.
+        let Some(track_mask) = self.output.sequence_track_mask(output_owner) else {
+            let _ = self.output.stop_sequence(output_owner);
+            return Err(PlatinumAudioRuntimeError::SequenceTrackMaskUnavailable { output_owner });
+        };
+        let handle = match self
+            .service
+            .start_sequence(sequence_id, player_no, track_mask)
+        {
+            Ok(handle) => handle,
+            Err(error) => {
+                let _ = self.output.stop_sequence(output_owner);
+                return Err(PlatinumAudioRuntimeError::Service(error));
+            }
+        };
+
+        self.sequences.push(ActiveSequence {
+            handle,
+            output_owner,
+        });
+        if let Err(error) = self.output.sync_player_controls(&self.service, player_no) {
+            let _ = self.service.stop_sequence(handle);
+            let _ = self.output.stop_sequence(output_owner);
+            let _ = self.sequences.pop();
+            return Err(PlatinumAudioRuntimeError::Output(error));
+        }
+        Ok(handle)
+    }
+
+    /// Para uma sequência iniciada por este runtime e libera seu handle.
+    ///
+    /// Retorna true se o mixer ainda tinha a sequência ativa. O handle lógico
+    /// pode continuar válido no serviço após o término PCM natural.
+    pub fn stop_sequence(
+        &mut self,
+        handle: PlatinumAudioHandle,
+    ) -> Result<bool, PlatinumAudioRuntimeError> {
+        self.service.stop_sequence(handle)?;
+        let Some(index) = self
+            .sequences
+            .iter()
+            .position(|active| active.handle == handle)
+        else {
+            return Ok(false);
+        };
+        let active = self.sequences.swap_remove(index);
+        Ok(self.output.stop_sequence(active.output_owner))
+    }
+
+    /// Para todas as instâncias da sequência indicada e libera seus handles.
+    pub fn stop_sequence_by_id(
+        &mut self,
+        sequence_id: u16,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.stop_matching_sequences(|sequence| sequence.sequence_id == sequence_id)
+    }
+
+    /// Para todas as sequências associadas ao player indicado.
+    pub fn stop_sequences_by_player(
+        &mut self,
+        player_no: u8,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.stop_matching_sequences(|sequence| sequence.player_no == player_no)
+    }
+
+    /// Para todas as sequências ativas nesta sessão.
+    pub fn stop_all_sequences(&mut self) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.stop_matching_sequences(|_| true)
+    }
+
+    fn stop_matching_sequences(
+        &mut self,
+        mut predicate: impl FnMut(PlatinumAudioSequence) -> bool,
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        let handles = self
+            .sequences
+            .iter()
+            .filter_map(|active| {
+                self.service
+                    .sequence(active.handle)
+                    .filter(|sequence| predicate(*sequence))
+                    .map(|_| active.handle)
+            })
+            .collect::<Vec<_>>();
+        let stopped_count = handles.len();
+        for handle in handles {
+            self.stop_sequence(handle)?;
+        }
+        Ok(stopped_count)
+    }
+
+    /// Aplica o mesmo estado de player ao serviço Platinum e às vozes do mixer.
+    pub fn set_player_controls(
+        &mut self,
+        player_no: u8,
+        state: PlatinumAudioPlayerState,
+    ) -> Result<(), PlatinumAudioRuntimeError> {
+        self.output
+            .update_player_controls(&mut self.service, player_no, state)?;
+        Ok(())
+    }
+
+    /// Renderiza PCM float estéreo normalizado para o dispositivo host.
+    ///
+    /// O processamento do bloco usa memória de stack e não lê o arquivo SDAT.
+    pub fn render_f32(
+        &mut self,
+        output_stereo: &mut [f32],
+    ) -> Result<usize, PlatinumAudioRuntimeError> {
+        self.output
+            .render_f32(output_stereo)
+            .map_err(PlatinumAudioRuntimeError::Output)
+    }
+
+    /// Atualiza o estado principal/subcena e devolve a rota Platinum observada.
+    ///
+    /// A decisão informa se a solicitação é repetida e qual ação de cena o
+    /// dispatcher precisa executar. Carregamento SDAT, configuração de canais,
+    /// fades e início de BGM ainda são operações explícitas do host.
+    pub fn request_scene_transition(
+        &mut self,
+        scene: u8,
+        bgm_id: u16,
+    ) -> PlatinumAudioSceneDecision {
+        self.scene_controller.request(scene, bgm_id)
+    }
+
+    /// Número de sequências atualmente registradas no mixer compartilhado.
+    #[must_use]
+    pub fn active_sequence_count(&self) -> usize {
+        self.output.active_sequence_count()
+    }
+
+    /// Taxa de amostragem PCM configurada para esta sessão.
+    #[must_use]
+    pub const fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// Número de canais físicos ocupados no mixer de 16 canais.
+    #[must_use]
+    pub fn occupied_channel_count(&self) -> usize {
+        self.output.occupied_channel_count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PlatinumAudioRuntime, PlatinumAudioRuntimeError};
+    use crate::audio_sequence::AudioSequencePreparationError;
+    use arkeon_cartridge::SdatRecordKind;
+
+    fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn align4(bytes: &mut Vec<u8>) {
+        while !bytes.len().is_multiple_of(4) {
+            bytes.push(0);
+        }
+    }
+
+    fn new_block(signature: &[u8; 4]) -> Vec<u8> {
+        let mut block = vec![0; 0x28];
+        block[..4].copy_from_slice(signature);
+        put_u32(&mut block, 4, 0x28);
+        block
+    }
+
+    fn finish_block(block: &mut [u8]) {
+        let size = u32::try_from(block.len()).unwrap();
+        put_u32(block, 4, size);
+    }
+
+    fn add_empty_group_record(info: &mut Vec<u8>) {
+        align4(info);
+        let table_offset = info.len();
+        put_u32(info, 8 + 5 * 4, u32::try_from(table_offset).unwrap());
+        info.extend_from_slice(&1_u32.to_le_bytes());
+        let entries_start = info.len();
+        info.extend_from_slice(&[0; 4]);
+        align4(info);
+        let record_offset = info.len();
+        put_u32(info, entries_start, u32::try_from(record_offset).unwrap());
+        info.extend_from_slice(&0_u32.to_le_bytes());
+        finish_block(info);
+    }
+
+    fn append_symbol_name(symbols: &mut Vec<u8>, name: &[u8]) -> u32 {
+        align4(symbols);
+        let offset = u32::try_from(symbols.len()).unwrap();
+        symbols.extend_from_slice(name);
+        symbols.push(0);
+        offset
+    }
+
+    fn add_symbol_table(
+        symbols: &mut Vec<u8>,
+        kind: SdatRecordKind,
+        names: &[Option<&[u8]>],
+    ) {
+        align4(symbols);
+        let kind_index = match kind {
+            SdatRecordKind::Sequence => 0,
+            SdatRecordKind::Group => 5,
+            _ => panic!("tipo inesperado para fixture"),
+        };
+        let table_offset = symbols.len();
+        put_u32(
+            symbols,
+            8 + kind_index * 4,
+            u32::try_from(table_offset).unwrap(),
+        );
+        symbols.extend_from_slice(&u32::try_from(names.len()).unwrap().to_le_bytes());
+        let entries_start = symbols.len();
+        symbols.resize(entries_start + names.len() * 4, 0);
+        for (index, name) in names.iter().enumerate() {
+            if let Some(name) = name {
+                let offset = append_symbol_name(symbols, name);
+                put_u32(symbols, entries_start + index * 4, offset);
+            }
+        }
+        finish_block(symbols);
+    }
+
+    fn synthetic_sdat_with_symbol_tables() -> Vec<u8> {
+        let mut info = new_block(b"INFO");
+        add_empty_group_record(&mut info);
+
+        let mut symbols = new_block(b"SYMB");
+        add_symbol_table(
+            &mut symbols,
+            SdatRecordKind::Sequence,
+            &[None, Some(b"SEQ_TITLE01")],
+        );
+        add_symbol_table(
+            &mut symbols,
+            SdatRecordKind::Group,
+            &[Some(b"GROUP_GLOBAL")],
+        );
+        finish_block(&mut symbols);
+
+        let symbol_offset = 0x40_usize;
+        let info_offset = symbol_offset + symbols.len();
+        let fat_offset = info_offset + info.len();
+        let files_offset = fat_offset + 12;
+        let total_size = files_offset + 12;
+        let mut bytes = vec![0; total_size];
+
+        bytes[..4].copy_from_slice(b"SDAT");
+        put_u16(&mut bytes, 4, 0xFEFF);
+        put_u16(&mut bytes, 6, 0x0100);
+        put_u32(&mut bytes, 8, u32::try_from(total_size).unwrap());
+        put_u16(&mut bytes, 0x0C, 0x40);
+        put_u16(&mut bytes, 0x0E, 4);
+
+        put_u32(&mut bytes, 0x10, u32::try_from(symbol_offset).unwrap());
+        put_u32(&mut bytes, 0x14, u32::try_from(symbols.len()).unwrap());
+        bytes[symbol_offset..info_offset].copy_from_slice(&symbols);
+
+        put_u32(&mut bytes, 0x18, u32::try_from(info_offset).unwrap());
+        put_u32(&mut bytes, 0x1C, u32::try_from(info.len()).unwrap());
+        bytes[info_offset..fat_offset].copy_from_slice(&info);
+
+        put_u32(&mut bytes, 0x20, u32::try_from(fat_offset).unwrap());
+        put_u32(&mut bytes, 0x24, 12);
+        bytes[fat_offset..fat_offset + 4].copy_from_slice(b"FAT ");
+        put_u32(&mut bytes, fat_offset + 4, 12);
+
+        put_u32(&mut bytes, 0x28, u32::try_from(files_offset).unwrap());
+        put_u32(&mut bytes, 0x2C, 12);
+        bytes[files_offset..files_offset + 4].copy_from_slice(b"FILE");
+        put_u32(&mut bytes, files_offset + 4, 12);
+        bytes
+    }
+
+    #[test]
+    fn rejects_zero_sample_rate_before_reading_sdat() {
+        assert!(matches!(
+            PlatinumAudioRuntime::new(&[], 0),
+            Err(PlatinumAudioRuntimeError::Sequence(
+                AudioSequencePreparationError::ZeroOutputSampleRate
+            ))
+        ));
+    }
+
     #[test]
     fn validates_sdat_before_reporting_the_archive_ready() {
         assert!(matches!(
@@ -6,5 +534,16 @@
                 AudioSequencePreparationError::Archive(_)
             ))
         ));
+    }
+
+    #[test]
+    fn resolves_title_sequence_and_persistent_group_from_sdat_symbols() {
+        let bytes = synthetic_sdat_with_symbol_tables();
+        let runtime = PlatinumAudioRuntime::new(&bytes, 32_768).unwrap();
+
+        assert_eq!(runtime.sequence_index_by_name("SEQ_TITLE01"), Some(1));
+        assert_eq!(runtime.sequence_index_by_name("MISSING"), None);
+        assert_eq!(runtime.group_index_by_name("GROUP_GLOBAL"), Some(0));
+        assert_eq!(runtime.resolve_group(0).unwrap().len(), 0);
     }
 }
