@@ -13,21 +13,14 @@ arkeon-cartridge = { path = "../crates/nds-format" }
 arkeon-ds-services = { path = "../crates/ds-services" }
 arkeon-engine = { path = "../crates/engine" }
 arkeon-platform-host = { path = "../crates/platform-host" }
-arkeon-pokeplatinum = { path = "../crates/pokeplatinum" }
 
 [features]
 window-host = []
-nitromain-link-probe = []
 
 [[bin]]
 name = "arkeon-window-host"
 path = "src/bin/window_host.rs"
 required-features = ["window-host"]
-
-[[bin]]
-name = "arkeon-nitromain-link-probe"
-path = "src/bin/nitromain_link_probe.rs"
-required-features = ["nitromain-link-probe"]
 
 [lints]
 workspace = true
