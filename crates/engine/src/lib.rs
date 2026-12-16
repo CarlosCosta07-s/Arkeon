@@ -1573,8 +1573,9 @@ impl GameRuntime {
     ///
     /// Quando a sessão ARM9 existe, atualiza os registradores guest e converte
     /// somente as bordas habilitadas em pedidos IF HBlank/VBlank/VCount. Os
-    /// handlers não são executados aqui: o dispatcher deve tomar os pedidos
-    /// depois que o callback de Halt retornar. Retorna `None` sem sessão guest.
+    /// handlers não são executados aqui: o dispatcher toma os pedidos em um
+    /// ponto seguro do guest ou quando o hook Idle retorna após um sinal. Retorna
+    /// `None` sem sessão guest.
     pub fn update_platinum_display_timing(
         &self,
         frame: u64,
