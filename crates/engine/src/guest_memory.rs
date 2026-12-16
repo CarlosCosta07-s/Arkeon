@@ -2106,8 +2106,20 @@ impl GuestMemorySession {
         line: u16,
         cycle_in_line: u16,
     ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
-        self.display_memory
-            .update_scanline_timing_at_cycle(frame, line, cycle_in_line)
+        let events = self
+            .display_memory
+            .update_scanline_timing_at_cycle(frame, line, cycle_in_line)?;
+
+        // OS_InitVAlarm owns a per-session frame/VCOUNT snapshot. Keep it in
+        // sync with the same validated hardware position that was just
+        // published to DISPSTAT/VCOUNT; do not mutate it before initialization.
+        if self.v_alarm_state.is_available() {
+            let frame_count = i32::try_from(frame).unwrap_or(i32::MAX);
+            self.v_alarm_state
+                .publish_v_count(frame_count, i32::from(line));
+        }
+
+        Ok(events)
     }
 
     /// Snapshot dos registradores de controle 3D (0x04000330..0x040003FF).
@@ -5422,6 +5434,33 @@ mod tests {
                 & 0x0001,
             0
         );
+    }
+
+    #[test]
+    fn session_publishes_scanline_position_to_initialized_v_alarm_state() {
+        let mut session = GuestMemorySession::new(32, 16);
+
+        // Display timing may advance before OS_InitVAlarm, but an unavailable
+        // VAlarm subsystem must keep its power-on snapshot untouched.
+        session
+            .update_display_timing(3, 27, 0)
+            .expect("publicar scanline antes de inicializar VAlarm");
+        assert!(!session.v_alarm_is_available());
+        assert_eq!(session.v_alarm_state().frame_count(), 0);
+        assert_eq!(session.v_alarm_state().previous_v_count(), 0);
+
+        assert!(session.initialize_v_alarm_once());
+        session
+            .update_display_timing(3, 27, 0)
+            .expect("publicar frame/VCOUNT após inicializar VAlarm");
+        assert_eq!(session.v_alarm_state().frame_count(), 3);
+        assert_eq!(session.v_alarm_state().previous_v_count(), 27);
+
+        session
+            .update_display_timing(4, 192, 0)
+            .expect("publicar entrada em VBlank");
+        assert_eq!(session.v_alarm_state().frame_count(), 4);
+        assert_eq!(session.v_alarm_state().previous_v_count(), 192);
     }
 
     #[test]
