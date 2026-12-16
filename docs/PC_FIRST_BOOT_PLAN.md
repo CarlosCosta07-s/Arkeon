@@ -1,6 +1,6 @@
 # Plano PC-first: primeiro boot visual de Pokémon Platinum
 
-**Data de revisão:** 15/12/2026  
+**Data de revisão:** 16/12/2026  
 **Alvo imediato:** Windows x64. Linux x64 permanece no escopo PC, mas a primeira validação interativa será Windows. Android não será ampliado enquanto o caminho PC não estiver conectado.
 
 ## Objetivo
@@ -13,7 +13,7 @@ Abrir o Arkeon no PC, selecionar uma cópia local suportada de Pokémon Platinum
 | --- | --- | --- |
 | Janela PC | `WindowHost` usa Winit e administra janela, resize, foco e eventos de entrada. | Integrar o ciclo da janela ao runtime persistente de jogo. |
 | Apresentação GPU | `WgpuPresenter` recebe uploads RGBA8, mantém staging/textura e apresenta o canvas. | Alimentar o presenter com frames do jogo real e validar em execução Windows. |
-| Submissão de frames | `HostRenderHandle` aceita `PresentedFrame`; `PlatinumFrameHostSession` tem um caminho de composição e submissão. | Chamar esse caminho no ciclo real de VBlank/IRQ, não somente em fixtures. |
+| Submissão de frames | `HostRenderHandle` aceita `PresentedFrame`; `PlatinumFrameHostSession` tem um caminho de composição e submissão. | Chamar esse caminho no ciclo real de VBlank/IRQ, não somente em fixtures. |\n| Temporização do display | `ScanlineClock` agora alimenta o `IdleFramePump`: inicializa DISPSTAT/VCOUNT e atualiza a linha em HBlank e no início de cada scanline; as IRQs são despachadas após o retorno do hook. | Validar com NitroMain real, conferir enables DISPSTAT e medir jitter/CPU do waiter nas plataformas. |
 | Motores 2D/3D | Componentes genéricos MIT selecionados do Eidos compilam no crate `arkeon-eidos-native`; bridges consomem estado guest de Platinum. | Validar cenas reais e fechar os estados/opcodes ainda ausentes. |
 | Áudio | `NitroFsRuntime::read_rom_file_by_path` lê arquivos do ROM com limite explícito; `read_platinum_sound_archive` localiza o caminho NitroFS original `data/sound/pl_sound_data.sdat` e devolve um buffer próprio. `PlatinumAudioRuntime::new` valida/indexa SDAT/INFO uma vez por sessão; cada início de sequência reutiliza essas tabelas. SDL3 envia PCM e o relógio por VBlank distribui 547/548 frames sem deriva. Os símbolos C host `SoundSystem_Init/Tick` agora encaminham para a sessão TLS; `--run-sound-system-init` exercita o SDAT real e `GROUP_GLOBAL`. | Substituir a preparação parcial do grupo pelo heap/archive/player e driver NNS reais; ligar os comandos de reprodução/efeitos ao loop de Platinum. |
 | Código de jogo | `NitroMain` e `InitSystem` originais estão disponíveis no build host; `InitSystem` já é chamado pelo caminho de diagnóstico. | Fechar símbolos e dependências do fluxo, manter o runtime persistente e chamar NitroMain de verdade. |
@@ -100,18 +100,10 @@ Compilar `NitroMain` não significa executá-lo. Executar `InitSystem` em um dia
 A fonte de jogo permanece em `external/pokeplatinum`, obtida pela revisão e pelos termos documentados em `docs/UPSTREAM_ATTRIBUTION.md`. ROM, firmware, saves e dados extraídos permanecem no ambiente local do usuário.
 
 
-## Incremento de 15/12/2026 — prova de link isolada de NitroMain
+## Incremento de 15/12/2026 — prova de símbolo de entrada NitroMain
 
-Foi acrescentado o binário opt-in `arkeon-nitromain-link-probe`, ativado somente pela feature `nitromain-link-probe`. Ele referencia o endereço C de `NitroMain` e mantém referências a raízes dos crates de runtime para que o linker considere as bibliotecas nativas relevantes. Nenhuma dessas funções é chamada. O binário não abre janela, não carrega ROM, não cria SaveData e não inicia threads de jogo.
+O binário opt-in `arkeon-nitromain-link-probe` referencia o endereço C de `NitroMain` e verifica que o símbolo pode ser resolvido pelo linker host. O alvo não executa a função, não cria sessão de jogo, não abre janela e não carrega ROM/save.
 
-A CI Windows/Linux executa:
+Em 16/12/2026 o probe foi estreitado para seu escopo correto: ele não referencia mais `GameRuntime::new` nem `reset_unit_globals_for_machine_reset` como roots artificiais. Essas referências puxavam membros de overlays sem closure completa e transformavam uma prova de símbolo de entrada em uma tentativa de linkar partes adicionais da aplicação. A closure de relocações continua sendo reportada separadamente por `scripts/audit_nitromain_symbols.sh`; o teste de símbolo não declara que SaveData, GX, áudio, aplicações ou overlays estejam completos.
 
-```sh
-cargo run --locked -p arkeon --features nitromain-link-probe --bin arkeon-nitromain-link-probe
-```
-
-O objetivo é verificar se o linker do executável host resolve os símbolos estáticos necessários para incluir o objeto de entrada, complementando a auditoria de relocações de primeiro nível. Uma falha deve expor os símbolos não resolvidos; não deve ser contornada com stubs que simulem sucesso. A prova não percorre automaticamente tabelas de callbacks carregadas em runtime, não demonstra que os overlays estão disponíveis e não executa `NitroMain`.
-
-**Critério de leitura:** link bem-sucedido significa somente que este alvo de diagnóstico foi ligado. Não significa que `NitroMain` foi executado, que o loop `OS_WaitIrq` funciona, que SaveData/áudio/aplicações estão completos ou que a tela de título foi alcançada.
-
-Referência funcional consultada nesta retomada: `Project-Holon/eidos` `main` em `c2624cf264163c4746adf4f370f443485cc692a9` (10/12/2026), em especial `docs/boot.md` e `docs/runtime.md`. O Eidos descreve o link do entrypoint original e um loop em que a espera por IRQ/VBlank dirige o próprio loop do jogo; esta etapa do Arkeon acrescenta apenas uma prova de link, sem importar código de gameplay ou substituir a arquitetura atual.
+**Critério de leitura:** link bem-sucedido significa somente que o símbolo `NitroMain` foi resolvido nesse executável de diagnóstico. Não significa que a função foi executada, que `OS_WaitIrq` funciona, que o fluxo de SaveData/áudio/aplicações está completo ou que a tela de título foi alcançada.
