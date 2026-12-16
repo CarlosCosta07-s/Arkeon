@@ -41,7 +41,7 @@ O handle `OsThreadIdlePump` controla o encerramento da thread host.
 
 `DsDisplayMemory::update_scanline_timing` atualiza o DISPSTAT/VCOUNT do engine principal a partir de uma posição validada. `GuestMemorySession::update_display_timing` expõe esse estado pela sessão e `GameRuntime::update_platinum_display_timing` transforma as bordas com enable ativo em pedidos IF. A função de runtime não chama handlers: o dispatcher continua responsável por tomar os pedidos depois do retorno do halt hook.
 
-Esse caminho agora é chamado pelo `IdleFramePump` em cada deadline. O relógio percorre HBlank e início de linha em ordem, recupera bordas em atraso e reancora depois de pausas longas. Ainda não foi validado com NitroMain real; não se deve declarar HBlank/VCOUNT funcionais no boot até conferir os enables DISPSTAT e medir as IRQs em execução.
+Esse caminho agora é chamado pelo `IdleFramePump` em cada deadline enquanto a thread Nitro Idle possui o run token. O relógio percorre HBlank e início de linha em ordem, recupera bordas em atraso e reancora depois de pausas longas. Isso significa que o produtor temporal ainda fica parado quando uma thread de jogo conserva o token sem ceder ao Idle; um produtor independente é necessário para modelar o display continuamente enquanto NitroMain executa. Ainda não foi validado com NitroMain real; não se deve declarar HBlank/VCOUNT funcionais no boot até conferir os enables DISPSTAT e medir as IRQs em execução.
 
 ### Timer 3
 
@@ -66,8 +66,17 @@ O objetivo desta etapa é estabelecer o caminho de execução do host de forma t
 
 No Windows, `IdleFramePump::start` seleciona `WindowsHighResolutionFrameWaiter`. O waiter cria um waitable timer uma vez, reutiliza o mesmo HANDLE em cada deadline e o fecha no teardown. Se a API high-resolution não existir, tenta um waitable timer comum; se a criação/configuração falhar, usa `thread::sleep`.
 
-Linux e Android ainda usam `ThreadSleepFrameWaiter`. Isso é suficiente para compilar e exercitar o fluxo, mas não é uma base adequada para afirmar precisão de scanline. Um waiter nativo por plataforma e medições de jitter/CPU permanecem obrigatórios antes do primeiro boot.
+No Linux e Android, `IdleFramePump::start` seleciona `PosixMonotonicFrameWaiter`. Ele usa `clock_gettime(CLOCK_MONOTONIC)` e `clock_nanosleep` com `TIMER_ABSTIME`, repetindo `EINTR` com o mesmo deadline; `thread::sleep` é fallback em erro. Os testes unitários cobrem a aritmética de deadline, mas não medem jitter, precisão ou consumo do sistema.
+
+Esses waiters melhoram a espera por deadline dentro do pump; não fazem o pump rodar enquanto o scheduler mantém uma thread guest diferente de Idle como corrente. A temporização sub-frame também não equivale à precisão do hardware DS até haver medições em cada plataforma.
 
 ### Snapshot VAlarm
 
 Depois que `OS_InitVAlarm` inicializa o subsistema de uma sessão, cada chamada válida de `GuestMemorySession::update_display_timing` também publica o índice de frame e o VCOUNT no snapshot VAlarm dessa mesma sessão. Antes da inicialização, as atualizações do display não alteram o estado VAlarm. Isso prepara a referência de tempo para um agendador futuro, mas ainda não há fila de callbacks VAlarm nem implementação de `OS_SetVAlarm`/cancelamento; portanto não se deve tratar a sincronização do snapshot como alarmes verticais funcionais.
+
+
+### Entrega IRQ nos pontos seguros do guest
+
+Os pedidos IF produzidos pelo pump podem agora ser tomados também quando o guest sai de uma seção com IRQs mascaradas ou habilita uma fonte: `OS_RestoreInterrupts`, `OS_EnableInterrupts`, `OS_EnableIrq`, `OS_RestoreIrq`, `OS_EnableIrqMask` e `OS_SetIrqMask` chamam o dispatcher de ponto seguro. O dispatcher exige CPSR IRQ desmascarado, IME habilitado e IE da fonte; executa os handlers C registrados e só depois publica as flags C/acorda waiters. Um guard TLS impede reentrada durante um handler. Se IRQ18 ainda usa o handler vazio default, ela permanece pendente para o fallback PXI do `GameRuntime`.
+
+Esse caminho só entrega pedidos que já estejam latched. Não cria bordas temporais novas enquanto NitroMain está executando. O produtor scanline independente do token Idle ainda é trabalho pendente.
