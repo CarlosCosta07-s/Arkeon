@@ -692,7 +692,30 @@ fn inspect_cartridge(
             println!("Lendo data/sound/pl_sound_data.sdat do NitroFS do cartucho...");
             let sdat_bytes = read_platinum_sound_archive(&nitro_fs)?;
             let mut audio_runtime = PlatinumAudioRuntime::new(&sdat_bytes, 32_768)?;
-            let group_resources = audio_runtime.initialize_sound_system()?;
+            let global_group = audio_runtime
+                .group_index_by_name("GROUP_GLOBAL")
+                .ok_or_else(|| std::io::Error::other("GROUP_GLOBAL não existe no bloco SYMB."))?;
+            let (init_status, tick_status) = {
+                let _audio_binding = bind_platinum_audio_runtime(&mut audio_runtime);
+                let init_status = invoke_sound_system_init_through_c_shim();
+                if init_status != SOUND_SYSTEM_HOST_STATUS_OK {
+                    return Err(std::io::Error::other(format!(
+                        "SoundSystem_Init host falhou com status {init_status}."
+                    ))
+                    .into());
+                }
+                let tick_status = invoke_sound_system_tick_through_c_shim();
+                (init_status, tick_status)
+            };
+            if tick_status != SOUND_SYSTEM_HOST_STATUS_OK {
+                return Err(std::io::Error::other(format!(
+                    "SoundSystem_Tick host falhou com status {tick_status}."
+                ))
+                .into());
+            }
+            let group_resources = audio_runtime
+                .prepared_group_resource_count(usize::from(global_group))
+                .ok_or_else(|| std::io::Error::other("GROUP_GLOBAL não foi retido pelo runtime."))?;
 
             let sequence_index = audio_runtime
                 .sequence_index_by_name(&sequence_name)
