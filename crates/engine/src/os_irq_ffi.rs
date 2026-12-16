@@ -833,7 +833,10 @@ mod tests {
 
         super::OS_EnableIrqMask(mask.bits());
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
-        assert_eq!(super::pending_host_irq_requests().intersection(mask), IrqMask::new(0));
+        assert_eq!(
+            super::pending_host_irq_requests().intersection(mask),
+            IrqMask::new(0)
+        );
 
         super::OS_SetIrqFunction(mask.bits(), None);
         super::clear_host_irq_check_flags(mask).unwrap();
