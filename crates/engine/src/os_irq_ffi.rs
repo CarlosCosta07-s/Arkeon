@@ -30,6 +30,8 @@ thread_local! {
     static HOST_CPSR_IRQ_MASKED: Cell<u32> = const { Cell::new(0) };
     /// Impede reentrada quando um handler altera IE/IME ou restaura CPSR.
     static HOST_IRQ_DISPATCHING: Cell<bool> = const { Cell::new(false) };
+    /// Adia o handoff até que todos os callbacks da IRQ tenham retornado.
+    static HOST_IRQ_WAKE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// C-compatible IRQ handler signature used by the NitroSDK.
@@ -117,6 +119,9 @@ pub fn dispatch_host_irq(mask: IrqMask) -> IrqMask {
     }
 
     let active_bits = mask.bits() & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire);
+    let Some(_guard) = HostIrqDispatchGuard::enter() else {
+        return IrqMask::new(0);
+    };
     dispatch_enabled_irq_bits(active_bits)
 }
 
@@ -160,6 +165,10 @@ impl HostIrqDispatchGuard {
 impl Drop for HostIrqDispatchGuard {
     fn drop(&mut self) {
         HOST_IRQ_DISPATCHING.with(|dispatching| dispatching.set(false));
+        let wake_pending = HOST_IRQ_WAKE_PENDING.with(|pending| pending.replace(false));
+        if wake_pending && OsThreadHostRuntime::wake_bound_current_wait_queue().is_err() {
+            INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -232,10 +241,6 @@ fn dispatch_pending_guest_safe_point() {
     if signal_host_irq_check_flag(delivered).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
-    drop(_guard);
-    if OsThreadHostRuntime::wake_bound_current_wait_queue().is_err() {
-        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
-    }
 }
 
 /// Delivers one VBlank through the logical host IE/IME configuration.
@@ -250,6 +255,9 @@ pub fn dispatch_host_vblank() -> bool {
         return false;
     }
 
+    let Some(_guard) = HostIrqDispatchGuard::enter() else {
+        return false;
+    };
     !dispatch_enabled_irq_bits(vblank.bits()).is_empty()
 }
 
@@ -269,12 +277,19 @@ fn host_irq_queue() -> &'static IrqWaitQueue {
 /// entrega parte do idle pump, o wakeup é deferred: a thread idle termina o
 /// dispatcher e cede o run-token ao waiter ao retornar.
 pub fn signal_host_irq_check_flag(mask: IrqMask) -> Result<(), IrqWaitError> {
-    host_irq_queue().signal(mask)?;
+    let queue = host_irq_queue();
+    let pending_before = queue.pending();
+    queue.signal(mask)?;
+    let newly_pending = mask.bits() & !pending_before.bits();
+    if newly_pending == 0 {
+        return Ok(());
+    }
 
     // Handler callbacks may themselves publish check flags. Do not transfer
-    // the Nitro run-token in the middle of the IRQ dispatcher; the outer
-    // dispatcher performs one handoff after every callback has returned.
+    // the Nitro run-token in the middle of the IRQ dispatcher; the guard
+    // performs a single scheduler handoff after all callbacks have returned.
     if HOST_IRQ_DISPATCHING.with(Cell::get) {
+        HOST_IRQ_WAKE_PENDING.with(|pending| pending.set(true));
         return Ok(());
     }
 
@@ -561,6 +576,8 @@ pub(crate) fn reset_host_irq_state_for_machine_reset() {
     INVALID_CALLS.store(0, Ordering::Release);
     ARM7_PEER_SERVICE_ERRORS.store(0, Ordering::Release);
     HOST_CPSR_IRQ_MASKED.with(|state| state.set(0));
+    HOST_IRQ_DISPATCHING.with(|state| state.set(false));
+    HOST_IRQ_WAKE_PENDING.with(|state| state.set(false));
 }
 
 /// Registers a C handler for every interrupt source selected in the mask.
