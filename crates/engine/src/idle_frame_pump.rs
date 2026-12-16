@@ -295,7 +295,6 @@ fn display_clock_worker_loop<C: IdleFrameCallbacks>(
                         },
                     )
                     .expect("máscara VBlank validada ao iniciar o pump");
-                wake_idle = true;
             }
 
             let mut state = lock_state(&state);
@@ -527,7 +526,7 @@ mod tests {
     use arkeon_ds_services::{IrqMask, OsThreadHostRuntime};
     use std::sync::Arc;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     #[derive(Debug, Default)]
     struct NoopFrameCallbacks;
@@ -540,6 +539,12 @@ mod tests {
 
     #[test]
     fn display_clock_advances_while_nitro_idle_does_not_own_the_run_token() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let vblank = IrqMask::new(1);
+        crate::os_irq_ffi::clear_host_irq_requests(vblank);
+
         let runtime = Arc::new(GameRuntime::new());
         let threads = OsThreadHostRuntime::new().expect("scheduler Nitro host");
         let (launcher, _) = threads.system_threads().expect("threads de sistema");
@@ -557,7 +562,10 @@ mod tests {
         .expect("worker independente do display");
         assert_eq!(threads.current_thread(), Some(launcher));
 
-        thread::sleep(Duration::from_millis(70));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while runtime.completed_frame_count() < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
 
         assert_eq!(
             threads.current_thread(),
@@ -570,5 +578,6 @@ mod tests {
         );
 
         drop(pump);
+        crate::os_irq_ffi::clear_host_irq_requests(vblank);
     }
 }
