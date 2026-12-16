@@ -67,3 +67,7 @@ O objetivo desta etapa é estabelecer o caminho de execução do host de forma t
 No Windows, `IdleFramePump::start` seleciona `WindowsHighResolutionFrameWaiter`. O waiter cria um waitable timer uma vez, reutiliza o mesmo HANDLE em cada deadline e o fecha no teardown. Se a API high-resolution não existir, tenta um waitable timer comum; se a criação/configuração falhar, usa `thread::sleep`.
 
 Linux e Android ainda usam `ThreadSleepFrameWaiter`. Isso é suficiente para compilar e exercitar o fluxo, mas não é uma base adequada para afirmar precisão de scanline. Um waiter nativo por plataforma e medições de jitter/CPU permanecem obrigatórios antes do primeiro boot.
+
+### Snapshot VAlarm
+
+Depois que `OS_InitVAlarm` inicializa o subsistema de uma sessão, cada chamada válida de `GuestMemorySession::update_display_timing` também publica o índice de frame e o VCOUNT no snapshot VAlarm dessa mesma sessão. Antes da inicialização, as atualizações do display não alteram o estado VAlarm. Isso prepara a referência de tempo para um agendador futuro, mas ainda não há fila de callbacks VAlarm nem implementação de `OS_SetVAlarm`/cancelamento; portanto não se deve tratar a sincronização do snapshot como alarmes verticais funcionais.
