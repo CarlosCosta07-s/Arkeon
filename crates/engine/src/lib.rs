@@ -118,6 +118,9 @@ pub mod vram_exclusive_ffi;
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 pub mod windows_frame_waiter;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[allow(unsafe_code)]
+pub mod posix_frame_waiter;
 
 pub use os_exception_ffi::OsExceptionInitReport;
 pub use platinum_bootstrap::{
