@@ -1158,12 +1158,12 @@ Limite: o pump está conectado ao relógio e aos providers MMIO/IF, mas ainda n�
 - [x] Fazer `IdleFramePump::start` selecionar automaticamente o waiter de alta resolução no Windows; manter `ThreadSleepFrameWaiter` como fallback nas plataformas sem waiter nativo dedicado.
 - [x] Preservar o timer de alta resolução como first-choice e tentar waitable timer comum quando o sistema não oferecer o sinalizador high-resolution.
 - [ ] Confirmar a compilação MSVC e o comportamento real do waiter após a alteração; medir jitter, CPU e taxa de reprogramação em Windows.
-- [ ] Implementar waiter nativo apropriado para Linux e Android; `thread::sleep` não deve ser considerado preciso o bastante para validar IRQ HBlank/VCOUNT.
+- [x] Implementar waiter POSIX para Linux e Android com `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME)`, repetindo `EINTR` sem reiniciar o deadline; `thread::sleep` fica somente como fallback de erro.
 - [ ] Evitar declarar a temporização sub-frame como precisão de hardware até ter medição por plataforma e teste com NitroMain executando.
 
 Referência técnica: API Windows waitable timer (`CreateWaitableTimerExW`, `SetWaitableTimer`, `WaitForSingleObject`). A implementação mantém o HANDLE no objeto do waiter e fecha-o no teardown; não cria um timer a cada borda.
 
-Limite: o pump percorre deadlines DS, mas isso ainda não prova execução real de NitroMain nem precisão adequada do host. A CI verifica apenas compilação/testes; jitter e consumo são métricas de execução que ainda precisam ser coletadas.
+Limite: o pump percorre deadlines DS quando a thread Idle possui o token; isso ainda não prova execução real de NitroMain nem precisão adequada do host. O waiter POSIX usa deadlines absolutos relativos ao relógio monotônico, mas jitter e consumo precisam ser medidos em execução.
 
 
 ## Subetapa 1.66 — sincronização do snapshot VAlarm com VCOUNT (16/12/2026)
@@ -1175,3 +1175,23 @@ Limite: o pump percorre deadlines DS, mas isso ainda não prova execução real 
 - [ ] Validar que a IRQ VCOUNT só acorda o jogo nos limites configurados e que callbacks não executam sob borrow da memória guest nem dentro do produtor MMIO.
 
 Limite: esta subetapa sincroniza somente o snapshot interno `frame_count`/`previous_v_count`. Ela não agenda nem executa callbacks VAlarm, não implementa ainda a ABI de `OS_SetVAlarm` e não comprova o loop de IRQ do NitroMain.
+
+
+## Subetapa 1.67 — entrega de IRQs em pontos seguros do guest (16/12/2026)
+
+- [x] Acrescentar um dispatcher reentrancy-safe para pedidos IF elegíveis quando o guest restaura CPSR IRQs ou habilita/restaura IE/IME (`OS_EnableInterrupts`, `OS_RestoreInterrupts`, `OS_EnableIrq`, `OS_RestoreIrq`, `OS_EnableIrqMask` e `OS_SetIrqMask`).
+- [x] Executar callbacks C registrados antes de publicar as flags de espera e acordar waiters Nitro; preservar a máscara bloqueada por CPSR, IE e IME.
+- [x] Manter IRQ18 pendente no ponto seguro quando a entrada C ainda usa o handler vazio, para que o adaptador PXI do `GameRuntime` conserve a precedência do fallback Rust.
+- [x] Adicionar testes para entrega após restaurar CPSR, habilitar IE e preservação do caminho de fallback PXI; comparar somente os bits da fonte testada porque a fila IF/flags é global e pode conter outras fontes legítimas.
+- [ ] Validar a suíte Linux/Windows após a última correção das fixtures e confirmar os caminhos IE/IME/CPSR em runtime real.
+- [ ] Ligar um produtor de tempo/display independente da thread Idle. Hoje o `IdleFramePump` só avança enquanto o scheduler seleciona Idle; os pontos seguros entregam pedidos já gerados, mas não criam HBlank/VCOUNT enquanto uma thread de jogo executa continuamente.
+
+Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa preempção arbitrária de código guest, não cria um clock de display assíncrono e não comprova a execução de `NitroMain`.
+
+## Subetapa 1.68 — waiter POSIX monotônico (16/12/2026)
+
+- [x] Adicionar `PosixMonotonicFrameWaiter` para Linux/Android usando `clock_gettime(CLOCK_MONOTONIC)` e `clock_nanosleep(..., TIMER_ABSTIME, ...)`.
+- [x] Repetir `EINTR` com o mesmo deadline absoluto e usar `thread::sleep` somente quando a API retornar erro ou o deadline não puder ser representado.
+- [x] Incluir testes de normalização de nanossegundos, precisão subsegundo e overflow de `time_t`.
+- [ ] Confirmar build Linux e cross-build Android ARM64 na CI da revisão atual.
+- [ ] Medir jitter e consumo em hardware/host reais; deadline absoluto reduz deriva de espera, mas não transforma o escalonador POSIX em relógio de scanline físico.
