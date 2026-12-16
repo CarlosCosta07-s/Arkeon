@@ -849,7 +849,6 @@ mod tests {
         );
 
         drop(dispatch_guard);
-        OsThreadHostRuntime::wake_bound_current_wait_queue().unwrap();
         assert!(completed.load(Ordering::Acquire));
         task.join().unwrap();
         clear_host_irq_check_flags(mask).unwrap();
