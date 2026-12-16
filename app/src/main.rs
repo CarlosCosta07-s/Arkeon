@@ -10,6 +10,9 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use arkeon_cartridge::{
     CartridgeVerdict, NarcArchive, NcgrFile, NclrFile, NitroFs, NitroResourceFile,
@@ -17,11 +20,12 @@ use arkeon_cartridge::{
     PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END, PLATINUM_SDK_TS_MAIN_RAM_START, assess_platinum_image,
     decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
 };
-use arkeon_ds_services::BackupFlashType;
+use arkeon_ds_services::{BackupFlashType, IrqMask};
 use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
 use arkeon_engine::backup_flash_session::BackupFlashFileSession;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
+use arkeon_engine::idle_frame_pump::{IdleFrameCallbacks, IdleFramePump};
 use arkeon_engine::platinum_audio_native_ffi::{
     SOUND_SYSTEM_HOST_STATUS_OK, bind_platinum_audio_runtime,
     invoke_sound_system_init_through_c_shim, invoke_sound_system_tick_through_c_shim,
@@ -83,6 +87,85 @@ impl Drop for HostArenaResetGuard {
             unsafe { Arkeon_ResetHostArenas() };
         }
     }
+}
+
+/// Callbacks vazios para medir DISPSTAT/VCOUNT sem fingir que há gameplay ou pixels reais.
+#[derive(Debug, Default)]
+struct BootClockProbeCallbacks;
+
+impl IdleFrameCallbacks for BootClockProbeCallbacks {
+    fn begin_frame(&mut self, _frame_number: u64) {}
+    fn commit_vblank(&mut self, _frame_number: u64) {}
+    fn render(&mut self, _frame_number: u64) {}
+}
+
+/// Executa o worker de display sobre o scheduler e a sessão ARM9 reais de InitSystem.
+///
+/// O probe termina antes de NitroMain/InitApplication; sua saída valida apenas
+/// que o relógio atualiza a memória guest e o contador de frames sem token Idle.
+fn run_guest_display_clock_probe(
+    runtime: GameRuntime,
+) -> Result<GameRuntime, Box<dyn std::error::Error>> {
+    let (threads, wait_queue) = {
+        let guest = runtime
+            .platinum_guest_session()
+            .ok_or_else(|| std::io::Error::other("sessão ARM9 ausente para o display clock"))?;
+        let memory = guest.memory();
+        let threads = memory
+            .os_thread_host_runtime()
+            .ok_or_else(|| std::io::Error::other("OS_InitThread não criou o scheduler host"))?;
+        let wait_queue = memory
+            .os_irq_wait_queue()
+            .ok_or_else(|| std::io::Error::other("fila IRQ Nitro não foi inicializada"))?;
+        (threads, wait_queue)
+    };
+
+    let runtime = Arc::new(runtime);
+    let pump = IdleFramePump::start(
+        Arc::clone(&runtime),
+        &threads,
+        wait_queue,
+        IrqMask::new(1),
+        BootClockProbeCallbacks,
+    )?;
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while pump.issued_frames() < 2 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    let issued_frames = pump.issued_frames();
+    drop(pump);
+
+    if issued_frames < 2 {
+        return Err(std::io::Error::other(format!(
+            "display clock só confirmou {issued_frames} frames em 2 segundos"
+        ))
+        .into());
+    }
+
+    let mut runtime = Arc::try_unwrap(runtime)
+        .map_err(|_| std::io::Error::other("workers do display retiveram GameRuntime após teardown"))?;
+    let guest = runtime
+        .platinum_guest_session()
+        .ok_or_else(|| std::io::Error::other("sessão ARM9 foi removida durante o display probe"))?;
+    let memory = guest.memory();
+    let dispstat = memory.read_u16_le(
+        GuestMemoryDomain::Arm9,
+        GuestAddress::new(0x0400_0004),
+    )?;
+    let vcount = memory.read_u16_le(
+        GuestMemoryDomain::Arm9,
+        GuestAddress::new(0x0400_0006),
+    )?;
+
+    println!(
+        "Display clock na sessão ARM9: {issued_frames} frames; VCOUNT={vcount}; DISPSTAT={dispstat:#06x}."
+    );
+    println!(
+        "Probe sem gameplay: callbacks de commit/render vazios; NitroMain e pixels reais ainda não foram executados."
+    );
+
+    Ok(runtime)
 }
 
 fn main() -> ExitCode {
@@ -599,6 +682,9 @@ fn inspect_cartridge(
                 rtc.weekday,
                 rtc.timestamp
             );
+
+            println!("Validando o relógio de display na sessão ARM9 persistente...");
+            runtime = run_guest_display_clock_probe(runtime)?;
             println!("Prefixo de hardware de NitroMain validado até InitRTC.");
             println!(
                 "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
