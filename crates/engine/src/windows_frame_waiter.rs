@@ -102,9 +102,6 @@ impl FrameWaiter for WindowsHighResolutionFrameWaiter {
                 .timer
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let Some(handle) = *timer else {
-                false
-            };
             if let Some(handle) = *timer {
                 let handle = handle as HANDLE;
                 // O timer é one-shot e fica associado ao waiter. O lock garante
