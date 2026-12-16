@@ -144,7 +144,7 @@ impl PlatinumFrameRenderQueue {
             return Ok(None);
         }
 
-        let mut rendered: Result<PlatinumFrameHostOutput, String> = self
+        let rendered: Result<PlatinumFrameHostOutput, String> = self
             .runtime
             .with_platinum_guest_memory_mut(|guest| match self.output.as_ref() {
                 Some(output) => self.frame_host.render_configured_and_submit(
@@ -158,11 +158,10 @@ impl PlatinumFrameRenderQueue {
                     .render_configured(guest, &self.settings, self.request),
             })
             .map_err(|error| format!("sessão guest Platinum no frame {frame_number}: {error}"))?;
-        let output = rendered
-            .as_mut()
-            .map(|_| ())
-            .map_err(|error| format!("composição/apresentação Platinum no frame {frame_number}: {error}"));
-        if let Err(error) = output {
+
+        if let Err(error) = rendered {
+            let error =
+                format!("composição/apresentação Platinum no frame {frame_number}: {error}");
             self.last_render_error = Some(error.clone());
             return Err(error);
         }
@@ -200,6 +199,7 @@ impl PlatinumFrameRenderQueue {
 mod tests {
     use super::PlatinumFrameRenderQueue;
     use arkeon_engine::GameRuntime;
+    use arkeon_engine::idle_frame_pump::IdleFrameCallbacks;
     use arkeon_engine::battle_remaster::{BattleFormat, BattleUiPage};
     use arkeon_engine::settings::ApplicationSettings;
     use arkeon_engine::unified_view::PlatinumScene;
