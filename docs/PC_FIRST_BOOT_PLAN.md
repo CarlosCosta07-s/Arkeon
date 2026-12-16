@@ -117,3 +117,10 @@ O grafo de relocações diretas alcançável a partir de `NitroMain` contém 13 
 `IdleFramePump` foi dividido em dois contextos host: `arkeon-display-clock` percorre HBlank/início de scanline, atualiza DISPSTAT/VCOUNT, publica commit/render no início de VBlank e latcheia pedidos IF; o hook Nitro Idle espera por `IdleWakeSignal` e chama o dispatcher somente depois que recebe o token. O worker temporal não executa handlers C nem avança gameplay. Pontos seguros (`OS_Enable/RestoreInterrupts`, IE e IME) também tomam pedidos pendentes quando o guest está executando e permite IRQ.
 
 O comando `--run-init-system` agora inicia o pump sobre o scheduler e a fila IRQ da própria sessão ARM9 que acabou de executar InitSystem/InitRTC; aguarda dois frames e lê DISPSTAT/VCOUNT antes de encerrar os workers. Esse probe usa callbacks de frame vazios e não é o proprietário de uma sessão interativa nem abre a janela do jogo. O próximo passo é manter o pump junto do host de janela e conectar essa sessão persistente ao loop original. O diagnóstico não executa `NitroMain`, não alcança `InitApplication`/overlays e não conta como primeiro boot.
+
+
+## Incremento de 16/12/2026 — bridge do compositor ao guest persistente
+
+O engine expõe `GameRuntime::with_platinum_guest_memory_mut`: o consumidor host recebe acesso mutável exclusivo à `GuestMemorySession` retida pelo runtime durante uma closure curta. No `arkeon-platform-host`, `PlatinumIdleFrameCallbacks` usa essa fronteira para drenar GX, chamar `PlatinumFrameHostSession::render_configured` ou `render_configured_and_submit` e, opcionalmente, publicar RGBA pelo `HostRenderHandle`. A cena e o orçamento GX vêm de um `PlatinumFrameHostRequest` fornecido pelo frontend; o adaptador não supõe que `InitApplication` tenha escolhido Field/Battle e não inventa gameplay.
+
+**Estado:** a ponte de render está compilada em princípio/testada pela CI; ainda falta instanciá-la no `window_host` com o mesmo runtime, configurar entrada e conectar a evolução da cena ao loop Nitro original. Ela não executa `NitroMain` nem comprova pixels de Platinum no frontend.
