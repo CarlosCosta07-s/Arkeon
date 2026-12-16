@@ -1,6 +1,6 @@
-# Diagnóstico de link de NitroMain
+# Diagnóstico de link do símbolo NitroMain
 
-Este alvo confirma que o símbolo original de entrada de Platinum pode ser resolvido pelo linker host junto às bibliotecas nativas que o Arkeon inclui no diagnóstico.
+Este alvo verifica se o símbolo original de entrada de Platinum está disponível no link do host. Ele força a inclusão da unidade que exporta `NitroMain`, sem executar a função.
 
 ## Execução
 
@@ -10,18 +10,15 @@ cargo run --locked -p arkeon --features nitromain-link-probe --bin arkeon-nitrom
 
 O alvo é executado na CI Windows x64 e Linux x64. Não exige ROM, save, firmware ou dados extraídos.
 
-## O que o alvo faz
+## Escopo do alvo
 
-- Referencia o endereço do símbolo C `NitroMain`, forçando a inclusão do objeto nativo que o exporta.
-- Mantém referências a `GameRuntime::new` e à rotina de reset de globais Platinum para colocar os crates provedores no grafo de link.
-- Confere que o endereço resolvido não é nulo e termina.
+- Referencia o endereço do símbolo C `NitroMain` e verifica que ele não é nulo.
+- Mantém o teste restrito ao símbolo de entrada e às seções de link necessárias para resolvê-lo.
+- Não adiciona roots artificiais para `GameRuntime::new` ou para o reset completo de globais. Esses roots puxam membros adicionais dos arquivos estáticos, inclusive overlays cuja closure ainda não está pronta, e confundem a verificação do entrypoint com o link de toda a aplicação.
+- Não chama `NitroMain`, não cria sessão de jogo, não inicializa SaveData, não inicia threads e não abre janela.
 
-## O que ele não faz
+## O que este resultado não comprova
 
-- Não chama `NitroMain` nem qualquer inicializador do jogo.
-- Não cria nem inicia uma sessão `GameRuntime`.
-- Não carrega ROM, NitroFS, SaveData ou overlays.
-- Não testa ponteiros de função dinâmicos, callbacks instalados em runtime, ABI de cada chamada ou a closure completa de módulos carregados posteriormente.
-- Não comprova VBlank, `OS_WaitIrq`, geração de frames, áudio ou tela de título.
+Um link bem-sucedido confirma somente que o símbolo de entrada está disponível para o host. Não comprova a closure transitiva de SaveData, áudio, aplicações ou overlays; tampouco comprova VBlank, `OS_WaitIrq`, geração de frames ou tela de título.
 
-Uma falha de link deve ser investigada e corrigida na implementação real do serviço/provedor. Não adicionar stubs que retornem sucesso apenas para fazer este diagnóstico passar.
+A análise separada de relocações alcançáveis a partir de `NitroMain` permanece em `scripts/audit_nitromain_symbols.sh`. Referências ainda sem provider devem ser implementadas com contratos reais e testes; não devem ser escondidas por stubs que retornem sucesso.
