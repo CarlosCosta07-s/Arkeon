@@ -1132,3 +1132,21 @@ Limite: esses providers fazem leitura/escrita C ABI dos registradores. Não cria
 Referências: clock do sistema e geometria de frame de `frame_clock.rs`; [GBATEK — Nintendo DS Technical Info](https://mgba-emu.github.io/gbatek/) para DISPSTAT, VCOUNT, LYC e as fases de blanking. O código Arkeon é próprio; nenhum código de SDK ou de outro port foi incorporado nesta etapa.
 
 Limite: o relógio e os providers MMIO/IF são testáveis, mas a fonte temporal ainda não chama essa API automaticamente. O `IdleFramePump` não gera HBlank/VCount por conta própria, e o fade original ainda não é funcional.
+
+
+## Subetapa 1.64 — pump temporal de HBlank/VCOUNT no Nitro idle (16/12/2026)
+
+- [x] Acrescentar `ScanlineClock::next_deadline_after`: a sequência de deadlines segue a borda anterior em vez de recalcular pela hora em que o waiter acordou, preservando HBlank e início de linha mesmo após pequenos atrasos.
+- [x] Ligar o `IdleFramePump` ao clock DS: a primeira amostra inicializa VCOUNT/DISPSTAT na linha 0; o pump então processa HBlank (ciclo 1606) e início de cada scanline em ordem.
+- [x] Atualizar `GameRuntime::update_platinum_display_timing` em cada borda e deixar o dispatcher entregar os pedidos IF somente depois do retorno do halt hook.
+- [x] No início da linha 192, confirmar e renderizar o frame; com sessão ARM9 ativa, o bit de enable em DISPSTAT controla o pedido VBlank, sem levantar uma IRQ sintética duplicada.
+- [x] Preservar o caminho de fallback VBlank quando não há sessão guest anexada.
+- [x] Detectar atrasos maiores que quatro frames e reancorar o relógio no próximo frame lógico, evitando reproduzir uma fila ilimitada de bordas antigas após suspensão/pausa do host.
+- [x] Adicionar testes de sequência HBlank → início de linha → HBlank e rollover da linha 262 para o frame seguinte; adicionar teste do publicador de frame sem IF sintética.
+- [ ] Confirmar em sessão real que NitroMain habilita DISPSTAT corretamente e que handlers HBlank/VCOUNT/VBlank são atendidos sem starvation.
+- [ ] Medir jitter/CPU do waiter nas plataformas Windows, Linux e Android; otimizar o waiter por plataforma antes de declarar temporização de hardware pronta.
+- [ ] Integrar VAlarm e somente depois ativar os callbacks originais de `hardware_window.c`/`screen_fade.c`.
+
+Referências de arquitetura: `Project-Holon/eidos` `main` em `c2624cf264163c4746adf4f370f443485cc692a9`, especialmente `docs/runtime.md` (o jogo conserva o loop NitroMain e o host entrega IRQ após sair do hook idle); implementação e contratos Platinum seguem a revisão fixada de `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01`. Nenhum código/asset de jogo foi importado nesta subetapa.
+
+Limite: o pump está conectado ao relógio e aos providers MMIO/IF, mas ainda não foi validado com NitroMain executando. O waiter padrão usa `thread::sleep`; a precisão/jitter e o custo de processar duas bordas por scanline precisam de medição real. Isso não representa boot visual nem confirma tela de título.
