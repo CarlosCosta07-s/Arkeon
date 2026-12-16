@@ -86,10 +86,7 @@ impl std::fmt::Debug for PlatinumFrameRenderQueue {
             .field("request", &self.request)
             .field("has_presenter", &self.output.is_some())
             .field("last_rendered_frame", &self.last_rendered_frame)
-            .field(
-                "pending_frame",
-                &self.pending_frame.load(Ordering::Acquire),
-            )
+            .field("pending_frame", &self.pending_frame.load(Ordering::Acquire))
             .finish_non_exhaustive()
     }
 }
@@ -196,8 +193,8 @@ impl PlatinumFrameRenderQueue {
 mod tests {
     use super::PlatinumFrameRenderQueue;
     use arkeon_engine::GameRuntime;
-    use arkeon_engine::idle_frame_pump::IdleFrameCallbacks;
     use arkeon_engine::battle_remaster::{BattleFormat, BattleUiPage};
+    use arkeon_engine::idle_frame_pump::IdleFrameCallbacks;
     use arkeon_engine::settings::ApplicationSettings;
     use arkeon_engine::unified_view::PlatinumScene;
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
