@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn next_deadline_after_preserves_every_edge_without_sampling_late_time() {
-        let clock = ScanlineClock::new(10_000);
+        let mut clock = ScanlineClock::new(10_000);
         let first_hblank = clock.next_deadline(10_000).unwrap();
         let first_line_start = clock.next_deadline_after(first_hblank).unwrap();
         let second_hblank = clock.next_deadline_after(first_line_start).unwrap();
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn next_deadline_after_rolls_from_final_line_into_next_frame() {
-        let clock = ScanlineClock::new(0);
+        let mut clock = ScanlineClock::new(0);
         let last_hblank_cycle =
             (SCANLINES_PER_FRAME - 1) * CYCLES_PER_SCANLINE + HBLANK_START_CYCLE;
         let mut deadline = clock
