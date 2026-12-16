@@ -1376,6 +1376,33 @@ impl GameRuntime {
         Ok(frame)
     }
 
+    /// Conclui o frame quando o provider de DISPSTAT já publicou a borda VBlank.
+    ///
+    /// Diferentemente de `prepare_vblank_after_render`, este caminho não cria
+    /// um pedido IF sintético: `update_platinum_display_timing` é a única fonte
+    /// de HBlank/VBlank/VCount quando há uma sessão guest ativa. Assim o bit IF
+    /// depende dos enables reais de DISPSTAT. O dispatcher continua sendo
+    /// chamado somente depois que o halt hook retorna.
+    pub fn complete_display_frame_after_render(
+        &self,
+        commit: impl FnOnce(u64),
+        render: impl FnOnce(u64),
+    ) -> u64 {
+        let next_frame = self.lock_frame_clock().frame().saturating_add(1);
+
+        self.publish_ds_input_frame(next_frame);
+        commit(next_frame);
+
+        let (frame, tick) = {
+            let mut clock = self.lock_frame_clock();
+            clock.advance_frame();
+            (clock.frame(), clock.tick())
+        };
+        self.vblank_service.publish(frame, tick);
+        render(frame);
+        frame
+    }
+
     /// Instala o roteador compartilhado entre o adaptador host e o runtime.
     ///
     /// O roteador é opcional: sem ele, GuestMemorySession mantém o contrato
@@ -2505,6 +2532,38 @@ mod tests {
         assert_eq!(frame, 1);
         assert_eq!(events.into_inner(), vec!["commit", "render"]);
         assert!(os_irq_ffi::pending_host_irq_requests().intersects(vblank));
+        os_irq_ffi::clear_host_irq_requests(vblank);
+    }
+
+    #[test]
+    fn display_timed_frame_does_not_synthesize_a_vblank_irq() {
+        use std::cell::RefCell;
+
+        let runtime = GameRuntime::new();
+        let vblank = IrqMask::new(os_irq_ffi::OS_IE_V_BLANK);
+        os_irq_ffi::clear_host_irq_requests(vblank);
+        let events = RefCell::new(Vec::new());
+
+        let frame = runtime.complete_display_frame_after_render(
+            |number| {
+                assert_eq!(number, 1);
+                assert_eq!(runtime.completed_frame_count(), 0);
+                events.borrow_mut().push("commit");
+            },
+            |number| {
+                assert_eq!(number, 1);
+                assert_eq!(runtime.completed_frame_count(), 1);
+                events.borrow_mut().push("render");
+            },
+        );
+
+        assert_eq!(frame, 1);
+        assert_eq!(events.into_inner(), vec!["commit", "render"]);
+        assert_eq!(runtime.completed_frame_count(), 1);
+        assert!(
+            !os_irq_ffi::pending_host_irq_requests().intersects(vblank),
+            "o provider de display, não o publicador do frame, controla o pedido IF"
+        );
         os_irq_ffi::clear_host_irq_requests(vblank);
     }
 
