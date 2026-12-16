@@ -123,3 +123,12 @@ A ordem real de `OS_Init` em `libraries/os/src/os_init.c` chama `PXI_Init` antes
 No Arkeon, o scheduler host já possui sua própria espera por thread; `HOST_IRQ_QUEUE` continua sendo apenas o latch de eventos usado pela ABI C. `OS_InitIrqTable` agora garante que essa infraestrutura de eventos exista, mas preserva o registro de handlers e o estado de interrupções. O teste `os_init_irq_table_preserves_the_pxi_handler_registered_before_it` fixa a ordem PXI → OS_InitIrqTable como regressão.
 
 As rotinas de reset global da tabela e dos registradores usadas por testes ficam limitadas a helpers `cfg(test)`; não são expostas como comportamento do símbolo Nitro.
+
+
+## Entrega em pontos seguros do guest
+
+Além do dispatcher chamado no retorno do hook Idle, o host agora tenta tomar pedidos IF pendentes em pontos seguros de restauração/habilitação do estado de interrupção: `OS_EnableInterrupts`, `OS_RestoreInterrupts`, `OS_EnableIrq`, `OS_RestoreIrq`, `OS_EnableIrqMask` e `OS_SetIrqMask`. A entrega só ocorre quando o I-bit CPSR está desmascarado, IME está habilitado e IE contém a fonte. O dispatcher usa um guard TLS contra reentrada, executa os callbacks C registrados e depois publica as flags C/acorda waiters. Timer 3 limpa seu estado pendente quando a solicitação é efetivamente entregue.
+
+IRQ18 recebe tratamento especial: se ainda não existe handler C registrado e a entrada usa o callback vazio default, o ponto seguro não consome a solicitação nem publica a flag. Isso preserva o caminho de fallback da FIFO PXI em `GameRuntime::dispatch_pending_platform_irqs`. Quando um handler C verdadeiro estiver registrado, a IRQ18 pode ser entregue normalmente.
+
+**Limite importante:** os pontos seguros não criam eventos de display nem preemptam código guest arbitrário. Eles tomam pedidos que um produtor já colocou no latch IF. Como `IdleFramePump` continua ligado à identidade Nitro Idle, o relógio HBlank/VCOUNT ainda para quando o scheduler não seleciona Idle. Um produtor temporal independente e uma integração com a execução original de `NitroMain` continuam necessários. A validação em CI da revisão atual ainda está em andamento; não interpretar esta descrição como boot confirmado.
