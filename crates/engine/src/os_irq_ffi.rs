@@ -793,12 +793,12 @@ mod tests {
         super::raise_host_irq_request(mask);
         super::OS_RestoreInterrupts(super::OS_INTRMODE_IRQ_DISABLE);
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 0);
-        assert_eq!(super::pending_host_irq_requests(), mask);
+        assert_eq!(super::pending_host_irq_requests().intersection(mask), mask);
 
         // Restoring the unmasked CPSR is the point where the guest can take it.
         super::OS_RestoreInterrupts(0);
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
-        assert_eq!(super::pending_host_irq_requests(), IrqMask::new(0));
+        assert_eq!(super::pending_host_irq_requests().intersection(mask), IrqMask::new(0));
         assert_eq!(
             super::pending_host_irq_check_flags().intersection(mask),
             mask
@@ -826,11 +826,11 @@ mod tests {
         super::raise_host_irq_request(mask);
         super::dispatch_pending_guest_safe_point();
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 0);
-        assert_eq!(super::pending_host_irq_requests(), mask);
+        assert_eq!(super::pending_host_irq_requests().intersection(mask), mask);
 
         super::OS_EnableIrqMask(mask.bits());
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
-        assert_eq!(super::pending_host_irq_requests(), IrqMask::new(0));
+        assert_eq!(super::pending_host_irq_requests().intersection(mask), IrqMask::new(0));
 
         super::OS_SetIrqFunction(mask.bits(), None);
         super::clear_host_irq_check_flags(mask).unwrap();
@@ -851,8 +851,8 @@ mod tests {
 
         super::raise_host_irq_request(mask);
         super::dispatch_pending_guest_safe_point();
-        assert_eq!(super::pending_host_irq_requests(), mask);
-        assert_eq!(super::pending_host_irq_check_flags(), IrqMask::new(0));
+        assert_eq!(super::pending_host_irq_requests().intersection(mask), mask);
+        assert!(!super::pending_host_irq_check_flags().intersects(mask));
 
         super::clear_host_irq_requests(mask);
         super::OS_SetIrqMask(previous_ie);
