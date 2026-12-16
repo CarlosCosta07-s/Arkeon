@@ -1211,3 +1211,16 @@ Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa p
 - [ ] Medir jitter/CPU e validar DISPSTAT/VCOUNT com o jogo executando em Windows, depois Linux/Android.
 
 Limite: o teste de engine e o diagnóstico `--run-init-system` comprovam avanço temporal enquanto Idle não possui o token e leitura de DISPSTAT/VCOUNT na sessão ARM9. Os callbacks do diagnóstico são vazios; isso não comprova execução de NitroMain, pixels reais de Platinum, correção completa de IRQs em runtime nem primeiro boot visual.
+
+
+## Subetapa 1.70 — adaptador de composição para o worker de display (16/12/2026)
+
+- [x] Expor `GameRuntime::with_platinum_guest_memory_mut`, que mantém o lock da sessão ARM9 durante uma closure curta e não expõe o wrapper/backings guest.
+- [x] Adicionar `PlatinumIdleFrameCallbacks` no `arkeon-platform-host`: o callback usa o mesmo `GameRuntime`, drena GX, compõe 2D/3D e pode submeter o RGBA pelo `HostRenderHandle`.
+- [x] Exigir `PlatinumFrameHostRequest` e `ApplicationSettings` explícitos do chamador; não escolher automaticamente Field/Battle nem inventar estado de gameplay.
+- [x] Adicionar teste que falha de forma observável quando não há sessão guest, sem produzir frame fictício.
+- [ ] Integrar `PlatinumIdleFrameCallbacks`, `WindowHost::render()` e `HostInputHandle` ao proprietário real da sessão interativa PC.
+- [ ] Fazer o executor do loop Nitro atualizar gameplay/scene/request e confirmar os buffers antes de cada renderização; o adaptador atual não executa `NitroMain`.
+- [ ] Validar apresentação de frames reais da sessão com compositor WGPU e depois no backend SDL3, além do ciclo de suspensão/resume Android.
+
+Limite: esta etapa fornece a ponte worker → guest guardado → GX/2D compositor → HostRenderHandle. Ela não cria uma cena de abertura, não executa `InitApplication`/overlays, não chama `NitroMain` e não comprova um primeiro boot visual. A validação CI em curso precisa confirmar os novos crates e o teste do callback.
