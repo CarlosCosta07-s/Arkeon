@@ -1164,3 +1164,14 @@ Limite: o pump está conectado ao relógio e aos providers MMIO/IF, mas ainda n�
 Referência técnica: API Windows waitable timer (`CreateWaitableTimerExW`, `SetWaitableTimer`, `WaitForSingleObject`). A implementação mantém o HANDLE no objeto do waiter e fecha-o no teardown; não cria um timer a cada borda.
 
 Limite: o pump percorre deadlines DS, mas isso ainda não prova execução real de NitroMain nem precisão adequada do host. A CI verifica apenas compilação/testes; jitter e consumo são métricas de execução que ainda precisam ser coletadas.
+
+
+## Subetapa 1.66 — sincronização do snapshot VAlarm com VCOUNT (16/12/2026)
+
+- [x] Depois de cada atualização válida de DISPSTAT/VCOUNT, publicar o frame e a scanline no snapshot VAlarm da mesma sessão guest.
+- [x] Preservar o estado de power-on enquanto `OS_InitVAlarm` ainda não foi executado; o snapshot só começa a acompanhar scanlines depois da inicialização.
+- [x] Adicionar teste para avanço do display antes/depois de inicializar VAlarm e para a mudança entre frames/scanlines.
+- [ ] Implementar a fila real de callbacks VAlarm (`OS_SetVAlarm`/cancelamento/dispatch) e associá-la ao pedido IRQ VCOUNT, com contratos do NitroSDK e testes de ordenação/cancelamento.
+- [ ] Validar que a IRQ VCOUNT só acorda o jogo nos limites configurados e que callbacks não executam sob borrow da memória guest nem dentro do produtor MMIO.
+
+Limite: esta subetapa sincroniza somente o snapshot interno `frame_count`/`previous_v_count`. Ela não agenda nem executa callbacks VAlarm, não implementa ainda a ABI de `OS_SetVAlarm` e não comprova o loop de IRQ do NitroMain.
