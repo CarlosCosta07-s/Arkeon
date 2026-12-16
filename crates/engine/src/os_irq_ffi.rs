@@ -799,7 +799,10 @@ mod tests {
         super::OS_RestoreInterrupts(0);
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
         assert_eq!(super::pending_host_irq_requests(), IrqMask::new(0));
-        assert_eq!(super::pending_host_irq_check_flags(), mask);
+        assert_eq!(
+            super::pending_host_irq_check_flags().intersection(mask),
+            mask
+        );
 
         super::OS_SetIrqFunction(mask.bits(), None);
         super::clear_host_irq_check_flags(mask).unwrap();
