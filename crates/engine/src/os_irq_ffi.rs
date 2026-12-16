@@ -231,6 +231,10 @@ fn dispatch_pending_guest_safe_point() {
     if signal_host_irq_check_flag(delivered).is_err() {
         INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
+    drop(_guard);
+    if OsThreadHostRuntime::wake_bound_current_wait_queue().is_err() {
+        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Delivers one VBlank through the logical host IE/IME configuration.
@@ -265,6 +269,14 @@ fn host_irq_queue() -> &'static IrqWaitQueue {
 /// dispatcher e cede o run-token ao waiter ao retornar.
 pub fn signal_host_irq_check_flag(mask: IrqMask) -> Result<(), IrqWaitError> {
     host_irq_queue().signal(mask)?;
+
+    // Handler callbacks may themselves publish check flags. Do not transfer
+    // the Nitro run-token in the middle of the IRQ dispatcher; the outer
+    // dispatcher performs one handoff after every callback has returned.
+    if HOST_IRQ_DISPATCHING.with(Cell::get) {
+        return Ok(());
+    }
+
     OsThreadHostRuntime::wake_bound_current_wait_queue()
         .map_err(|_| IrqWaitError::SchedulerHandoff)?;
     Ok(())
