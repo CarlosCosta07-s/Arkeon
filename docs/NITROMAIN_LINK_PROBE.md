@@ -1,24 +1,28 @@
-# Diagnóstico de link do símbolo NitroMain
+# Auditoria do símbolo de entrada NitroMain
 
-Este alvo verifica se o símbolo original de entrada de Platinum está disponível no link do host. Ele força a inclusão da unidade que exporta `NitroMain`, sem executar a função.
+O Arkeon compila a unidade host de `main.c` e mantém `NitroMain` dentro do arquivo estático nativo de Platinum. Isso não significa que o executável host já possa ligar a unidade: suas referências transitivas ainda incluem serviços de sistema, SaveData e callbacks de aplicações/overlays que estão em implementação.
 
-## Execução
+## Verificação usada pela CI
+
+No Linux, após compilar o workspace, a CI executa:
 
 ```sh
-cargo run --locked -p arkeon --features nitromain-link-probe --bin arkeon-nitromain-link-probe
+bash scripts/audit_nitromain_symbols.sh
 ```
 
-O alvo é executado na CI Windows x64 e Linux x64. Não exige ROM, save, firmware ou dados extraídos.
+O script extrai o membro `main_upstream*.o` de `libarkeon_pokeplatinum.a`, verifica a presença do símbolo raiz `NitroMain` e inspeciona as relocações alcançáveis a partir dele. Ele classifica referências que já encontram definição nos arquivos estáticos/rlibs do workspace e as que ainda não têm provider.
 
-## Escopo do alvo
+A auditoria não liga nem executa NitroMain, não segue ponteiros de função/callbacks externos e não comprova o boot.
 
-- Referencia o endereço do símbolo C `NitroMain` e verifica que ele não é nulo.
-- Mantém o teste restrito ao símbolo de entrada e às seções de link necessárias para resolvê-lo.
-- Não adiciona roots artificiais para `GameRuntime::new` ou para o reset completo de globais. Esses roots puxam membros adicionais dos arquivos estáticos, inclusive overlays cuja closure ainda não está pronta, e confundem a verificação do entrypoint com o link de toda a aplicação.
-- Não chama `NitroMain`, não cria sessão de jogo, não inicializa SaveData, não inicia threads e não abre janela.
+## Por que não existe um probe de link executável na CI
 
-## O que este resultado não comprova
+Um executável que referencie diretamente `NitroMain` força o linker a extrair a unidade original do arquivo estático. Isso também expõe todas as referências que essa unidade faz ao sistema e às aplicações. Hoje a closure ainda está incompleta; fazer o teste passar exigiria stubs ou esconder símbolos não resolvidos, o que daria um resultado enganoso.
 
-Um link bem-sucedido confirma somente que o símbolo de entrada está disponível para o host. Não comprova a closure transitiva de SaveData, áudio, aplicações ou overlays; tampouco comprova VBlank, `OS_WaitIrq`, geração de frames ou tela de título.
+Por esse motivo, o alvo anterior `arkeon-nitromain-link-probe` foi removido. A CI verifica a presença do símbolo no objeto e mantém a closure de link como trabalho pendente, em vez de tratar uma ligação incompleta como um requisito já satisfeito.
 
-A análise separada de relocações alcançáveis a partir de `NitroMain` permanece em `scripts/audit_nitromain_symbols.sh`. Referências ainda sem provider devem ser implementadas com contratos reais e testes; não devem ser escondidas por stubs que retornem sucesso.
+## Critério de leitura
+
+- Símbolo encontrado: a unidade host que exporta `NitroMain` foi compilada e está no arquivo estático.
+- Referências sem provider: dependências reais ainda precisam ser implementadas e testadas.
+- Link de um executável completo: só será considerado concluído quando a closure necessária ao boot PC estiver ligada sem stubs falsos.
+- Primeiro boot: somente estará concluído quando NitroMain for executado na sessão persistente, o loop OS/IRQ acordar corretamente e a tela de abertura/título produzir frames reais.
