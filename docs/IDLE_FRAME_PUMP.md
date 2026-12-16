@@ -1,4 +1,4 @@
-# Idle/Halt frame pump do Arkeon
+# Relógio de display e despacho IRQ do Arkeon
 
 ## Referência comportamental
 
@@ -11,72 +11,65 @@ A revisão consultada do Eidos é `c2624cf264163c4746adf4f370f443485cc692a9`, em
 - `demo/eidos_boot.c`
 - `engine/frame/frame.c`
 
-O comportamento importante para o Arkeon é que o loop de gameplay continua no `NitroMain`. Quando as threads do jogo esperam por IRQ, o contexto idle executa o halt hook: o host faz passar um frame, atualiza os periféricos, prepara/commita VBlank e renderiza; quando o hook retorna, o OS trata a IRQ e seleciona a thread acordada. Não existe um segundo loop que avance a lógica do jogo.
+O contrato principal continua sendo: NitroMain é o único loop de gameplay; o host não pode avançar a lógica do jogo em um segundo loop paralelo. O Arkeon separa agora a passagem do tempo da identidade Nitro Idle, porque o scheduler pode manter uma thread guest executando enquanto o display físico continua avançando.
 
-## Implementação Rust
+## Implementação host
 
-### Thread idle
+### Worker independente de display
 
-`OsThreadHostRuntime::spawn_idle_halt_hook` cria uma thread host dedicada à identidade Nitro `Idle`. Ela espera até receber o run token e executa a callback somente enquanto o scheduler identifica o Idle como corrente.
+`IdleFramePump::start` cria dois workers com responsabilidades distintas:
 
-A callback deve retornar depois de um ciclo de Halt. Se um IRQ acordar uma thread de jogo, `wake_queue_deferred` deixa o scheduler selecionar essa thread sem bloquear o produtor idle à espera de recuperar o token. Ao fim do hook, a thread idle volta a aguardar sua próxima seleção.
+1. `arkeon-display-clock` é uma thread host independente do token Nitro. Ela usa `ScanlineClock` e os deadlines absolutos DS para percorrer as bordas de início de scanline e HBlank. Em cada borda, chama `GameRuntime::update_platinum_display_timing`, que atualiza DISPSTAT/VCOUNT da sessão e apenas levanta os pedidos IF habilitados pelos bits reais de DISPSTAT.
+2. O hook da identidade Nitro `Idle` não avança relógio nem renderiza. Ele espera por `IdleWakeSignal`, um sinal latched entre o worker temporal e o scheduler. Quando Idle recebe o token e há sinal, o hook retorna; o callback de retorno despacha os pedidos IF e Idle cede o token depois que os handlers terminam.
 
-O handle `OsThreadIdlePump` controla o encerramento da thread host.
+O sinal é latched para não perder uma IRQ caso o worker temporal a publique enquanto uma thread guest que não seja Idle possui o token. Eventos repetidos podem se agrupar no sinal de wake, mas os pedidos IF permanecem armazenados no latch do dispatcher. O worker também sinaliza Idle em cada VBlank para que fontes independentes do display, como PXI, possam ser drenadas mesmo sem uma IRQ de display habilitada.
 
-### Frames, IF e tomada de IRQ
+### Frames e composição
 
-`IdleFramePump` usa `ScanlineClock` e a razão exata do clock DS. Depois de inicializar DISPSTAT/VCOUNT na linha 0, percorre alternadamente o deadline HBlank e o início da scanline seguinte. A ordem do boot segue o fluxo observado no Eidos (`docs/boot.md` e `docs/runtime.md`, HEAD `c2624cf264163c4746adf4f370f443485cc692a9`):
+O worker temporal não executa callbacks de IRQ C. Na entrada da linha 192 ele chama `IdleFrameCallbacks::begin_frame`, confirma o VBlank e chama `commit_vblank`/ `render`. Com uma sessão Platinum anexada, usa `GameRuntime::complete_display_frame_after_render`, que avança o relógio de frame e publica VBlank sem sintetizar um segundo pedido IF; o bit de DISPSTAT permanece a fonte da IRQ guest. Sem sessão guest, o caminho headless de fallback usa `prepare_vblank_after_render`.
 
-1. aguardar o prazo absoluto da próxima borda HBlank ou início de scanline;
-2. amostrar Timer 3 e levantar o pedido IF caso um overflow esteja pendente, sem executar o handler;
-3. publicar DISPSTAT/VCOUNT para a borda física; os enables guest determinam quais pedidos IF são gerados;
-4. na linha 192, atualizar os serviços da plataforma, confirmar o vídeo e renderizar o frame;
-5. retornar da callback de halt;
-6. só então o dispatcher toma os pedidos IF habilitados por IE/IME, chama os handlers registrados e acorda waiters;
-7. depois que o dispatcher termina, Idle cede o run token às threads prontas por prioridade.
-
-`GameRuntime::prepare_vblank_after_render` prepara o quadro e levanta o pedido IF; `dispatch_pending_platform_irqs` toma os pedidos depois do retorno do halt. Os handlers C, como `VBlankIntr`, publicam as flags que acordam as threads do jogo. O scheduler usa wakeup diferido durante o dispatcher para que NitroMain não execute no meio do handler. `signal_vblank_after_render` e `FrameDriver` permanecem como caminhos imediatos/headless controlados e não substituem o fluxo de boot.
+As callbacks de composição/renderização são host-side e precisam trabalhar sobre snapshots/estado protegido da sessão. Elas não podem chamar gameplay nem executar handlers Nitro. Ainda é necessário validar essa composição em uma execução real de Platinum; o teste atual comprova avanço de frames enquanto o launcher mantém o token, não comprova pixels reais do jogo.
 
 ### Estado temporal dos registradores de vídeo
 
-`DsDisplayMemory::update_scanline_timing` atualiza o DISPSTAT/VCOUNT do engine principal a partir de uma posição validada. `GuestMemorySession::update_display_timing` expõe esse estado pela sessão e `GameRuntime::update_platinum_display_timing` transforma as bordas com enable ativo em pedidos IF. A função de runtime não chama handlers: o dispatcher continua responsável por tomar os pedidos depois do retorno do halt hook.
+`DsDisplayMemory::update_scanline_timing` atualiza DISPSTAT/VCOUNT do engine principal a partir de uma posição validada. `GuestMemorySession::update_display_timing` expõe esse estado à sessão e `GameRuntime::update_platinum_display_timing` converte somente as bordas com enable ativo em pedidos IF HBlank/VBlank/VCount.
 
-Esse caminho agora é chamado pelo `IdleFramePump` em cada deadline enquanto a thread Nitro Idle possui o run token. O relógio percorre HBlank e início de linha em ordem, recupera bordas em atraso e reancora depois de pausas longas. Isso significa que o produtor temporal ainda fica parado quando uma thread de jogo conserva o token sem ceder ao Idle; um produtor independente é necessário para modelar o display continuamente enquanto NitroMain executa. Ainda não foi validado com NitroMain real; não se deve declarar HBlank/VCOUNT funcionais no boot até conferir os enables DISPSTAT e medir as IRQs em execução.
+Depois de `OS_InitVAlarm`, cada atualização válida também publica frame e VCOUNT no snapshot VAlarm da mesma sessão. Antes dessa inicialização, o snapshot permanece no estado de power-on. Ainda não há fila real de callbacks VAlarm, `OS_SetVAlarm` ou cancelamento; o snapshot não deve ser tratado como suporte a alarmes verticais completos.
 
 ### Timer 3
 
-O pump chama `request_host_timer3_irq` enquanto Idle possui o token. O overflow gera um pedido IF latched, não uma chamada direta ao handler. Se IE/IME bloquearem a tomada, o pedido permanece pendente. Quando o dispatcher efetivamente entrega Timer 3, `mark_host_timer3_irq_delivered` limpa o estado pendente do tracker.
+O worker de display amostra `request_host_timer3_irq` em cada borda sub-frame. Um overflow levanta um pedido IF latched; não chama o handler no worker. O pedido só é tomado quando CPSR/IE/IME permitem e o dispatcher alcança um ponto seguro. Quando Timer 3 é efetivamente entregue, `mark_host_timer3_irq_delivered` limpa o estado pendente do tracker. Antes de `Timer_Start`, `NotStarted` é esperado e ignorado.
 
-A amostragem agora ocorre em cada borda sub-frame do display. Isso permite detectar overflow enquanto o host processa o tempo de scanline, mas não simula registradores TM3 físicos. Antes de `Timer_Start`, `NotStarted` é esperado e ignorado.
+## Despacho de IRQ
+
+### Pontos seguros do guest
+
+Pedidos IF já gerados podem ser tomados em pontos seguros de restauração/habilitação do estado de interrupção: `OS_EnableInterrupts`, `OS_RestoreInterrupts`, `OS_EnableIrq`, `OS_RestoreIrq`, `OS_EnableIrqMask` e `OS_SetIrqMask`. O dispatcher exige CPSR IRQ desmascarado, IME habilitado e IE contendo a fonte.
+
+O dispatcher retira os bits IF elegíveis, executa handlers C registrados e só depois publica as flags C/acorda waiters. `HostIrqDispatchGuard` impede reentrada e acumula pedidos de handoff; ao sair do guard, faz um único handoff. Assim, um handler que chama `OS_SetIrqCheckFlag` não pode preemptar a thread corrente no meio da própria rotina de interrupção.
+
+IRQ18 recebe um tratamento especial: se a entrada C ainda usa o handler vazio default, o safe point não consome o pedido. Ele fica disponível para o fallback Rust da FIFO PXI em `GameRuntime::dispatch_pending_platform_irqs`. Quando o jogo registra um handler C real, o caminho normal de IRQ pode assumir a fonte.
+
+### Retorno de Idle
+
+Quando Nitro está parado em uma espera que seleciona a identidade Idle, o worker de display notifica `IdleWakeSignal`. Idle recebe o token, sai do hook de espera e então o callback de retorno chama `GameRuntime::dispatch_pending_platform_irqs`. O scheduler só libera as threads guest despertadas depois que todos os handlers terminam e Idle cede o token.
+
+## Waiters de plataforma
+
+- Windows: `WindowsHighResolutionFrameWaiter` cria um waitable timer uma vez, reutiliza o HANDLE em cada deadline e o fecha no teardown. Se a variante de alta resolução não estiver disponível, tenta um waitable timer comum; se houver erro, usa `thread::sleep`.
+- Linux/Android: `PosixMonotonicFrameWaiter` usa `clock_gettime(CLOCK_MONOTONIC)` e `clock_nanosleep(TIMER_ABSTIME)`, repetindo `EINTR` com o mesmo deadline absoluto. `thread::sleep` é fallback em erro.
+- Outras plataformas: `ThreadSleepFrameWaiter` permanece como fallback portátil.
+
+Os waiters reduzem deriva de espera, mas não transformam o escalonador do host em um relógio de scanline de hardware DS. Jitter, precisão e consumo precisam de medições em execução por plataforma.
 
 ## Limites atuais
 
-- O pump continua sendo uma API do engine e ainda não está ligado ao caminho de inicialização da aplicação.
-- A callback de plataforma ainda precisa fornecer entrada, amostragem touch, trabalho ARM7/IPC, composição/renderização e demais periféricos.
-- O produtor de scanlines está ligado ao idle pump; a validação restante é com NitroMain real, medição de jitter/CPU e confirmação de starvation/ordem de IRQ.
-- A cadeia real de `OS_Halt`, `OS_WaitIrq`, `VBlankIntr` e `NitroMain` ainda não está conectada de ponta a ponta.
-- A ABI C/layout de `OSThread` e `OSThreadQueue` ainda está pendente.
-- Os quatro `SysTaskManager` já têm modelo Rust, ABI C host-native, probe C/Rust, alocação na arena Main e guard de binding; a conexão aos campos `gSystem` e aos callsites originais ainda não foi feita.
-- Não existe ainda primeiro boot reproduzível de Platinum nem janela de jogo operacional.
+- O worker independente e o hook Idle estão implementados e cobertos por testes de avanço de frame sem token Idle e de handoff IRQ diferido.
+- O `IdleFramePump` ainda não é iniciado pelo fluxo de inicialização do aplicativo; portanto o executável PC atual não conecta automaticamente este relógio à sessão persistente.
+- O app ainda não mantém uma sessão `GameRuntime`/guest/NitroFS viva enquanto chama `NitroMain`; `InitApplication`, os overlays necessários e o loop original ainda não foram executados.
+- Callbacks VAlarm reais, `OS_SetVAlarm`/cancelamento e a integração de alarmes por scanline permanecem pendentes.
+- A ABI C/layout de `OSThread` e `OSThreadQueue` ainda precisa ser completada.
+- Os quatro `SysTaskManager` têm modelo Rust, ABI C host-native, probe C/Rust, alocação na arena Main e guard de binding; a conexão aos campos `gSystem` e aos callsites originais ainda não foi feita.
+- O primeiro boot reproduzível de Platinum e uma janela de jogo operacional ainda não existem.
 
-O objetivo desta etapa é estabelecer o caminho de execução do host de forma testável, não declarar o boot terminado.
-
-
-### Waiter de plataforma
-
-No Windows, `IdleFramePump::start` seleciona `WindowsHighResolutionFrameWaiter`. O waiter cria um waitable timer uma vez, reutiliza o mesmo HANDLE em cada deadline e o fecha no teardown. Se a API high-resolution não existir, tenta um waitable timer comum; se a criação/configuração falhar, usa `thread::sleep`.
-
-No Linux e Android, `IdleFramePump::start` seleciona `PosixMonotonicFrameWaiter`. Ele usa `clock_gettime(CLOCK_MONOTONIC)` e `clock_nanosleep` com `TIMER_ABSTIME`, repetindo `EINTR` com o mesmo deadline; `thread::sleep` é fallback em erro. Os testes unitários cobrem a aritmética de deadline, mas não medem jitter, precisão ou consumo do sistema.
-
-Esses waiters melhoram a espera por deadline dentro do pump; não fazem o pump rodar enquanto o scheduler mantém uma thread guest diferente de Idle como corrente. A temporização sub-frame também não equivale à precisão do hardware DS até haver medições em cada plataforma.
-
-### Snapshot VAlarm
-
-Depois que `OS_InitVAlarm` inicializa o subsistema de uma sessão, cada chamada válida de `GuestMemorySession::update_display_timing` também publica o índice de frame e o VCOUNT no snapshot VAlarm dessa mesma sessão. Antes da inicialização, as atualizações do display não alteram o estado VAlarm. Isso prepara a referência de tempo para um agendador futuro, mas ainda não há fila de callbacks VAlarm nem implementação de `OS_SetVAlarm`/cancelamento; portanto não se deve tratar a sincronização do snapshot como alarmes verticais funcionais.
-
-
-### Entrega IRQ nos pontos seguros do guest
-
-Os pedidos IF produzidos pelo pump podem agora ser tomados também quando o guest sai de uma seção com IRQs mascaradas ou habilita uma fonte: `OS_RestoreInterrupts`, `OS_EnableInterrupts`, `OS_EnableIrq`, `OS_RestoreIrq`, `OS_EnableIrqMask` e `OS_SetIrqMask` chamam o dispatcher de ponto seguro. O dispatcher exige CPSR IRQ desmascarado, IME habilitado e IE da fonte; executa os handlers C registrados e só depois publica as flags C/acorda waiters. Um guard TLS impede reentrada durante um handler. Se IRQ18 ainda usa o handler vazio default, ela permanece pendente para o fallback PXI do `GameRuntime`.
-
-Esse caminho só entrega pedidos que já estejam latched. Não cria bordas temporais novas enquanto NitroMain está executando. O produtor scanline independente do token Idle ainda é trabalho pendente.
+A finalidade desta etapa é estabelecer e testar a separação entre relógio de hardware host e tomada cooperativa de IRQ. Não representa boot visual nem confirma a tela de título.
