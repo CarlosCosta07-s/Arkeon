@@ -39,6 +39,17 @@ impl FrameWaiter for ThreadSleepFrameWaiter {
     }
 }
 
+fn default_frame_waiter() -> Arc<dyn FrameWaiter> {
+    #[cfg(target_os = "windows")]
+    {
+        Arc::new(crate::windows_frame_waiter::WindowsHighResolutionFrameWaiter::new())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Arc::new(ThreadSleepFrameWaiter)
+    }
+}
+
 /// Etapas de plataforma executadas quando o jogo está em Halt.
 pub trait IdleFrameCallbacks: Send + 'static {
     /// Atualiza entrada e dispositivos antes do commit de VBlank.
@@ -117,7 +128,7 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
             wait_queue,
             vblank_mask,
             callbacks,
-            Arc::new(ThreadSleepFrameWaiter),
+            default_frame_waiter(),
         )
     }
 
