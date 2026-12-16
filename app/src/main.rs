@@ -170,9 +170,7 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("Erro: a duração deve estar entre 1 e 10000 ms.".to_owned());
         }
         if arguments.next().is_some() {
-            return Err(
-                "--render-sdat-sequence aceita somente nome e duração.".to_owned(),
-            );
+            return Err("--render-sdat-sequence aceita somente nome e duração.".to_owned());
         }
         return Ok(DiagnosticAction::RenderSdatSequence {
             sequence_name,
@@ -718,7 +716,9 @@ fn inspect_cartridge(
             let mut sum_squares = 0.0_f64;
             for sample in pcm.iter().copied() {
                 if !sample.is_finite() {
-                    return Err(std::io::Error::other("o mixer produziu amostra PCM não finita.").into());
+                    return Err(
+                        std::io::Error::other("o mixer produziu amostra PCM não finita.").into(),
+                    );
                 }
                 let value = f64::from(sample);
                 peak = peak.max(value.abs());
@@ -737,7 +737,9 @@ fn inspect_cartridge(
             if peak > 0.000_001 {
                 println!("Resultado: o mixer produziu PCM não silencioso.");
             } else {
-                println!("Resultado: o bloco ficou silencioso; verificar a sequência e seus recursos.");
+                println!(
+                    "Resultado: o bloco ficou silencioso; verificar a sequência e seus recursos."
+                );
             }
             println!(
                 "Limite: a saída foi renderizada em memória; este diagnóstico não abriu dispositivo de áudio, não executou NitroMain e não comprova BGM durante gameplay."
