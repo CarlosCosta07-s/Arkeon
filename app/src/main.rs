@@ -726,7 +726,7 @@ fn inspect_cartridge(
                 })?;
             let handle = audio_runtime.start_sequence_by_name(&sequence_name, 0)?;
 
-            let frames = (32_768_u64 * u64::from(duration_ms) + 999) / 1_000;
+            let frames = (32_768_u64 * u64::from(duration_ms)).div_ceil(1_000);
             let sample_count = usize::try_from(frames)?
                 .checked_mul(2)
                 .ok_or_else(|| std::io::Error::other("buffer PCM excede o tamanho permitido."))?;
