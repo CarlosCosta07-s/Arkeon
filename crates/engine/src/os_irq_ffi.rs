@@ -169,9 +169,7 @@ fn take_pending_host_irqs(excluded_bits: u32) -> IrqMask {
         }
 
         let pending = HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire);
-        let eligible = pending
-            & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire)
-            & !excluded_bits;
+        let eligible = pending & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire) & !excluded_bits;
         if eligible == 0 {
             return IrqMask::new(0);
         }
