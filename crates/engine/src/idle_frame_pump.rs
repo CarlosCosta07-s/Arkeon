@@ -1,8 +1,10 @@
-//! Pump de bordas do display dirigido exclusivamente pelo contexto Nitro idle.
+//! Worker host para o relógio de display DS e hook Nitro Idle para despacho de IRQ.
 //!
-//! NitroMain continua sendo o único loop de gameplay. Quando todas as threads
-//! Nitro aguardam, o host processa uma borda física por chamada do halt hook;
-//! o dispatcher entrega as IRQs somente depois que o hook retorna.
+//! NitroMain continua sendo o único loop de gameplay. Um worker host independente
+//! avança DISPSTAT/VCOUNT e confirma/renderiza frames mesmo enquanto uma thread
+//! guest possui o run-token. O contexto Nitro Idle apenas aguarda um sinal e toma
+//! pedidos IF quando o scheduler lhe entrega o token; callbacks C nunca rodam no
+//! produtor temporal sob o borrow da memória guest.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -56,7 +58,7 @@ fn default_frame_waiter() -> Arc<dyn FrameWaiter> {
     }
 }
 
-/// Etapas de plataforma executadas quando o jogo está em Halt.
+/// Etapas de plataforma executadas pelo worker de display no limite de VBlank.
 pub trait IdleFrameCallbacks: Send + 'static {
     /// Atualiza entrada e dispositivos antes do commit de VBlank.
     ///
@@ -358,13 +360,14 @@ pub struct IdleFramePump<C: IdleFrameCallbacks> {
 }
 
 impl<C: IdleFrameCallbacks> IdleFramePump<C> {
-    /// Instala o produtor de bordas no host idle da sessão.
+    /// Instala o relógio independente e conecta o contexto Nitro Idle ao despacho de IRQ.
     ///
-    /// O pump não chama uma etapa de gameplay. Ele publica a posição DISPSTAT /
-    /// VCOUNT em HBlank e início de scanline; na linha 192 confirma e renderiza
-    /// o frame. Com sessão Platinum ativa, a própria configuração DISPSTAT
-    /// controla quais pedidos IF serão gerados. Sem sessão, usa o VBlank
-    /// fornecido como fallback. O handle deve permanecer vivo até o teardown.
+    /// O worker não chama uma etapa de gameplay. Ele publica DISPSTAT/VCOUNT
+    /// em HBlank e início de scanline; na linha 192 confirma e renderiza o frame.
+    /// Com sessão Platinum ativa, DISPSTAT controla quais pedidos IF são gerados.
+    /// Sem sessão, usa o VBlank fornecido como fallback. O hook Nitro Idle espera
+    /// por sinais e despacha pedidos quando o scheduler lhe entrega o token.
+    /// O handle deve permanecer vivo até o teardown.
     pub fn start(
         runtime: Arc<GameRuntime>,
         threads: &OsThreadHostRuntime,
@@ -382,7 +385,7 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
         )
     }
 
-    /// Instala o pump com uma estratégia de espera fornecida pela plataforma.
+    /// Instala o relógio independente com uma estratégia de espera da plataforma.
     ///
     /// Windows pode injetar um waiter baseado em temporizador de alta resolução;
     /// Linux e Android podem selecionar mecanismos nativos próprios. Cada prazo
