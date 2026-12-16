@@ -65,7 +65,7 @@ Os waiters reduzem deriva de espera, mas não transformam o escalonador do host 
 ## Limites atuais
 
 - O worker independente e o hook Idle estão implementados e cobertos por testes de avanço de frame sem token Idle e de handoff IRQ diferido.
-- O `IdleFramePump` ainda não é iniciado pelo fluxo de inicialização do aplicativo; portanto o executável PC atual não conecta automaticamente este relógio à sessão persistente.
+- O diagnóstico `--run-init-system` inicia o `IdleFramePump` na sessão ARM9 persistente, aguarda dois frames e lê DISPSTAT/VCOUNT; seus callbacks de frame são vazios. Isso não integra o pump ao event loop da janela nem a uma sessão de jogo interativa.
 - O app ainda não mantém uma sessão `GameRuntime`/guest/NitroFS viva enquanto chama `NitroMain`; `InitApplication`, os overlays necessários e o loop original ainda não foram executados.
 - Callbacks VAlarm reais, `OS_SetVAlarm`/cancelamento e a integração de alarmes por scanline permanecem pendentes.
 - A ABI C/layout de `OSThread` e `OSThreadQueue` ainda precisa ser completada.
