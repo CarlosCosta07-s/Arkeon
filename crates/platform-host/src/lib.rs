@@ -9,6 +9,7 @@ mod hardware_2d_host;
 mod platinum_audio_frame_clock;
 mod platinum_frame_driver;
 mod platinum_frame_host;
+mod platinum_idle_frame_callbacks;
 #[cfg(feature = "sdl3-host")]
 mod sdl3_host;
 mod wgpu_presenter;
@@ -41,6 +42,7 @@ pub use platinum_frame_host::{
     PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
     PlatinumFrameHostSession,
 };
+pub use platinum_idle_frame_callbacks::PlatinumIdleFrameCallbacks;
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 #[cfg(target_os = "android")]
