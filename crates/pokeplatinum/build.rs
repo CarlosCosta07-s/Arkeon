@@ -8025,9 +8025,11 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/system_upstream.c")
         .file("src/system_task_binding_hook.c")
         .file("src/system_global_upstream.c")
-        // Compile NitroMain into the archive, but do not reference its symbol
-        // from Rust yet. The archive member is not pulled into active binaries
-        // until the complete native dependency closure has been implemented.
+        // Compile the original NitroMain as an isolated archive member. The
+        // opt-in link probe may take its address to force native symbol
+        // resolution, but it never invokes the entry point. The interactive
+        // game runtime must remain disconnected until its session/IRQ/overlay
+        // contracts are implemented and tested.
         .file("src/main_upstream.c")
         // Host adaptation for NitroMain's SoundSystem_Init/Tick calls. The Rust
         // implementation is active only while a PlatinumAudioRuntime is bound.
@@ -8140,6 +8142,6 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     audit_game_opening_link_closure(&out_dir);
 
     println!(
-        "cargo:warning=main.c foi compilado como objeto host arquivado; NitroMain ainda não está ligado nem executado."
+        "cargo:warning=main.c foi compilado como objeto host; o runtime interativo ainda não invoca NitroMain."
     );
 }

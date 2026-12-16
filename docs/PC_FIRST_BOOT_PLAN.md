@@ -98,3 +98,20 @@ A auditoria não percorre chamadas indiretas nem dependências transitivas. Sepa
 Compilar `NitroMain` não significa executá-lo. Executar `InitSystem` em um diagnóstico não significa alcançar o título. Compor frames sintéticos não significa que o jogo esteja gerando frames. Nenhuma etapa poderá ser marcada como concluída com base somente na existência de arquivos, APIs, stubs ou janelas de diagnóstico.
 
 A fonte de jogo permanece em `external/pokeplatinum`, obtida pela revisão e pelos termos documentados em `docs/UPSTREAM_ATTRIBUTION.md`. ROM, firmware, saves e dados extraídos permanecem no ambiente local do usuário.
+
+
+## Incremento de 15/12/2026 — prova de link isolada de NitroMain
+
+Foi acrescentado o binário opt-in `arkeon-nitromain-link-probe`, ativado somente pela feature `nitromain-link-probe`. Ele referencia o endereço C de `NitroMain` e mantém referências a raízes dos crates de runtime para que o linker considere as bibliotecas nativas relevantes. Nenhuma dessas funções é chamada. O binário não abre janela, não carrega ROM, não cria SaveData e não inicia threads de jogo.
+
+A CI Windows/Linux executa:
+
+```sh
+cargo run --locked -p arkeon --features nitromain-link-probe --bin arkeon-nitromain-link-probe
+```
+
+O objetivo é verificar se o linker do executável host resolve os símbolos estáticos necessários para incluir o objeto de entrada, complementando a auditoria de relocações de primeiro nível. Uma falha deve expor os símbolos não resolvidos; não deve ser contornada com stubs que simulem sucesso. A prova não percorre automaticamente tabelas de callbacks carregadas em runtime, não demonstra que os overlays estão disponíveis e não executa `NitroMain`.
+
+**Critério de leitura:** link bem-sucedido significa somente que este alvo de diagnóstico foi ligado. Não significa que `NitroMain` foi executado, que o loop `OS_WaitIrq` funciona, que SaveData/áudio/aplicações estão completos ou que a tela de título foi alcançada.
+
+Referência funcional consultada nesta retomada: `Project-Holon/eidos` `main` em `c2624cf264163c4746adf4f370f443485cc692a9` (10/12/2026), em especial `docs/boot.md` e `docs/runtime.md`. O Eidos descreve o link do entrypoint original e um loop em que a espera por IRQ/VBlank dirige o próprio loop do jogo; esta etapa do Arkeon acrescenta apenas uma prova de link, sem importar código de gameplay ou substituir a arquitetura atual.
