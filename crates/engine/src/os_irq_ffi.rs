@@ -791,6 +791,53 @@ mod tests {
     }
 
     #[test]
+    fn irq_check_flag_wakeup_is_deferred_until_the_dispatch_guard_is_released() {
+        use super::{HostIrqDispatchGuard, signal_host_irq_check_flag};
+        use arkeon_ds_services::{OsThreadHostRuntime, OsThreadPriority};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let _irq_guard = IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mask = IrqMask::new(1 << 22);
+        clear_host_irq_check_flags(mask).unwrap();
+
+        let runtime = OsThreadHostRuntime::new().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let queue = runtime.create_wait_queue(launcher).unwrap();
+        let completed = Arc::new(AtomicBool::new(false));
+        let worker_completed = Arc::clone(&completed);
+        let mut task = runtime
+            .spawn_user_task(
+                launcher,
+                queue,
+                OsThreadPriority::new(5).unwrap(),
+                move || {
+                    assert_eq!(wait_host_irq(mask, false), Ok(mask));
+                    worker_completed.store(true, Ordering::Release);
+                },
+            )
+            .unwrap();
+
+        let _binding = runtime.bind_current_thread(launcher, queue).unwrap();
+        assert_eq!(task.wake(launcher), Ok(true));
+
+        let dispatch_guard = HostIrqDispatchGuard::enter().expect("guard de dispatch livre");
+        signal_host_irq_check_flag(mask).unwrap();
+        assert!(
+            !completed.load(Ordering::Acquire),
+            "waiter não pode preemptar a thread launcher dentro do dispatcher"
+        );
+
+        drop(dispatch_guard);
+        OsThreadHostRuntime::wake_bound_current_wait_queue().unwrap();
+        assert!(completed.load(Ordering::Acquire));
+        task.join().unwrap();
+        clear_host_irq_check_flags(mask).unwrap();
+    }
+
+    #[test]
     fn pending_irq_is_taken_when_guest_restores_cpsr_and_remains_pending_while_masked() {
         let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mask = IrqMask::new(super::OS_IE_H_BLANK);
