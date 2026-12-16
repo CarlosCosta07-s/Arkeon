@@ -104,7 +104,7 @@ impl IdleFrameCallbacks for BootClockProbeCallbacks {
 /// O probe termina antes de NitroMain/InitApplication; sua saída valida apenas
 /// que o relógio atualiza a memória guest e o contador de frames sem token Idle.
 fn run_guest_display_clock_probe(
-    runtime: GameRuntime,
+    mut runtime: GameRuntime,
 ) -> Result<GameRuntime, Box<dyn std::error::Error>> {
     let (threads, wait_queue) = {
         let guest = runtime
