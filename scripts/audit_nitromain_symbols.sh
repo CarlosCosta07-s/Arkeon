@@ -83,6 +83,12 @@ mapfile -t provided_by_other_crates < <(
     done | sort -u
 )
 
+mapfile -t provided_by_other_crate_symbols < <(
+    if (("${#provided_by_other_crates[@]}" > 0)); then
+        printf '%s\n' "${provided_by_other_crates[@]}" | cut -f 1 | sort -u
+    fi
+)
+
 mapfile -t workspace_missing < <(
     comm -23 \
         <(printf '%s\n' "${external_symbols[@]}" | sort -u) \
@@ -95,8 +101,9 @@ printf 'Referências indefinidas diretas em main_upstream.o: %s\n' "${#direct_sy
 printf 'Resolvidas dentro de arkeon-pokeplatinum: %s\n' "$((${#direct_symbols[@]} - ${#external_symbols[@]}))"
 printf 'Externas à biblioteca Platinum: %s\n' "${#external_symbols[@]}"
 printf 'Arquivos estáticos/rlibs de workspace inspecionados: %s\n' "$library_count"
-printf 'Encontradas como exports em outros arquivos estáticos/rlibs Arkeon: %s\n' "${#provided_by_other_crates[@]}"
-printf 'Ainda sem definição em arquivos estáticos/rlibs Arkeon: %s\n' "${#workspace_missing[@]}"
+printf 'Símbolos únicos com export em outros arquivos estáticos/rlibs Arkeon: %s\n' "${#provided_by_other_crate_symbols[@]}"
+printf 'Correspondências símbolo/provider encontradas (inclui exports duplicados): %s\n' "${#provided_by_other_crates[@]}"
+printf 'Símbolos únicos ainda sem definição em archives/rlibs Arkeon: %s\n' "${#workspace_missing[@]}"
 
 printf '\nExports de outros crates que correspondem às referências de NitroMain:\n'
 if (("${#provided_by_other_crates[@]}" == 0)); then
@@ -239,6 +246,11 @@ mapfile -t closure_workspace_resolved < <(
         awk -F '\t' -v symbol="$symbol" '$1 == symbol { print $1 "\t" $2 }' "$temp_definitions"
     done | sort -u
 )
+mapfile -t closure_workspace_resolved_symbols < <(
+    if (("${#closure_workspace_resolved[@]}" > 0)); then
+        printf '%s\n' "${closure_workspace_resolved[@]}" | cut -f 1 | sort -u
+    fi
+)
 mapfile -t closure_workspace_missing < <(
     comm -23 \
         <(printf '%s\n' "${closure_external_to_archive[@]}" | sort -u) \
@@ -249,8 +261,9 @@ printf '\nClosure de funções alcançáveis a partir de NitroMain (relocações
 printf 'Funções internas alcançáveis em main_upstream.o: %s\n' "${#closure_functions[@]}"
 printf 'Referências externas alcançáveis: %s\n' "${#closure_external[@]}"
 printf '  Já resolvidas por outros membros de arkeon-pokeplatinum: %s\n' "${#closure_archive_resolved[@]}"
-printf '  Encontradas nos demais arquivos estáticos/rlibs do workspace: %s\n' "${#closure_workspace_resolved[@]}"
-printf '  Sem definição encontrada no workspace: %s\n' "${#closure_workspace_missing[@]}"
+printf '  Símbolos únicos encontrados nos demais archives/rlibs do workspace: %s\n' "${#closure_workspace_resolved_symbols[@]}"
+printf '  Correspondências símbolo/provider (inclui exports duplicados): %s\n' "${#closure_workspace_resolved[@]}"
+printf '  Símbolos únicos sem definição encontrada no workspace: %s\n' "${#closure_workspace_missing[@]}"
 
 printf '\nFunções alcançáveis:\n'
 printf '  %s\n' "${closure_functions[@]}"
