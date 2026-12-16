@@ -181,6 +181,16 @@ impl HostRenderHandle {
             .map_err(|_| HostRenderError::EventLoopClosed)
     }
 
+    /// Acorda o event loop para consumir uma composição pendente na thread da janela.
+    ///
+    /// Não envia pixels nem executa a composição; o callback instalado por
+    /// WindowHost::run_with_frame_callback será executado no event loop.
+    pub fn request_frame_callback(&self) -> Result<(), HostRenderError> {
+        self.proxy
+            .send_event(HostUserEvent::FrameTick)
+            .map_err(|_| HostRenderError::EventLoopClosed)
+    }
+
     /// Dimensões lógicas que os frames enviados precisam respeitar.
     #[must_use]
     pub const fn canvas_extent(&self) -> (u32, u32) {
@@ -241,6 +251,7 @@ enum HostUserEvent {
         pending: Arc<Mutex<Option<Result<WgpuPresenter, WgpuPresenterError>>>>,
     },
     FrameReady,
+    FrameTick,
 }
 
 struct PresenterInitTask {
@@ -478,6 +489,21 @@ impl WindowHost {
         self.render.clone()
     }
 
+    /// Executa o event loop e chama um consumidor de frame na thread principal
+    /// quando o worker temporal solicita uma composição.
+    ///
+    /// O callback pode manter backends de renderização não-Send, como o estado
+    /// GX/Eidos que pertence ao contexto da thread da janela. A callback é
+    /// acionada por HostRenderHandle::request_frame_callback; a submissão do
+    /// RGBA final continua sendo HostRenderHandle::submit_frame.
+    pub fn run_with_frame_callback(
+        mut self,
+        callback: impl FnMut() + 'static,
+    ) -> Result<(), WindowHostError> {
+        self.application.frame_callback = Some(Box::new(callback));
+        self.run()
+    }
+
     /// Executa o event loop até a janela receber CloseRequested.
     ///
     /// # Errors
@@ -510,6 +536,7 @@ struct WindowApplication {
     presenter_initialization: Option<PresenterInitTask>,
     latest_upload: Arc<Mutex<Option<GpuUploadFrame>>>,
     startup_error: Option<WindowHostError>,
+    frame_callback: Option<Box<dyn FnMut()>>,
 }
 
 impl WindowApplication {
@@ -532,6 +559,7 @@ impl WindowApplication {
             presenter_initialization: None,
             latest_upload,
             startup_error: None,
+            frame_callback: None,
         }
     }
 
@@ -775,6 +803,11 @@ impl ApplicationHandler<HostUserEvent> for WindowApplication {
             HostUserEvent::FrameReady => {
                 if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
+                }
+            }
+            HostUserEvent::FrameTick => {
+                if let Some(callback) = self.frame_callback.as_mut() {
+                    callback();
                 }
             }
         }
