@@ -73,3 +73,12 @@ Os waiters reduzem deriva de espera, mas não transformam o escalonador do host 
 - O primeiro boot reproduzível de Platinum e uma janela de jogo operacional ainda não existem.
 
 A finalidade desta etapa é estabelecer e testar a separação entre relógio de hardware host e tomada cooperativa de IRQ. Não representa boot visual nem confirma a tela de título.
+
+
+## Adaptador de apresentação Platinum
+
+`GameRuntime::with_platinum_guest_memory_mut` permite a um consumidor host usar a mesma `GuestMemorySession` retida pelo runtime dentro de uma closure exclusiva. O lock cobre a leitura de snapshots, drenagem da FIFO GX e composição do frame; a closure não deve reentrar em métodos do runtime que adquiram o mesmo lock nem reter referências após retornar.
+
+`PlatinumIdleFrameCallbacks` usa essa API para conectar `IdleFramePump` a `PlatinumFrameHostSession`. Em cada VBlank, ele drena GX, compõe 2D/3D e, quando recebe um `HostRenderHandle`, envia o canvas RGBA ao WGPU. `PlatinumFrameHostRequest` e `ApplicationSettings` são fornecidos explicitamente pelo frontend; o adaptador não infere automaticamente a cena atual nem executa gameplay. Sem guest anexado ou se a composição falhar, o último erro fica disponível em `take_last_render_error`; nenhum frame substituto é inventado.
+
+O adaptador está implementado no `arkeon-platform-host`, mas ainda não foi instanciado pelo `window_host`/frontend. O loop Nitro que atualiza a cena, escolhe a requisição e avança gameplay continua pendente; portanto não há ainda apresentação real do jogo.
