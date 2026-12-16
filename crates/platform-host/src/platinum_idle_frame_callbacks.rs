@@ -32,10 +32,7 @@ impl std::fmt::Debug for PlatinumIdleFrameCallbacks {
         formatter
             .debug_struct("PlatinumIdleFrameCallbacks")
             .field("has_window_notifier", &self.output.is_some())
-            .field(
-                "pending_frame",
-                &self.pending_frame.load(Ordering::Acquire),
-            )
+            .field("pending_frame", &self.pending_frame.load(Ordering::Acquire))
             .finish_non_exhaustive()
     }
 }
@@ -233,10 +230,7 @@ mod tests {
         callbacks.render(1);
 
         assert!(queue.has_pending_frame());
-        assert!(queue
-            .render_pending()
-            .unwrap_err()
-            .contains("sessão guest"));
+        assert!(queue.render_pending().unwrap_err().contains("sessão guest"));
         assert_eq!(queue.last_rendered_frame(), None);
         assert!(!queue.has_pending_frame());
     }
