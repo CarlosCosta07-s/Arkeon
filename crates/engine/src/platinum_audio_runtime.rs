@@ -19,56 +19,25 @@ use arkeon_ds_services::{
 
 use crate::nitro_fs_runtime::{NitroFsRuntime, NitroFsRuntimeError};
 
-/// Caminho lógico usado pelo código original de SoundSystem_Init.
+/// Caminho NitroFS usado por SoundSystem_Init para abrir o SDAT de Platinum.
 pub const PLATINUM_SOUND_ARCHIVE_PATH: &str = "data/sound/pl_sound_data.sdat";
-
-/// Caminho físico encontrado no FNT da ROM Pokémon Platinum USA Rev. 1.
-pub const PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH: &str =
-    "arc/tr_ai/graphic/mmodel/pl_sound_data.sdat";
 
 /// Limite defensivo de memória para a cópia do SDAT a partir do cartucho.
 pub const PLATINUM_SOUND_ARCHIVE_MAX_SIZE: usize = 64 * 1024 * 1024;
 
-const PLATINUM_SOUND_ARCHIVE_CANDIDATE_PATHS: &[&str] = &[
-    PLATINUM_SOUND_ARCHIVE_PATH,
-    PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH,
-];
-
-fn select_platinum_sound_archive_path(
-    mut path_exists: impl FnMut(&str) -> bool,
-) -> Option<&'static str> {
-    PLATINUM_SOUND_ARCHIVE_CANDIDATE_PATHS
-        .iter()
-        .copied()
-        .find(|path| path_exists(path))
-}
-
-/// Resolve o nome que está realmente presente na FAT/FNT desta ROM.
-///
-/// Mantém o caminho lógico original como primeira escolha e reconhece o
-/// caminho físico usado pela revisão USA Rev. 1 quando a FNT não contém o alias.
-#[must_use]
-pub fn platinum_sound_archive_rom_path<R>(nitro_fs: &NitroFsRuntime<'_, R>) -> Option<&'static str>
-where
-    R: Read + Seek + Send,
-{
-    select_platinum_sound_archive_path(|path| nitro_fs.files().file_id_by_path(path).is_some())
-}
-
 /// Lê o SDAT original do ROM para um buffer de propriedade do chamador.
 ///
 /// O buffer retornado deve permanecer vivo enquanto PlatinumAudioRuntime o
-/// utilizar. A resolução considera o caminho lógico de Platinum e o caminho
-/// físico observado no FNT de Platinum USA Rev. 1. A função apenas lê o SDAT;
-/// não simula NNS_SndArcInit, não cria o heap NNS nem inicia a reprodução.
+/// utilizar. Esta função lê o caminho original de SoundSystem_Init e valida o
+/// limite do arquivo NitroFS; ela não simula NNS_SndArcInit, não cria o heap
+/// NNS e não inicia a reprodução.
 pub fn read_platinum_sound_archive<R>(
     nitro_fs: &NitroFsRuntime<'_, R>,
 ) -> Result<Vec<u8>, NitroFsRuntimeError>
 where
     R: Read + Seek + Send,
 {
-    let path = platinum_sound_archive_rom_path(nitro_fs).unwrap_or(PLATINUM_SOUND_ARCHIVE_PATH);
-    nitro_fs.read_rom_file_by_path(path, PLATINUM_SOUND_ARCHIVE_MAX_SIZE)
+    nitro_fs.read_rom_file_by_path(PLATINUM_SOUND_ARCHIVE_PATH, PLATINUM_SOUND_ARCHIVE_MAX_SIZE)
 }
 
 use crate::audio_output::{AudioEngineOutputSession, AudioOutputError};
@@ -573,10 +542,7 @@ impl<'a> PlatinumAudioRuntime<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PLATINUM_SOUND_ARCHIVE_PATH, PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH, PlatinumAudioRuntime,
-        PlatinumAudioRuntimeError, select_platinum_sound_archive_path,
-    };
+    use super::{PlatinumAudioRuntime, PlatinumAudioRuntimeError};
     use crate::audio_sequence::AudioSequencePreparationError;
     use arkeon_cartridge::{SdatGroupResourceKind, SdatRecordKind};
 
@@ -770,31 +736,6 @@ mod tests {
         put_u32(&mut bytes, files_offset + 8, 1);
         bytes[resource_offset..resource_offset + 4].copy_from_slice(b"SBNK");
         bytes
-    }
-
-    #[test]
-    fn sound_archive_path_prefers_the_original_logical_path() {
-        assert_eq!(
-            select_platinum_sound_archive_path(|path| {
-                path == PLATINUM_SOUND_ARCHIVE_PATH || path == PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH
-            }),
-            Some(PLATINUM_SOUND_ARCHIVE_PATH)
-        );
-    }
-
-    #[test]
-    fn sound_archive_path_falls_back_to_the_rev1_fnt_entry() {
-        assert_eq!(
-            select_platinum_sound_archive_path(|path| {
-                path == PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH
-            }),
-            Some(PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH)
-        );
-    }
-
-    #[test]
-    fn sound_archive_path_reports_missing_when_no_known_path_exists() {
-        assert_eq!(select_platinum_sound_archive_path(|_| false), None);
     }
 
     #[test]
