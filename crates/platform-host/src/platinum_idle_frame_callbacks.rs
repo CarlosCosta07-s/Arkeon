@@ -13,8 +13,8 @@ use arkeon_engine::idle_frame_pump::IdleFrameCallbacks;
 use arkeon_engine::settings::ApplicationSettings;
 
 use crate::{
-    Hardware2dHostSession, HostRenderHandle, PlatinumFrameHostError, PlatinumFrameHostOutput,
-    PlatinumFrameHostRequest, PlatinumFrameHostSession,
+    Hardware2dHostSession, HostRenderHandle, PlatinumFrameHostError, PlatinumFrameHostRequest,
+    PlatinumFrameHostSession,
 };
 
 /// Callback leve e thread-safe usado por IdleFramePump no worker de display.
