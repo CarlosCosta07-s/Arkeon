@@ -671,6 +671,9 @@ mod tests {
     fn restore_interrupts_restores_only_the_cpsr_irq_bit_and_services_arm7() {
         use arkeon_ds_services::{OsThreadHostRuntime, PxiArm7StartupPeer, PxiIpcSyncLink};
 
+        let _irq_guard = IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let runtime = OsThreadHostRuntime::new().unwrap();
         let (launcher, _) = runtime.system_threads().unwrap();
         let queue = runtime.create_wait_queue(launcher).unwrap();
@@ -690,6 +693,9 @@ mod tests {
 
     #[test]
     fn restore_interrupts_does_not_run_a_peer_without_a_bound_guest_thread() {
+        let _irq_guard = IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = arm7_peer_service_error_count();
         assert_eq!(OS_RestoreInterrupts(OS_INTRMODE_IRQ_DISABLE), 0);
         assert_eq!(arm7_peer_service_error_count(), before);
