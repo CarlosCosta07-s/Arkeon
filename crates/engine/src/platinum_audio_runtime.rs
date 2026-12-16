@@ -48,9 +48,7 @@ fn select_platinum_sound_archive_path(
 /// Mantém o caminho lógico original como primeira escolha e reconhece o
 /// caminho físico usado pela revisão USA Rev. 1 quando a FNT não contém o alias.
 #[must_use]
-pub fn platinum_sound_archive_rom_path<R>(
-    nitro_fs: &NitroFsRuntime<'_, R>,
-) -> Option<&'static str>
+pub fn platinum_sound_archive_rom_path<R>(nitro_fs: &NitroFsRuntime<'_, R>) -> Option<&'static str>
 where
     R: Read + Seek + Send,
 {
@@ -778,8 +776,7 @@ mod tests {
     fn sound_archive_path_prefers_the_original_logical_path() {
         assert_eq!(
             select_platinum_sound_archive_path(|path| {
-                path == PLATINUM_SOUND_ARCHIVE_PATH
-                    || path == PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH
+                path == PLATINUM_SOUND_ARCHIVE_PATH || path == PLATINUM_SOUND_ARCHIVE_REV1_FNT_PATH
             }),
             Some(PLATINUM_SOUND_ARCHIVE_PATH)
         );
