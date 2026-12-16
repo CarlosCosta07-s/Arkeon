@@ -1186,7 +1186,7 @@ Limite: esta subetapa sincroniza somente o snapshot interno `frame_count`/`previ
 - [ ] Validar a suíte Linux/Windows após a última correção das fixtures e confirmar os caminhos IE/IME/CPSR em runtime real.
 - [x] Ligar um produtor de tempo/display independente da thread Idle: `arkeon-display-clock` avança HBlank/VCOUNT e confirma/renderiza frames sem precisar do token Nitro Idle; o hook Idle espera por sinal e só despacha IRQs quando recebe o token.
 
-Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa preempção arbitrária de código guest nem comprova a execução de `NitroMain`. O worker independente ainda não é criado pelo fluxo real do aplicativo e precisa ser integrado à sessão persistente.
+Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa preempção arbitrária de código guest nem comprova a execução de `NitroMain`. O worker já é exercitado pelo diagnóstico `--run-init-system`, mas ainda precisa ser integrado ao proprietário da sessão interativa/janela.
 
 ## Subetapa 1.68 — waiter POSIX monotônico (16/12/2026)
 
@@ -1206,7 +1206,8 @@ Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa p
 - [x] Encerrar e aguardar o worker temporal antes do teardown do hook Idle para evitar thread presa em espera.
 - [x] Adicionar teste de integração que mantém o launcher como thread corrente enquanto o contador de frames avança, e teste de handoff diferido até a saída do guard IRQ.
 - [ ] Validar suíte Linux/Windows/Android da revisão atual, incluindo estabilidade do worker, teardown, ausência de frames duplicados e ordenação do dispatcher.
-- [ ] Iniciar `IdleFramePump` no proprietário real da sessão PC e ligar o mesmo `GameRuntime`/guest/NitroFS ao loop original `NitroMain`.
+- [x] Iniciar `IdleFramePump` no diagnóstico `--run-init-system` usando o scheduler e a fila IRQ pertencentes à sessão ARM9 anexada; aguardar dois frames e ler DISPSTAT/VCOUNT depois do teardown dos workers.
+- [ ] Integrar o mesmo pump ao proprietário da sessão PC interativa/janela e ligar `GameRuntime`/guest/NitroFS ao loop original `NitroMain`.
 - [ ] Medir jitter/CPU e validar DISPSTAT/VCOUNT com o jogo executando em Windows, depois Linux/Android.
 
-Limite: o teste atual comprova avanço temporal enquanto Idle não possui o token; não comprova execução de NitroMain, render de pixels reais de Platinum, correção completa de IRQs em runtime nem primeiro boot visual.
+Limite: o teste de engine e o diagnóstico `--run-init-system` comprovam avanço temporal enquanto Idle não possui o token e leitura de DISPSTAT/VCOUNT na sessão ARM9. Os callbacks do diagnóstico são vazios; isso não comprova execução de NitroMain, pixels reais de Platinum, correção completa de IRQs em runtime nem primeiro boot visual.
