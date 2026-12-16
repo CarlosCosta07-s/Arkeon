@@ -4,8 +4,10 @@
 //! Nitro aguardam, o host processa uma borda física por chamada do halt hook;
 //! o dispatcher entrega as IRQs somente depois que o hook retorna.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use arkeon_ds_services::{
@@ -85,6 +87,250 @@ fn lock_state<C>(state: &Mutex<IdleFrameState<C>>) -> MutexGuard<'_, IdleFrameSt
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[derive(Debug, Default)]
+struct IdleWakeState {
+    pending: bool,
+    stopped: bool,
+}
+
+/// Sinal latched entre o worker temporal independente e o contexto Nitro Idle.
+#[derive(Debug, Default, Clone)]
+struct IdleWakeSignal {
+    state: Arc<(Mutex<IdleWakeState>, Condvar)>,
+}
+
+impl IdleWakeSignal {
+    fn notify(&self) {
+        let (lock, changed) = &*self.state;
+        let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if !state.stopped {
+            state.pending = true;
+            changed.notify_one();
+        }
+    }
+
+    fn wait(&self) {
+        let (lock, changed) = &*self.state;
+        let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        while !state.pending && !state.stopped {
+            state = changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        state.pending = false;
+    }
+
+    fn stop(&self) {
+        let (lock, changed) = &*self.state;
+        let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        state.stopped = true;
+        changed.notify_all();
+    }
+}
+
+/// Worker de tempo/display que não depende do token Nitro Idle.
+struct DisplayClockWorker {
+    stop: Arc<AtomicBool>,
+    wake_signal: IdleWakeSignal,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl DisplayClockWorker {
+    fn stop_and_join(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.wake_signal.stop();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for DisplayClockWorker {
+    fn drop(&mut self) {
+        self.stop_and_join();
+    }
+}
+
+fn display_clock_worker_loop<C: IdleFrameCallbacks>(
+    runtime: Arc<GameRuntime>,
+    state: Arc<Mutex<IdleFrameState<C>>>,
+    waiter: Arc<dyn FrameWaiter>,
+    wake_signal: IdleWakeSignal,
+    stop: Arc<AtomicBool>,
+    vblank_mask: IrqMask,
+) {
+    while !stop.load(Ordering::Acquire) {
+        let (deadline, display_frame_base, remaining_nanos, prime_frame) = {
+            let mut state = lock_state(&state);
+            let now = state.clock.elapsed_nanos();
+            let mut prime_frame = None;
+
+            if state.pending_deadline.is_none() {
+                // Inicializa DISPSTAT/VCOUNT na linha zero antes do primeiro HBlank.
+                prime_frame = Some(state.display_frame_base);
+                let epoch = state.scanline_clock.epoch_nanos();
+                state.pending_deadline = Some(
+                    state
+                        .scanline_clock
+                        .next_deadline(epoch)
+                        .expect("primeiro prazo de scanline deve ser válido"),
+                );
+            }
+
+            let pending = state
+                .pending_deadline
+                .expect("o prazo de scanline deve estar reservado");
+            let lateness = u128::from(now.saturating_sub(pending.deadline_nanos));
+            if lateness > rounded_frame_nanos(RESYNC_AFTER_LATE_FRAMES) {
+                // Não reproduzir segundos de bordas HBlank/VCOUNT atrasadas após
+                // suspensão ou pausa do depurador; retomar no próximo frame lógico.
+                state.resynchronizations = state
+                    .resynchronizations
+                    .checked_add(1)
+                    .expect("contador de reancoragens esgotado");
+                let next_frame = runtime
+                    .completed_frame_count()
+                    .checked_add(1)
+                    .expect("contador de frames do runtime esgotado");
+                state.display_frame_base = next_frame;
+                state.scanline_clock = ScanlineClock::new(now);
+                state.pending_deadline = Some(
+                    state
+                        .scanline_clock
+                        .next_deadline(now)
+                        .expect("prazo após reancoragem deve ser válido"),
+                );
+                prime_frame = Some(next_frame);
+            }
+
+            let deadline = state
+                .pending_deadline
+                .expect("o prazo de scanline deve estar reservado");
+            (
+                deadline,
+                state.display_frame_base,
+                deadline.deadline_nanos.saturating_sub(now),
+                prime_frame,
+            )
+        };
+
+        if let Some(frame) = prime_frame {
+            let events = runtime
+                .update_platinum_display_timing(frame, 0, 0)
+                .expect("posição inicial do display DS deve ser válida");
+            if events.is_some_and(|events| {
+                events.hblank_irq_requested
+                    || events.vblank_irq_requested
+                    || events.vcount_irq_requested
+            }) {
+                wake_signal.notify();
+            }
+            continue;
+        }
+
+        if remaining_nanos > 0 {
+            waiter.wait_for(Duration::from_nanos(remaining_nanos));
+        }
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+
+        // Timer 3 é independente do display e só gera sinal no overflow real.
+        let timer3_requested = match crate::timer3_ffi::request_host_timer3_irq() {
+            Ok(requested) => requested,
+            Err(Timer3ClockError::NotStarted) => false,
+            Err(error) => {
+                lock_state(&state).last_timer_error = Some(error);
+                false
+            }
+        };
+
+        let display_frame = display_frame_base
+            .checked_add(deadline.frame)
+            .expect("índice guest de frame esgotado");
+        let timing_events = runtime
+            .update_platinum_display_timing(
+                display_frame,
+                deadline.line,
+                deadline.cycle_in_line,
+            )
+            .expect("borda temporal do display DS deve ser válida");
+
+        let mut wake_idle = timer3_requested
+            || timing_events.is_some_and(|events| {
+                events.hblank_irq_requested
+                    || events.vblank_irq_requested
+                    || events.vcount_irq_requested
+            });
+
+        let is_vblank_start = deadline.edge == ScanlineEdge::ScanlineStart
+            && u64::from(deadline.line) == VISIBLE_SCANLINES_PER_FRAME;
+        if is_vblank_start {
+            let frame = runtime
+                .completed_frame_count()
+                .checked_add(1)
+                .expect("contador de frames do runtime esgotado");
+            lock_state(&state).callbacks.begin_frame(frame);
+
+            let commit_state = Arc::clone(&state);
+            let render_state = Arc::clone(&state);
+            if timing_events.is_some() {
+                // A sessão guest já publicou DISPSTAT/IF. Não criar VBlank sintético.
+                runtime.complete_display_frame_after_render(
+                    move |frame_number| {
+                        lock_state(&commit_state)
+                            .callbacks
+                            .commit_vblank(frame_number);
+                    },
+                    move |frame_number| {
+                        lock_state(&render_state).callbacks.render(frame_number);
+                    },
+                );
+            } else {
+                // Fallback headless sem sessão ARM9 anexada.
+                runtime
+                    .prepare_vblank_after_render(
+                        vblank_mask,
+                        move |frame_number| {
+                            lock_state(&commit_state)
+                                .callbacks
+                                .commit_vblank(frame_number);
+                        },
+                        move |frame_number| {
+                            lock_state(&render_state).callbacks.render(frame_number);
+                        },
+                    )
+                    .expect("máscara VBlank validada ao iniciar o pump");
+                wake_idle = true;
+            }
+
+            lock_state(&state).issued_frames = lock_state(&state)
+                .issued_frames
+                .checked_add(1)
+                .expect("contador de frames emitidos esgotado");
+
+            // Desperta Idle também no limite de frame para drenar IRQs de outros
+            // periféricos (por exemplo PXI) que não tenham sinalizador de display.
+            wake_idle = true;
+        }
+
+        // Continue da borda anterior, não do instante tardio de wake-up.
+        {
+            let mut state = lock_state(&state);
+            state.pending_deadline = Some(
+                state
+                    .scanline_clock
+                    .next_deadline_after(deadline)
+                    .expect("próxima borda de scanline deve ser válida"),
+            );
+        }
+
+        if wake_idle {
+            wake_signal.notify();
+        }
+    }
+}
+
 /// Erros ao configurar o ciclo idle do boot nativo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdleFramePumpError {
@@ -92,6 +338,8 @@ pub enum IdleFramePumpError {
     EmptyVblankMask,
     /// O scheduler recusou a criação do host idle.
     Scheduler(OsThreadSchedulerError),
+    /// O host não conseguiu iniciar o worker independente de tempo/display.
+    ClockWorkerSpawn,
 }
 
 impl std::fmt::Display for IdleFramePumpError {
@@ -99,6 +347,9 @@ impl std::fmt::Display for IdleFramePumpError {
         match self {
             Self::EmptyVblankMask => formatter.write_str("máscara VBlank vazia"),
             Self::Scheduler(error) => write!(formatter, "scheduler idle: {error}"),
+            Self::ClockWorkerSpawn => {
+                formatter.write_str("não foi possível iniciar o worker de tempo/display")
+            }
         }
     }
 }
@@ -108,6 +359,7 @@ impl std::error::Error for IdleFramePumpError {}
 /// Mantém ativo o halt hook que produz bordas do display durante o idle.
 pub struct IdleFramePump<C: IdleFrameCallbacks> {
     host_pump: OsThreadIdlePump,
+    clock_worker: DisplayClockWorker,
     state: Arc<Mutex<IdleFrameState<C>>>,
 }
 
@@ -174,163 +426,18 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
             last_dispatched_irqs: IrqMask::new(0),
         }));
 
-        let callback_state = Arc::clone(&state);
-        let callback_runtime = Arc::clone(&runtime);
-        let callback_waiter = Arc::clone(&waiter);
+        let wake_signal = IdleWakeSignal::default();
+        let idle_signal = wake_signal.clone();
         let return_state = Arc::clone(&state);
         let return_runtime = Arc::clone(&runtime);
         let host_pump = threads
             .spawn_idle_halt_hook_with_return(
                 wait_queue,
                 move || {
-                    let (deadline, display_frame_base, remaining_nanos, prime_frame) = {
-                        let mut state = lock_state(&callback_state);
-                        let now = state.clock.elapsed_nanos();
-                        let mut prime_frame = None;
-
-                        if state.pending_deadline.is_none() {
-                            // Prime DISPSTAT/VCOUNT at the epoch before the
-                            // first HBlank, so the first edge is not lost.
-                            prime_frame = Some(state.display_frame_base);
-                            let epoch = state.scanline_clock.epoch_nanos();
-                            state.pending_deadline = Some(
-                                state
-                                    .scanline_clock
-                                    .next_deadline(epoch)
-                                    .expect("primeiro prazo de scanline deve ser válido"),
-                            );
-                        }
-
-                        let pending = state
-                            .pending_deadline
-                            .expect("o prazo de scanline deve estar reservado");
-                        let lateness = u128::from(now.saturating_sub(pending.deadline_nanos));
-                        if lateness > rounded_frame_nanos(RESYNC_AFTER_LATE_FRAMES) {
-                            // Do not replay seconds of stale HBlank/VCOUNT
-                            // edges after suspend or debugger pauses. Resume at
-                            // the next logical display frame, never backwards.
-                            state.resynchronizations = state
-                                .resynchronizations
-                                .checked_add(1)
-                                .expect("contador de reancoragens esgotado");
-                            let next_frame = callback_runtime
-                                .completed_frame_count()
-                                .checked_add(1)
-                                .expect("contador de frames do runtime esgotado");
-                            state.display_frame_base = next_frame;
-                            state.scanline_clock = ScanlineClock::new(now);
-                            state.pending_deadline = Some(
-                                state
-                                    .scanline_clock
-                                    .next_deadline(now)
-                                    .expect("prazo após reancoragem deve ser válido"),
-                            );
-                            prime_frame = Some(next_frame);
-                        }
-
-                        let deadline = state
-                            .pending_deadline
-                            .expect("o prazo de scanline deve estar reservado");
-                        (
-                            deadline,
-                            state.display_frame_base,
-                            deadline.deadline_nanos.saturating_sub(now),
-                            prime_frame,
-                        )
-                    };
-
-                    // A amostra inicial (ou a recuperação após pausa longa) é
-                    // uma borda de início de linha. Retornar agora permite que
-                    // o dispatcher trate a IRQ antes de esperar o próximo HBlank.
-                    if let Some(frame) = prime_frame {
-                        callback_runtime
-                            .update_platinum_display_timing(frame, 0, 0)
-                            .expect("posição inicial do display DS deve ser válida");
-                        return;
-                    }
-
-                    if remaining_nanos > 0 {
-                        callback_waiter.wait_for(Duration::from_nanos(remaining_nanos));
-                    }
-
-                    // Timer 3 é independente do display; amostrá-lo em cada
-                    // borda sub-frame evita depender exclusivamente de VBlank.
-                    if let Err(error) = crate::timer3_ffi::request_host_timer3_irq()
-                        && error != Timer3ClockError::NotStarted
-                    {
-                        lock_state(&callback_state).last_timer_error = Some(error);
-                    }
-
-                    let display_frame = display_frame_base
-                        .checked_add(deadline.frame)
-                        .expect("índice guest de frame esgotado");
-                    let timing_events = callback_runtime
-                        .update_platinum_display_timing(
-                            display_frame,
-                            deadline.line,
-                            deadline.cycle_in_line,
-                        )
-                        .expect("borda temporal do display DS deve ser válida");
-
-                    let is_vblank_start = deadline.edge == ScanlineEdge::ScanlineStart
-                        && u64::from(deadline.line) == VISIBLE_SCANLINES_PER_FRAME;
-                    if is_vblank_start {
-                        let frame = callback_runtime
-                            .completed_frame_count()
-                            .checked_add(1)
-                            .expect("contador de frames do runtime esgotado");
-                        lock_state(&callback_state).callbacks.begin_frame(frame);
-
-                        let commit_state = Arc::clone(&callback_state);
-                        let render_state = Arc::clone(&callback_state);
-                        if timing_events.is_some() {
-                            // DISPSTAT/IF was updated above. Do not synthesize
-                            // a second VBlank request: its enable bit belongs
-                            // to the original guest register state.
-                            callback_runtime.complete_display_frame_after_render(
-                                move |frame_number| {
-                                    lock_state(&commit_state)
-                                        .callbacks
-                                        .commit_vblank(frame_number);
-                                },
-                                move |frame_number| {
-                                    lock_state(&render_state).callbacks.render(frame_number);
-                                },
-                            );
-                        } else {
-                            // Headless/synthetic fallback without an attached
-                            // ARM9 session. This preserves the legacy contract.
-                            callback_runtime
-                                .prepare_vblank_after_render(
-                                    vblank_mask,
-                                    move |frame_number| {
-                                        lock_state(&commit_state)
-                                            .callbacks
-                                            .commit_vblank(frame_number);
-                                    },
-                                    move |frame_number| {
-                                        lock_state(&render_state).callbacks.render(frame_number);
-                                    },
-                                )
-                                .expect("máscara VBlank validada ao iniciar o pump");
-                        }
-
-                        let mut state = lock_state(&callback_state);
-                        state.issued_frames = state
-                            .issued_frames
-                            .checked_add(1)
-                            .expect("contador de frames emitidos esgotado");
-                    }
-
-                    // Continue from the previous physical edge, not from the
-                    // late wake time, so missed edges are delivered one by one.
-                    let mut state = lock_state(&callback_state);
-                    state.pending_deadline = Some(
-                        state
-                            .scanline_clock
-                            .next_deadline_after(deadline)
-                            .expect("próxima borda de scanline deve ser válida"),
-                    );
+                    // Nitro Idle does not advance the clock. It blocks here until
+                    // the independent display/Timer3 worker latches an IRQ or
+                    // a VBlank boundary asks it to drain another host source.
+                    idle_signal.wait();
                 },
                 move || {
                     let delivered = return_runtime.dispatch_pending_platform_irqs();
@@ -339,7 +446,44 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
             )
             .map_err(IdleFramePumpError::Scheduler)?;
 
-        Ok(Self { host_pump, state })
+        let clock_stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&clock_stop);
+        let worker_runtime = Arc::clone(&runtime);
+        let worker_state = Arc::clone(&state);
+        let worker_waiter = Arc::clone(&waiter);
+        let worker_signal = wake_signal.clone();
+        let clock_thread = thread::Builder::new()
+            .name("arkeon-display-clock".to_owned())
+            .spawn(move || {
+                display_clock_worker_loop(
+                    worker_runtime,
+                    worker_state,
+                    worker_waiter,
+                    worker_signal,
+                    worker_stop,
+                    vblank_mask,
+                );
+            });
+
+        let clock_thread = match clock_thread {
+            Ok(worker) => worker,
+            Err(_) => {
+                wake_signal.stop();
+                drop(host_pump);
+                return Err(IdleFramePumpError::ClockWorkerSpawn);
+            }
+        };
+        let clock_worker = DisplayClockWorker {
+            stop: clock_stop,
+            wake_signal,
+            worker: Some(clock_thread),
+        };
+
+        Ok(Self {
+            host_pump,
+            clock_worker,
+            state,
+        })
     }
 
     /// Quantidade de frames concluídos pelo provider de display.
@@ -370,5 +514,66 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
     #[must_use]
     pub fn host_pump(&self) -> &OsThreadIdlePump {
         &self.host_pump
+    }
+}
+
+impl<C: IdleFrameCallbacks> Drop for IdleFramePump<C> {
+    fn drop(&mut self) {
+        // Stop/join the independent producer before OsThreadIdlePump is dropped;
+        // its hook may be waiting on the signal owned by that producer.
+        self.clock_worker.stop_and_join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IdleFrameCallbacks, IdleFramePump};
+    use crate::GameRuntime;
+    use arkeon_ds_services::{IrqMask, OsThreadHostRuntime};
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::Duration;
+
+    #[derive(Debug, Default)]
+    struct NoopFrameCallbacks;
+
+    impl IdleFrameCallbacks for NoopFrameCallbacks {
+        fn begin_frame(&mut self, _frame_number: u64) {}
+        fn commit_vblank(&mut self, _frame_number: u64) {}
+        fn render(&mut self, _frame_number: u64) {}
+    }
+
+    #[test]
+    fn display_clock_advances_while_nitro_idle_does_not_own_the_run_token() {
+        let runtime = Arc::new(GameRuntime::new());
+        let threads = OsThreadHostRuntime::new().expect("scheduler Nitro host");
+        let (launcher, _) = threads.system_threads().expect("threads de sistema");
+        let wait_queue = threads
+            .create_wait_queue(launcher)
+            .expect("fila de espera do launcher");
+
+        let pump = IdleFramePump::start(
+            Arc::clone(&runtime),
+            &threads,
+            wait_queue,
+            IrqMask::new(1),
+            NoopFrameCallbacks,
+        )
+        .expect("worker independente do display");
+        assert_eq!(threads.current_thread(), Some(launcher));
+
+        thread::sleep(Duration::from_millis(70));
+
+        assert_eq!(
+            threads.current_thread(),
+            Some(launcher),
+            "o launcher deve continuar com o run-token enquanto o relógio host avança"
+        );
+        assert!(
+            runtime.completed_frame_count() >= 2,
+            "o worker de display deve publicar frames sem depender da thread Idle"
+        );
+
+        drop(pump);
     }
 }
