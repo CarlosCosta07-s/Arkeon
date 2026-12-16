@@ -146,7 +146,7 @@ impl PlatinumFrameRenderQueue {
             return Ok(None);
         }
 
-        let rendered: Result<PlatinumFrameHostOutput, String> = self
+        let rendered = self
             .runtime
             .with_platinum_guest_memory_mut(|guest| match self.output.as_ref() {
                 Some(output) => self.frame_host.render_configured_and_submit(
@@ -160,7 +160,6 @@ impl PlatinumFrameRenderQueue {
                     .render_configured(guest, &self.settings, self.request),
             })
             .map_err(|error| format!("sessão guest Platinum no frame {frame_number}: {error}"))?;
-
         if let Err(error) = rendered {
             let error =
                 format!("composição/apresentação Platinum no frame {frame_number}: {error}");
