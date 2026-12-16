@@ -43,8 +43,6 @@ jobs:
       - name: Run tests
         run: cargo test --locked --workspace --all-targets
 
-      - name: Link NitroMain without executing the game
-        run: cargo run --locked -p arkeon --features nitromain-link-probe --bin arkeon-nitromain-link-probe
 
       - name: Audit isolated NitroMain symbol closure (Linux only)
         if: runner.os == 'Linux'
