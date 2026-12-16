@@ -798,7 +798,10 @@ mod tests {
         // Restoring the unmasked CPSR is the point where the guest can take it.
         super::OS_RestoreInterrupts(0);
         assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
-        assert_eq!(super::pending_host_irq_requests().intersection(mask), IrqMask::new(0));
+        assert_eq!(
+            super::pending_host_irq_requests().intersection(mask),
+            IrqMask::new(0)
+        );
         assert_eq!(
             super::pending_host_irq_check_flags().intersection(mask),
             mask
