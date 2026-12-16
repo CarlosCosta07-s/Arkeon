@@ -1150,3 +1150,17 @@ Limite: o relógio e os providers MMIO/IF são testáveis, mas a fonte temporal 
 Referências de arquitetura: `Project-Holon/eidos` `main` em `c2624cf264163c4746adf4f370f443485cc692a9`, especialmente `docs/runtime.md` (o jogo conserva o loop NitroMain e o host entrega IRQ após sair do hook idle); implementação e contratos Platinum seguem a revisão fixada de `pret/pokeplatinum` `79f40c44924565dc1e88a498db9728f633dabe01`. Nenhum código/asset de jogo foi importado nesta subetapa.
 
 Limite: o pump está conectado ao relógio e aos providers MMIO/IF, mas ainda não foi validado com NitroMain executando. O waiter padrão usa `thread::sleep`; a precisão/jitter e o custo de processar duas bordas por scanline precisam de medição real. Isso não representa boot visual nem confirma tela de título.
+
+
+## Subetapa 1.65 — waiter Windows persistente para o relógio sub-frame (16/12/2026)
+
+- [x] Reutilizar um único waitable timer de alta resolução durante a vida de `WindowsHighResolutionFrameWaiter`; remover criação/fechamento de HANDLE por deadline.
+- [x] Fazer `IdleFramePump::start` selecionar automaticamente o waiter de alta resolução no Windows; manter `ThreadSleepFrameWaiter` como fallback nas plataformas sem waiter nativo dedicado.
+- [x] Preservar o timer de alta resolução como first-choice e tentar waitable timer comum quando o sistema não oferecer o sinalizador high-resolution.
+- [ ] Confirmar a compilação MSVC e o comportamento real do waiter após a alteração; medir jitter, CPU e taxa de reprogramação em Windows.
+- [ ] Implementar waiter nativo apropriado para Linux e Android; `thread::sleep` não deve ser considerado preciso o bastante para validar IRQ HBlank/VCOUNT.
+- [ ] Evitar declarar a temporização sub-frame como precisão de hardware até ter medição por plataforma e teste com NitroMain executando.
+
+Referência técnica: API Windows waitable timer (`CreateWaitableTimerExW`, `SetWaitableTimer`, `WaitForSingleObject`). A implementação mantém o HANDLE no objeto do waiter e fecha-o no teardown; não cria um timer a cada borda.
+
+Limite: o pump percorre deadlines DS, mas isso ainda não prova execução real de NitroMain nem precisão adequada do host. A CI verifica apenas compilação/testes; jitter e consumo são métricas de execução que ainda precisam ser coletadas.
