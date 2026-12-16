@@ -715,7 +715,9 @@ fn inspect_cartridge(
             }
             let group_resources = audio_runtime
                 .prepared_group_resource_count(usize::from(global_group))
-                .ok_or_else(|| std::io::Error::other("GROUP_GLOBAL não foi retido pelo runtime."))?;
+                .ok_or_else(|| {
+                    std::io::Error::other("GROUP_GLOBAL não foi retido pelo runtime.")
+                })?;
 
             let sequence_index = audio_runtime
                 .sequence_index_by_name(&sequence_name)
