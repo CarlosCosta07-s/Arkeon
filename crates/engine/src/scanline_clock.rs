@@ -205,6 +205,57 @@ impl ScanlineClock {
         })
     }
 
+    /// Calcula a próxima borda a partir de uma borda já agendada.
+    ///
+    /// Ao contrário de recalcular a partir de uma amostra tardia do relógio,
+    /// este método preserva a sequência física HBlank -> início da linha ->
+    /// HBlank seguinte. Isso permite que o pump entregue cada IRQ pendente ao
+    /// dispatcher entre bordas mesmo quando o waiter acorda com atraso.
+    pub fn next_deadline_after(
+        &self,
+        previous: ScanlineDeadline,
+    ) -> Result<ScanlineDeadline, ScanlineClockError> {
+        let previous_line = u128::from(previous.frame) * u128::from(SCANLINES_PER_FRAME)
+            + u128::from(previous.line);
+        let line_start_cycles = previous_line * u128::from(CYCLES_PER_SCANLINE);
+        let target_cycles = match previous.edge {
+            ScanlineEdge::HBlankStart => {
+                line_start_cycles + u128::from(CYCLES_PER_SCANLINE)
+            }
+            ScanlineEdge::ScanlineStart => {
+                line_start_cycles + u128::from(HBLANK_START_CYCLE)
+            }
+        };
+
+        let target_frame = target_cycles / u128::from(CLOCKS_PER_FRAME);
+        let target_frame_cycles = target_cycles % u128::from(CLOCKS_PER_FRAME);
+        let target_line = target_frame_cycles / u128::from(CYCLES_PER_SCANLINE);
+        let target_cycle_in_line = target_frame_cycles % u128::from(CYCLES_PER_SCANLINE);
+        let frame =
+            u64::try_from(target_frame).map_err(|_| ScanlineClockError::FrameCounterExhausted)?;
+        let line = u16::try_from(target_line).expect("263 scanlines cabem em u16");
+        let cycle_in_line =
+            u16::try_from(target_cycle_in_line).expect("ciclo horizontal cabe em u16");
+        let elapsed_deadline_nanos =
+            div_ceil(target_cycles * 1_000_000_000, u128::from(SYSTEM_CLOCK_HZ));
+        let deadline = u128::from(self.epoch_nanos) + elapsed_deadline_nanos;
+        let deadline_nanos =
+            u64::try_from(deadline).map_err(|_| ScanlineClockError::DeadlineOverflow)?;
+
+        let edge = match previous.edge {
+            ScanlineEdge::HBlankStart => ScanlineEdge::ScanlineStart,
+            ScanlineEdge::ScanlineStart => ScanlineEdge::HBlankStart,
+        };
+
+        Ok(ScanlineDeadline {
+            edge,
+            frame,
+            line,
+            cycle_in_line,
+            deadline_nanos,
+        })
+    }
+
     /// Época monotônica usada para derivar as transições.
     #[must_use]
     pub const fn epoch_nanos(&self) -> u64 {
@@ -331,6 +382,46 @@ mod tests {
             line_start.deadline_nanos,
             nanos_at_cycle(CYCLES_PER_SCANLINE)
         );
+    }
+
+    #[test]
+    fn next_deadline_after_preserves_every_edge_without_sampling_late_time() {
+        let clock = ScanlineClock::new(10_000);
+        let first_hblank = clock.next_deadline(10_000).unwrap();
+        let first_line_start = clock.next_deadline_after(first_hblank).unwrap();
+        let second_hblank = clock.next_deadline_after(first_line_start).unwrap();
+
+        assert_eq!(first_hblank.edge, ScanlineEdge::HBlankStart);
+        assert_eq!((first_hblank.frame, first_hblank.line), (0, 0));
+        assert_eq!(first_line_start.edge, ScanlineEdge::ScanlineStart);
+        assert_eq!((first_line_start.frame, first_line_start.line), (0, 1));
+        assert_eq!(
+            first_line_start.deadline_nanos,
+            10_000 + nanos_at_cycle(CYCLES_PER_SCANLINE)
+        );
+        assert_eq!(second_hblank.edge, ScanlineEdge::HBlankStart);
+        assert_eq!((second_hblank.frame, second_hblank.line), (0, 1));
+        assert_eq!(
+            second_hblank.deadline_nanos,
+            10_000 + nanos_at_cycle(CYCLES_PER_SCANLINE + HBLANK_START_CYCLE)
+        );
+    }
+
+    #[test]
+    fn next_deadline_after_rolls_from_final_line_into_next_frame() {
+        let clock = ScanlineClock::new(0);
+        let last_hblank_cycle =
+            (SCANLINES_PER_FRAME - 1) * CYCLES_PER_SCANLINE + HBLANK_START_CYCLE;
+        let mut deadline = clock
+            .next_deadline(nanos_at_cycle(last_hblank_cycle - 1))
+            .unwrap();
+        assert_eq!(deadline.edge, ScanlineEdge::HBlankStart);
+        assert_eq!((deadline.frame, deadline.line), (0, 262));
+
+        deadline = clock.next_deadline_after(deadline).unwrap();
+        assert_eq!(deadline.edge, ScanlineEdge::ScanlineStart);
+        assert_eq!((deadline.frame, deadline.line), (1, 0));
+        assert_eq!(deadline.deadline_nanos, nanos_at_cycle(CLOCKS_PER_FRAME));
     }
 
     #[test]
