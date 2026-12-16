@@ -23,6 +23,7 @@ use crate::{
 /// o número do frame mais recente e acorda o event loop principal.
 pub struct PlatinumIdleFrameCallbacks {
     pending_frame: Arc<AtomicU64>,
+    tick_pending: Arc<std::sync::atomic::AtomicBool>,
     output: Option<HostRenderHandle>,
     last_signal_error: Arc<Mutex<Option<String>>>,
 }
@@ -52,8 +53,10 @@ impl IdleFrameCallbacks for PlatinumIdleFrameCallbacks {
         // Coalesce frames quando o event loop/GPU está mais lento que o clock DS.
         self.pending_frame.store(frame_number, Ordering::Release);
         if let Some(output) = &self.output
+            && !self.tick_pending.swap(true, Ordering::AcqRel)
             && let Err(error) = output.request_frame_callback()
         {
+            self.tick_pending.store(false, Ordering::Release);
             *self
                 .last_signal_error
                 .lock()
@@ -74,6 +77,7 @@ pub struct PlatinumFrameRenderQueue {
     request: PlatinumFrameHostRequest,
     output: Option<HostRenderHandle>,
     pending_frame: Arc<AtomicU64>,
+    tick_pending: Arc<std::sync::atomic::AtomicBool>,
     last_signal_error: Arc<Mutex<Option<String>>>,
     last_render_error: Option<String>,
     last_rendered_frame: Option<u64>,
@@ -106,10 +110,12 @@ impl PlatinumFrameRenderQueue {
     ) -> Result<(PlatinumIdleFrameCallbacks, Self), PlatinumFrameHostError> {
         let frame_host = PlatinumFrameHostSession::new(presentation)?;
         let pending_frame = Arc::new(AtomicU64::new(0));
+        let tick_pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let last_signal_error = Arc::new(Mutex::new(None));
 
         let callbacks = PlatinumIdleFrameCallbacks {
             pending_frame: Arc::clone(&pending_frame),
+            tick_pending: Arc::clone(&tick_pending),
             output: output.clone(),
             last_signal_error: Arc::clone(&last_signal_error),
         };
@@ -120,6 +126,7 @@ impl PlatinumFrameRenderQueue {
             request,
             output,
             pending_frame,
+            tick_pending,
             last_signal_error,
             last_render_error: None,
             last_rendered_frame: None,
@@ -133,6 +140,7 @@ impl PlatinumFrameRenderQueue {
     /// amostra mais recente disponível quando o event loop acorda. O worker DS
     /// continua avançando independentemente, e os pedidos IF continuam latched.
     pub fn render_pending(&mut self) -> Result<Option<u64>, String> {
+        self.tick_pending.store(false, Ordering::Release);
         let frame_number = self.pending_frame.swap(0, Ordering::AcqRel);
         if frame_number == 0 {
             return Ok(None);
