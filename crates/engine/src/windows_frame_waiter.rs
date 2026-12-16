@@ -55,10 +55,7 @@ pub struct WindowsHighResolutionFrameWaiter {
 
 impl std::fmt::Debug for WindowsHighResolutionFrameWaiter {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let timer = *self
-            .timer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let timer = *self.timer.lock().unwrap_or_else(PoisonError::into_inner);
         formatter
             .debug_struct("WindowsHighResolutionFrameWaiter")
             .field("has_waitable_timer", &timer.is_some())
@@ -98,10 +95,7 @@ impl FrameWaiter for WindowsHighResolutionFrameWaiter {
         };
 
         let waited = {
-            let timer = self
-                .timer
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let timer = self.timer.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(handle) = *timer {
                 let handle = handle as HANDLE;
                 // O timer é one-shot e fica associado ao waiter. O lock garante
