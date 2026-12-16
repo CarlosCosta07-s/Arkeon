@@ -134,8 +134,9 @@ pub fn clear_host_irq_requests(mask: IrqMask) -> IrqMask {
 
 /// Latches an IF-style host interrupt request without running its handler.
 ///
-/// This is the hardware half of an event: the current halt/frame hook raises
-/// the request, and the OS dispatcher takes it after that hook returns.
+/// This is the hardware half of an event: the independent display/timer
+/// producer raises the request, and the OS dispatcher takes it at a guest
+/// safe point or after the Idle halt hook returns.
 pub fn raise_host_irq_request(mask: IrqMask) {
     if !mask.is_empty() {
         HOST_PENDING_IRQ_REQUESTS.fetch_or(mask.bits(), Ordering::AcqRel);
