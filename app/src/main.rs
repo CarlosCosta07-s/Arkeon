@@ -695,7 +695,7 @@ fn inspect_cartridge(
             let global_group = audio_runtime
                 .group_index_by_name("GROUP_GLOBAL")
                 .ok_or_else(|| std::io::Error::other("GROUP_GLOBAL não existe no bloco SYMB."))?;
-            let (init_status, tick_status) = {
+            let tick_status = {
                 let _audio_binding = bind_platinum_audio_runtime(&mut audio_runtime);
                 let init_status = invoke_sound_system_init_through_c_shim();
                 if init_status != SOUND_SYSTEM_HOST_STATUS_OK {
@@ -704,8 +704,7 @@ fn inspect_cartridge(
                     ))
                     .into());
                 }
-                let tick_status = invoke_sound_system_tick_through_c_shim();
-                (init_status, tick_status)
+                invoke_sound_system_tick_through_c_shim()
             };
             if tick_status != SOUND_SYSTEM_HOST_STATUS_OK {
                 return Err(std::io::Error::other(format!(
@@ -755,6 +754,7 @@ fn inspect_cartridge(
 
             println!("GROUP_GLOBAL: {group_resources} descritores preparados.");
             println!("Sequência: {sequence_name} (INFO SEQ #{sequence_index}), player 0.");
+            println!("SoundSystem_Init/Tick C: OK.");
             println!(
                 "Render PCM: {rendered_frames} frames efetivos / {frames} solicitados a 32768 Hz."
             );
