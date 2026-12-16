@@ -28,6 +28,8 @@ pub const OS_INTRMODE_IRQ_DISABLE: u32 = 1 << 7;
 thread_local! {
     /// Estado CPSR IRQ salvo por thread guest, independente do IME global.
     static HOST_CPSR_IRQ_MASKED: Cell<u32> = const { Cell::new(0) };
+    /// Impede reentrada quando um handler altera IE/IME ou restaura CPSR.
+    static HOST_IRQ_DISPATCHING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// C-compatible IRQ handler signature used by the NitroSDK.
@@ -140,18 +142,36 @@ pub fn raise_host_irq_request(mask: IrqMask) {
     }
 }
 
-/// Takes all currently eligible pending requests and runs their handlers.
-///
-/// Requests blocked by IE or IME remain pending, matching the latched IF bit.
-/// New requests raised while handlers run remain set for the next dispatch.
-pub fn dispatch_pending_host_irqs() -> IrqMask {
+struct HostIrqDispatchGuard;
+
+impl HostIrqDispatchGuard {
+    fn enter() -> Option<Self> {
+        HOST_IRQ_DISPATCHING.with(|dispatching| {
+            if dispatching.replace(true) {
+                None
+            } else {
+                Some(Self)
+            }
+        })
+    }
+}
+
+impl Drop for HostIrqDispatchGuard {
+    fn drop(&mut self) {
+        HOST_IRQ_DISPATCHING.with(|dispatching| dispatching.set(false));
+    }
+}
+
+fn take_pending_host_irqs(excluded_bits: u32) -> IrqMask {
     loop {
         if HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0 {
             return IrqMask::new(0);
         }
 
         let pending = HOST_PENDING_IRQ_REQUESTS.load(Ordering::Acquire);
-        let eligible = pending & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire);
+        let eligible = pending
+            & HOST_ENABLED_IRQ_MASK.load(Ordering::Acquire)
+            & !excluded_bits;
         if eligible == 0 {
             return IrqMask::new(0);
         }
@@ -164,7 +184,53 @@ pub fn dispatch_pending_host_irqs() -> IrqMask {
             continue;
         }
 
-        return dispatch_enabled_irq_bits(eligible);
+        return IrqMask::new(eligible);
+    }
+}
+
+/// Takes all currently eligible pending requests and runs their handlers.
+///
+/// Requests blocked by IE or IME remain pending, matching the latched IF bit.
+/// New requests raised while handlers run remain set for the next dispatch.
+pub fn dispatch_pending_host_irqs() -> IrqMask {
+    let Some(_guard) = HostIrqDispatchGuard::enter() else {
+        return IrqMask::new(0);
+    };
+    let eligible = take_pending_host_irqs(0);
+    dispatch_enabled_irq_bits(eligible.bits())
+}
+
+/// Delivers pending requests at a guest instruction safe point.
+///
+/// Unlike the idle-return dispatcher, this path runs only after the guest has
+/// restored CPSR IRQs and only for sources whose IE/IME bits are enabled. PXI
+/// IRQ18 is left pending when it still has the default empty handler so the
+/// GameRuntime adapter can service its Rust FIFO fallback.
+fn dispatch_pending_guest_safe_point() {
+    let irq_unmasked = HOST_CPSR_IRQ_MASKED.with(Cell::get) == 0;
+    if !irq_unmasked || HOST_IRQ_MASTER_ENABLED.load(Ordering::Acquire) == 0 {
+        return;
+    }
+
+    let fifo_handler_missing = host_irq_has_default_handler(OS_IE_FIFO_RECV);
+    let excluded = if fifo_handler_missing {
+        OS_IE_FIFO_RECV
+    } else {
+        0
+    };
+    let Some(_guard) = HostIrqDispatchGuard::enter() else {
+        return;
+    };
+    let delivered = take_pending_host_irqs(excluded);
+    if delivered.is_empty() {
+        return;
+    }
+
+    if delivered.intersects(IrqMask::new(OS_IE_TIMER3)) {
+        crate::timer3_ffi::mark_host_timer3_irq_delivered();
+    }
+    if signal_host_irq_check_flag(delivered).is_err() {
+        INVALID_CALLS.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -334,7 +400,9 @@ pub extern "C" fn OS_GetIrqMask() -> u32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_SetIrqMask(intr: u32) -> u32 {
-    HOST_ENABLED_IRQ_MASK.swap(intr, Ordering::AcqRel)
+    let previous = HOST_ENABLED_IRQ_MASK.swap(intr, Ordering::AcqRel);
+    dispatch_pending_guest_safe_point();
+    previous
 }
 
 /// Limpa os pedidos IF selecionados e retorna a máscara IF anterior.
@@ -355,7 +423,9 @@ pub extern "C" fn OS_ResetRequestIrqMask(intr: u32) -> u32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_EnableIrqMask(intr: u32) -> u32 {
-    HOST_ENABLED_IRQ_MASK.fetch_or(intr, Ordering::AcqRel)
+    let previous = HOST_ENABLED_IRQ_MASK.fetch_or(intr, Ordering::AcqRel);
+    dispatch_pending_guest_safe_point();
+    previous
 }
 
 /// Desabilita os bits IE solicitados e retorna a máscara anterior.
@@ -369,7 +439,9 @@ pub extern "C" fn OS_DisableIrqMask(intr: u32) -> u32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_EnableIrq() -> i32 {
-    HOST_IRQ_MASTER_ENABLED.swap(1, Ordering::AcqRel) as i32
+    let previous = HOST_IRQ_MASTER_ENABLED.swap(1, Ordering::AcqRel) as i32;
+    dispatch_pending_guest_safe_point();
+    previous
 }
 
 /// Desabilita o master enable IME e retorna seu estado anterior como BOOL.
@@ -383,7 +455,9 @@ pub extern "C" fn OS_DisableIrq() -> i32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_RestoreIrq(enable: i32) -> i32 {
-    HOST_IRQ_MASTER_ENABLED.swap(u32::from(enable != 0), Ordering::AcqRel) as i32
+    let previous = HOST_IRQ_MASTER_ENABLED.swap(u32::from(enable != 0), Ordering::AcqRel) as i32;
+    dispatch_pending_guest_safe_point();
+    previous
 }
 
 /// Desabilita IRQs no estado CPSR da thread guest e retorna o I-bit anterior.
@@ -401,7 +475,9 @@ pub extern "C" fn OS_DisableInterrupts() -> u32 {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn OS_EnableInterrupts() -> u32 {
-    HOST_CPSR_IRQ_MASKED.with(|state| state.replace(0))
+    let previous = HOST_CPSR_IRQ_MASKED.with(|state| state.replace(0));
+    dispatch_pending_guest_safe_point();
+    previous
 }
 
 /// Restaura o I-bit CPSR salvo e entrega um passo cooperativo ao peer ARM7.
@@ -423,6 +499,7 @@ pub extern "C" fn OS_RestoreInterrupts(state: u32) -> u32 {
             ARM7_PEER_SERVICE_ERRORS.fetch_add(1, Ordering::Relaxed);
         }
     }
+    dispatch_pending_guest_safe_point();
     previous
 }
 
@@ -694,6 +771,85 @@ mod tests {
         super::OS_SetIrqMask(previous_ie);
         super::OS_RestoreIrq(previous_ime);
         let _ = before;
+    }
+
+    #[test]
+    fn pending_irq_is_taken_when_guest_restores_cpsr_and_remains_pending_while_masked() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(super::OS_IE_H_BLANK);
+        let previous_ie = super::OS_SetIrqMask(mask.bits());
+        let previous_ime = super::OS_EnableIrq();
+        let previous_cpsr = super::OS_DisableInterrupts();
+        super::clear_host_irq_requests(mask);
+        super::clear_host_irq_check_flags(mask).unwrap();
+        PENDING_IRQ_TEST_CALLS.store(0, Ordering::Release);
+        super::OS_SetIrqFunction(mask.bits(), Some(pending_irq_test_handler));
+
+        super::raise_host_irq_request(mask);
+        super::OS_RestoreInterrupts(super::OS_INTRMODE_IRQ_DISABLE);
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 0);
+        assert_eq!(super::pending_host_irq_requests(), mask);
+
+        // Restoring the unmasked CPSR is the point where the guest can take it.
+        super::OS_RestoreInterrupts(0);
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
+        assert_eq!(super::pending_host_irq_requests(), IrqMask::new(0));
+        assert_eq!(super::pending_host_irq_check_flags(), mask);
+
+        super::OS_SetIrqFunction(mask.bits(), None);
+        super::clear_host_irq_check_flags(mask).unwrap();
+        super::OS_RestoreInterrupts(previous_cpsr);
+        super::OS_SetIrqMask(previous_ie);
+        super::OS_RestoreIrq(previous_ime);
+    }
+
+    #[test]
+    fn pending_irq_waits_for_ie_and_is_taken_when_source_is_enabled() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(super::OS_IE_H_BLANK);
+        let previous_ie = super::OS_SetIrqMask(0);
+        let previous_ime = super::OS_EnableIrq();
+        let previous_cpsr = super::OS_EnableInterrupts();
+        super::clear_host_irq_requests(mask);
+        super::clear_host_irq_check_flags(mask).unwrap();
+        PENDING_IRQ_TEST_CALLS.store(0, Ordering::Release);
+        super::OS_SetIrqFunction(mask.bits(), Some(pending_irq_test_handler));
+
+        super::raise_host_irq_request(mask);
+        super::dispatch_pending_guest_safe_point();
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 0);
+        assert_eq!(super::pending_host_irq_requests(), mask);
+
+        super::OS_EnableIrqMask(mask.bits());
+        assert_eq!(PENDING_IRQ_TEST_CALLS.load(Ordering::Acquire), 1);
+        assert_eq!(super::pending_host_irq_requests(), IrqMask::new(0));
+
+        super::OS_SetIrqFunction(mask.bits(), None);
+        super::clear_host_irq_check_flags(mask).unwrap();
+        super::OS_RestoreInterrupts(previous_cpsr);
+        super::OS_SetIrqMask(previous_ie);
+        super::OS_RestoreIrq(previous_ime);
+    }
+
+    #[test]
+    fn pending_pxi_irq_with_default_handler_is_left_for_runtime_fallback() {
+        let _guard = IRQ_CONTROL_TEST_LOCK.lock().unwrap();
+        let mask = IrqMask::new(super::OS_IE_FIFO_RECV);
+        let previous_ie = super::OS_SetIrqMask(mask.bits());
+        let previous_ime = super::OS_EnableIrq();
+        let previous_cpsr = super::OS_EnableInterrupts();
+        super::clear_host_irq_requests(mask);
+        super::clear_host_irq_check_flags(mask).unwrap();
+
+        super::raise_host_irq_request(mask);
+        super::dispatch_pending_guest_safe_point();
+        assert_eq!(super::pending_host_irq_requests(), mask);
+        assert_eq!(super::pending_host_irq_check_flags(), IrqMask::new(0));
+
+        super::clear_host_irq_requests(mask);
+        super::OS_SetIrqMask(previous_ie);
+        super::OS_RestoreIrq(previous_ime);
+        super::OS_RestoreInterrupts(previous_cpsr);
     }
 
     static PXI_RUNTIME_CALLBACK_CALLS: AtomicU32 = AtomicU32::new(0);
