@@ -599,31 +599,36 @@ fn inspect_cartridge(
 
             // O mesmo binding TLS e os mesmos símbolos C usados por NitroMain
             // são exercitados, mas NitroMain e o loop do jogo não são iniciados.
-            let _audio_binding = bind_platinum_audio_runtime(&mut audio_runtime);
-            let init_status = invoke_sound_system_init_through_c_shim();
-            if init_status != SOUND_SYSTEM_HOST_STATUS_OK {
-                return Err(std::io::Error::other(format!(
-                    "SoundSystem_Init host falhou com status {init_status}."
-                ))
-                .into());
-            }
-            let prepared_resources = audio_runtime
-                .prepared_group_resource_count(usize::from(global_group))
-                .ok_or_else(|| {
-                    std::io::Error::other("GROUP_GLOBAL não foi retido pelo runtime de áudio.")
-                })?;
-            println!(
-                "SoundSystem_Init C: OK; {prepared_resources} descritores de recurso GROUP_GLOBAL preparados."
-            );
-
-            let tick_status = invoke_sound_system_tick_through_c_shim();
+            // O guarda mantém o empréstimo exclusivo durante toda a chamada C;
+            // as métricas do runtime são consultadas somente depois do drop.
+            let (init_status, tick_status) = {
+                let _audio_binding = bind_platinum_audio_runtime(&mut audio_runtime);
+                let init_status = invoke_sound_system_init_through_c_shim();
+                if init_status != SOUND_SYSTEM_HOST_STATUS_OK {
+                    return Err(std::io::Error::other(format!(
+                        "SoundSystem_Init host falhou com status {init_status}."
+                    ))
+                    .into());
+                }
+                let tick_status = invoke_sound_system_tick_through_c_shim();
+                (init_status, tick_status)
+            };
             if tick_status != SOUND_SYSTEM_HOST_STATUS_OK {
                 return Err(std::io::Error::other(format!(
                     "SoundSystem_Tick host falhou com status {tick_status}."
                 ))
                 .into());
             }
-            println!("SoundSystem_Tick C: OK.");
+
+            let prepared_resources = audio_runtime
+                .prepared_group_resource_count(usize::from(global_group))
+                .ok_or_else(|| {
+                    std::io::Error::other("GROUP_GLOBAL não foi retido pelo runtime de áudio.")
+                })?;
+            println!(
+                "SoundSystem_Init C: status {init_status}; {prepared_resources} descritores de recurso GROUP_GLOBAL preparados."
+            );
+            println!("SoundSystem_Tick C: status {tick_status}.");
             println!(
                 "Sequências ativas: {}; canais de áudio ocupados: {}.",
                 audio_runtime.active_sequence_count(),
