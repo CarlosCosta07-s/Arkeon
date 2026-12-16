@@ -724,7 +724,8 @@ fn inspect_cartridge(
                 peak = peak.max(value.abs());
                 sum_squares += value * value;
             }
-            let rms = (sum_squares / pcm.len() as f64).sqrt();
+            let sample_count = u32::try_from(pcm.len())?;
+            let rms = (sum_squares / f64::from(sample_count)).sqrt();
             let _ = audio_runtime.stop_sequence(handle)?;
 
             println!("GROUP_GLOBAL: {group_resources} descritores preparados.");
