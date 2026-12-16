@@ -304,7 +304,8 @@ fn display_clock_worker_loop<C: IdleFrameCallbacks>(
                 wake_idle = true;
             }
 
-            lock_state(&state).issued_frames = lock_state(&state)
+            let mut state = lock_state(&state);
+            state.issued_frames = state
                 .issued_frames
                 .checked_add(1)
                 .expect("contador de frames emitidos esgotado");
