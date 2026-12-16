@@ -511,6 +511,31 @@ impl GameRuntime {
             .as_mut()
     }
 
+    /// Executa uma operação exclusiva sobre a memória guest ARM9 retida pelo runtime.
+    ///
+    /// O lock da sessão permanece adquirido durante toda a closure, impedindo
+    /// concorrência com DISPSTAT/VCOUNT, bindings C ou outras rotinas que usem
+    /// o mapa. A closure deve terminar antes de devolver o controle ao event loop;
+    /// não retenha referências nem chame novamente métodos de GameRuntime que
+    /// adquiram o mesmo lock.
+    ///
+    /// Este é o ponto de acesso para adaptadores de frame que precisam consumir
+    /// GX e compor o framebuffer da mesma sessão Platinum sem expor o wrapper
+    /// PlatinumArm9GuestSession nem seus backings internos.
+    pub fn with_platinum_guest_memory_mut<R>(
+        &self,
+        operation: impl FnOnce(&mut crate::guest_memory::GuestMemorySession) -> R,
+    ) -> Result<R, GameRuntimeError> {
+        let mut guest_session = self
+            .platinum_guest_session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let session = guest_session
+            .as_mut()
+            .ok_or(GameRuntimeError::PlatinumGuestSessionMissing)?;
+        Ok(operation(session.memory_mut()))
+    }
+
     /// Retira a sessão ARM9 somente depois que o runtime alcança Stopped.
     ///
     /// A chamada transfere a propriedade para o responsável pelo teardown;
