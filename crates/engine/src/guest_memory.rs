@@ -2106,9 +2106,9 @@ impl GuestMemorySession {
         line: u16,
         cycle_in_line: u16,
     ) -> Result<DsDisplayTimingEvents, DsDisplayTimingError> {
-        let events = self
-            .display_memory
-            .update_scanline_timing_at_cycle(frame, line, cycle_in_line)?;
+        let events =
+            self.display_memory
+                .update_scanline_timing_at_cycle(frame, line, cycle_in_line)?;
 
         // OS_InitVAlarm owns a per-session frame/VCOUNT snapshot. Keep it in
         // sync with the same validated hardware position that was just
