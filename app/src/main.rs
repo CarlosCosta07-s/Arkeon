@@ -105,7 +105,7 @@ impl IdleFrameCallbacks for BootClockProbeCallbacks {
 /// que o relógio atualiza a memória guest e o contador de frames sem token Idle.
 fn run_guest_display_clock_probe(
     mut runtime: GameRuntime,
-) -> Result<GameRuntime, Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let (threads, wait_queue) = {
         let guest = runtime
             .platinum_guest_session()
@@ -160,7 +160,7 @@ fn run_guest_display_clock_probe(
         "Probe sem gameplay: callbacks de commit/render vazios; NitroMain e pixels reais ainda não foram executados."
     );
 
-    Ok(runtime)
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -679,7 +679,7 @@ fn inspect_cartridge(
             );
 
             println!("Validando o relógio de display na sessão ARM9 persistente...");
-            runtime = run_guest_display_clock_probe(runtime)?;
+            run_guest_display_clock_probe(runtime)?;
             println!("Prefixo de hardware de NitroMain validado até InitRTC.");
             println!(
                 "InitApplication, SaveData_Init, áudio e loop de frames ainda não foram executados."
