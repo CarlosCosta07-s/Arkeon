@@ -219,12 +219,8 @@ impl ScanlineClock {
             + u128::from(previous.line);
         let line_start_cycles = previous_line * u128::from(CYCLES_PER_SCANLINE);
         let target_cycles = match previous.edge {
-            ScanlineEdge::HBlankStart => {
-                line_start_cycles + u128::from(CYCLES_PER_SCANLINE)
-            }
-            ScanlineEdge::ScanlineStart => {
-                line_start_cycles + u128::from(HBLANK_START_CYCLE)
-            }
+            ScanlineEdge::HBlankStart => line_start_cycles + u128::from(CYCLES_PER_SCANLINE),
+            ScanlineEdge::ScanlineStart => line_start_cycles + u128::from(HBLANK_START_CYCLE),
         };
 
         let target_frame = target_cycles / u128::from(CLOCKS_PER_FRAME);
