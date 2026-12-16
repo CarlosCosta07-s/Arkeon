@@ -219,10 +219,11 @@ fn dispatch_pending_guest_safe_point() {
     let Some(_guard) = HostIrqDispatchGuard::enter() else {
         return;
     };
-    let delivered = take_pending_host_irqs(excluded);
-    if delivered.is_empty() {
+    let requested = take_pending_host_irqs(excluded);
+    if requested.is_empty() {
         return;
     }
+    let delivered = dispatch_enabled_irq_bits(requested.bits());
 
     if delivered.intersects(IrqMask::new(OS_IE_TIMER3)) {
         crate::timer3_ffi::mark_host_timer3_irq_delivered();
