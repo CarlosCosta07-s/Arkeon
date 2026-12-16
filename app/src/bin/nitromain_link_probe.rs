@@ -21,5 +21,7 @@ fn main() {
         "the NitroMain symbol must resolve to a non-null entry address"
     );
 
-    println!("Símbolo NitroMain ligado em {entry_address:#x}; a função de entrada NÃO foi executada.");
+    println!(
+        "Símbolo NitroMain ligado em {entry_address:#x}; a função de entrada NÃO foi executada."
+    );
 }
