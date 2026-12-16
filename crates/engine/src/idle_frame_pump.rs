@@ -44,7 +44,11 @@ fn default_frame_waiter() -> Arc<dyn FrameWaiter> {
     {
         Arc::new(crate::windows_frame_waiter::WindowsHighResolutionFrameWaiter::new())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        Arc::new(crate::posix_frame_waiter::PosixMonotonicFrameWaiter)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
     {
         Arc::new(ThreadSleepFrameWaiter)
     }
