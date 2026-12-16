@@ -42,7 +42,7 @@ pub use platinum_frame_host::{
     PlatinumFrameHostError, PlatinumFrameHostOutput, PlatinumFrameHostRequest,
     PlatinumFrameHostSession,
 };
-pub use platinum_idle_frame_callbacks::PlatinumIdleFrameCallbacks;
+pub use platinum_idle_frame_callbacks::{PlatinumFrameRenderQueue, PlatinumIdleFrameCallbacks};
 pub use wgpu_presenter::{PresentStatus, WgpuPresenter, WgpuPresenterError, aspect_fit_scale};
 
 #[cfg(target_os = "android")]
