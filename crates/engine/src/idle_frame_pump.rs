@@ -113,9 +113,7 @@ impl IdleWakeSignal {
         let (lock, changed) = &*self.state;
         let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
         while !state.pending && !state.stopped {
-            state = changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+            state = changed.wait(state).unwrap_or_else(PoisonError::into_inner);
         }
         state.pending = false;
     }
@@ -249,11 +247,7 @@ fn display_clock_worker_loop<C: IdleFrameCallbacks>(
             .checked_add(deadline.frame)
             .expect("índice guest de frame esgotado");
         let timing_events = runtime
-            .update_platinum_display_timing(
-                display_frame,
-                deadline.line,
-                deadline.cycle_in_line,
-            )
+            .update_platinum_display_timing(display_frame, deadline.line, deadline.cycle_in_line)
             .expect("borda temporal do display DS deve ser válida");
 
         let mut wake_idle = timer3_requested
