@@ -38,6 +38,10 @@ enum DiagnosticAction {
     PrepareOsInit,
     RunInitSystem,
     RunSoundSystemInit,
+    RenderSdatSequence {
+        sequence_name: String,
+        duration_ms: u32,
+    },
     RunSaveInit {
         save_path: PathBuf,
         local_utc_offset_minutes: i16,
@@ -142,6 +146,38 @@ fn parse_action(mut arguments: impl Iterator<Item = OsString>) -> Result<Diagnos
             return Err("--run-sound-system-init não aceita argumentos adicionais.".to_owned());
         }
         return Ok(DiagnosticAction::RunSoundSystemInit);
+    }
+
+    if command.to_str() == Some("--render-sdat-sequence") {
+        let Some(sequence_name) = arguments.next() else {
+            return Err("Erro: informe o nome exato da sequência SDAT.".to_owned());
+        };
+        let sequence_name = sequence_name
+            .into_string()
+            .map_err(|_| "Erro: o nome da sequência precisa ser UTF-8.".to_owned())?;
+        if sequence_name.is_empty() {
+            return Err("Erro: o nome da sequência não pode ser vazio.".to_owned());
+        }
+        let Some(duration) = arguments.next() else {
+            return Err("Erro: informe a duração de renderização em milissegundos.".to_owned());
+        };
+        let duration_ms = duration
+            .into_string()
+            .map_err(|_| "Erro: a duração precisa ser numérica.".to_owned())?
+            .parse::<u32>()
+            .map_err(|_| "Erro: a duração precisa ser um inteiro em milissegundos.".to_owned())?;
+        if !(1..=10_000).contains(&duration_ms) {
+            return Err("Erro: a duração deve estar entre 1 e 10000 ms.".to_owned());
+        }
+        if arguments.next().is_some() {
+            return Err(
+                "--render-sdat-sequence aceita somente nome e duração.".to_owned(),
+            );
+        }
+        return Ok(DiagnosticAction::RenderSdatSequence {
+            sequence_name,
+            duration_ms,
+        });
     }
 
     if command.to_str() == Some("--run-save-init") {
@@ -253,6 +289,7 @@ fn print_usage(program: &str) {
     println!("  {program} <arquivo.nds> --prepare-os-init");
     println!("  {program} <arquivo.nds> --run-init-system");
     println!("  {program} <arquivo.nds> --run-sound-system-init");
+    println!("  {program} <arquivo.nds> --render-sdat-sequence <nome> <duração-ms>");
     println!("  {program} <arquivo.nds> --run-save-init <arquivo.sav> <offset-UTC-minutos>");
     println!("  {program} <arquivo.nds> --list-files");
     println!("  {program} <arquivo.nds> --extract-data <cache-root>");
@@ -636,6 +673,73 @@ fn inspect_cartridge(
             );
             println!(
                 "Limite: este diagnóstico não inicializa NNS/ARM7, não reproduz BGM/SFX e não chama NitroMain."
+            );
+        }
+        DiagnosticAction::RenderSdatSequence {
+            sequence_name,
+            duration_ms,
+        } => {
+            let runtime_reader: arkeon_engine::platinum_system_session::PlatinumCartridgeReader =
+                Box::new(File::open(path)?);
+            let nitro_fs = arkeon_engine::nitro_fs_runtime::NitroFsRuntime::new_owned(
+                runtime_reader,
+                std::sync::Arc::new(
+                    arkeon_engine::nitro_fs_archive_registry::FsArchiveTokenRegistry::new(),
+                ),
+                arkeon_engine::data_vfs::DataVfs::empty(),
+            )?;
+            nitro_fs.init(1)?;
+
+            println!();
+            println!("Lendo data/sound/pl_sound_data.sdat do NitroFS do cartucho...");
+            let sdat_bytes = read_platinum_sound_archive(&nitro_fs)?;
+            let mut audio_runtime = PlatinumAudioRuntime::new(&sdat_bytes, 32_768)?;
+            let group_resources = audio_runtime.initialize_sound_system()?;
+
+            let sequence_index = audio_runtime
+                .sequence_index_by_name(&sequence_name)
+                .ok_or_else(|| {
+                    std::io::Error::other(format!(
+                        "A sequência {sequence_name} não existe no bloco SYMB."
+                    ))
+                })?;
+            let handle = audio_runtime.start_sequence_by_name(&sequence_name, 0)?;
+
+            let frames = (32_768_u64 * u64::from(duration_ms) + 999) / 1_000;
+            let sample_count = usize::try_from(frames)?
+                .checked_mul(2)
+                .ok_or_else(|| std::io::Error::other("buffer PCM excede o tamanho permitido."))?;
+            let mut pcm = Vec::new();
+            pcm.try_reserve_exact(sample_count)?;
+            pcm.resize(sample_count, 0.0_f32);
+
+            let rendered_frames = audio_runtime.render_f32(&mut pcm)?;
+            let mut peak = 0.0_f64;
+            let mut sum_squares = 0.0_f64;
+            for sample in pcm.iter().copied() {
+                if !sample.is_finite() {
+                    return Err(std::io::Error::other("o mixer produziu amostra PCM não finita.").into());
+                }
+                let value = f64::from(sample);
+                peak = peak.max(value.abs());
+                sum_squares += value * value;
+            }
+            let rms = (sum_squares / pcm.len() as f64).sqrt();
+            let _ = audio_runtime.stop_sequence(handle)?;
+
+            println!("GROUP_GLOBAL: {group_resources} descritores preparados.");
+            println!("Sequência: {sequence_name} (INFO SEQ #{sequence_index}), player 0.");
+            println!(
+                "Render PCM: {rendered_frames} frames efetivos / {frames} solicitados a 32768 Hz."
+            );
+            println!("Pico normalizado: {peak:.6}; RMS: {rms:.6}.");
+            if peak > 0.000_001 {
+                println!("Resultado: o mixer produziu PCM não silencioso.");
+            } else {
+                println!("Resultado: o bloco ficou silencioso; verificar a sequência e seus recursos.");
+            }
+            println!(
+                "Limite: a saída foi renderizada em memória; este diagnóstico não abriu dispositivo de áudio, não executou NitroMain e não comprova BGM durante gameplay."
             );
         }
         DiagnosticAction::RunSaveInit {
@@ -1062,6 +1166,38 @@ mod tests {
             OsString::from("unexpected"),
         ];
         assert!(parse_action(extra.into_iter()).is_err());
+    }
+
+    #[test]
+    fn accepts_sdat_sequence_pcm_render_mode() {
+        let arguments = [
+            OsString::from("--render-sdat-sequence"),
+            OsString::from("SEQ_TITLE01"),
+            OsString::from("2000"),
+        ];
+        assert_eq!(
+            parse_action(arguments.into_iter()).expect("render SDAT"),
+            DiagnosticAction::RenderSdatSequence {
+                sequence_name: "SEQ_TITLE01".to_owned(),
+                duration_ms: 2_000,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_sdat_sequence_pcm_render_arguments() {
+        let missing = [
+            OsString::from("--render-sdat-sequence"),
+            OsString::from("SEQ_TITLE01"),
+        ];
+        assert!(parse_action(missing.into_iter()).is_err());
+
+        let too_long = [
+            OsString::from("--render-sdat-sequence"),
+            OsString::from("SEQ_TITLE01"),
+            OsString::from("10001"),
+        ];
+        assert!(parse_action(too_long.into_iter()).is_err());
     }
 
     #[test]
