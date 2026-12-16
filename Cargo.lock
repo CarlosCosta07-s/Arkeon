@@ -64,6 +64,7 @@ dependencies = [
  "arkeon-ds-services",
  "arkeon-engine",
  "arkeon-platform-host",
+ "arkeon-pokeplatinum",
 ]
 
 [[package]]
