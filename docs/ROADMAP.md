@@ -1184,9 +1184,9 @@ Limite: esta subetapa sincroniza somente o snapshot interno `frame_count`/`previ
 - [x] Manter IRQ18 pendente no ponto seguro quando a entrada C ainda usa o handler vazio, para que o adaptador PXI do `GameRuntime` conserve a precedência do fallback Rust.
 - [x] Adicionar testes para entrega após restaurar CPSR, habilitar IE e preservação do caminho de fallback PXI; comparar somente os bits da fonte testada porque a fila IF/flags é global e pode conter outras fontes legítimas.
 - [ ] Validar a suíte Linux/Windows após a última correção das fixtures e confirmar os caminhos IE/IME/CPSR em runtime real.
-- [ ] Ligar um produtor de tempo/display independente da thread Idle. Hoje o `IdleFramePump` só avança enquanto o scheduler seleciona Idle; os pontos seguros entregam pedidos já gerados, mas não criam HBlank/VCOUNT enquanto uma thread de jogo executa continuamente.
+- [x] Ligar um produtor de tempo/display independente da thread Idle: `arkeon-display-clock` avança HBlank/VCOUNT e confirma/renderiza frames sem precisar do token Nitro Idle; o hook Idle espera por sinal e só despacha IRQs quando recebe o token.
 
-Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa preempção arbitrária de código guest, não cria um clock de display assíncrono e não comprova a execução de `NitroMain`.
+Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa preempção arbitrária de código guest nem comprova a execução de `NitroMain`. O worker independente ainda não é criado pelo fluxo real do aplicativo e precisa ser integrado à sessão persistente.
 
 ## Subetapa 1.68 — waiter POSIX monotônico (16/12/2026)
 
@@ -1195,3 +1195,18 @@ Limite: esta etapa melhora a tomada de pedidos IF já latched; não implementa p
 - [x] Incluir testes de normalização de nanossegundos, precisão subsegundo e overflow de `time_t`.
 - [ ] Confirmar build Linux e cross-build Android ARM64 na CI da revisão atual.
 - [ ] Medir jitter e consumo em hardware/host reais; deadline absoluto reduz deriva de espera, mas não transforma o escalonador POSIX em relógio de scanline físico.
+
+
+## Subetapa 1.69 — worker de display independente do token Nitro Idle (16/12/2026)
+
+- [x] Separar o avanço do clock DS do hook Nitro Idle: a thread host `arkeon-display-clock` percorre deadlines HBlank/início de scanline independentemente do run-token guest.
+- [x] Atualizar DISPSTAT/VCOUNT e latchear pedidos IF no worker; não executar handlers C nem fazer scheduler handoff a partir do produtor temporal.
+- [x] No limite de linha 192, publicar input/frame, executar commit e renderização host e evitar VBlank IF sintética quando a sessão guest controla DISPSTAT.
+- [x] Substituir o hook de Idle por espera em `IdleWakeSignal`; o dispatcher só roda no retorno do hook quando Idle possui o token.
+- [x] Encerrar e aguardar o worker temporal antes do teardown do hook Idle para evitar thread presa em espera.
+- [x] Adicionar teste de integração que mantém o launcher como thread corrente enquanto o contador de frames avança, e teste de handoff diferido até a saída do guard IRQ.
+- [ ] Validar suíte Linux/Windows/Android da revisão atual, incluindo estabilidade do worker, teardown, ausência de frames duplicados e ordenação do dispatcher.
+- [ ] Iniciar `IdleFramePump` no proprietário real da sessão PC e ligar o mesmo `GameRuntime`/guest/NitroFS ao loop original `NitroMain`.
+- [ ] Medir jitter/CPU e validar DISPSTAT/VCOUNT com o jogo executando em Windows, depois Linux/Android.
+
+Limite: o teste atual comprova avanço temporal enquanto Idle não possui o token; não comprova execução de NitroMain, render de pixels reais de Platinum, correção completa de IRQs em runtime nem primeiro boot visual.
