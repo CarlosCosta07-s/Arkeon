@@ -20,8 +20,8 @@ use arkeon_cartridge::{
     PLATINUM_SDK_TS_MAIN_RAM_PHYSICAL_END, PLATINUM_SDK_TS_MAIN_RAM_START, assess_platinum_image,
     decompress_nintendo_huffman, decompress_nintendo_lz, decompress_nintendo_rle,
 };
-use arkeon_ds_services::{BackupFlashType, IrqMask};
 use arkeon_ds_services::os_arena_ffi::Arkeon_ResetHostArenas;
+use arkeon_ds_services::{BackupFlashType, IrqMask};
 use arkeon_engine::backup_flash_session::BackupFlashFileSession;
 use arkeon_engine::cartridge_install::install_platinum_data;
 use arkeon_engine::guest_memory::{GuestAddress, GuestMemoryDomain};
@@ -143,20 +143,15 @@ fn run_guest_display_clock_probe(
         .into());
     }
 
-    let mut runtime = Arc::try_unwrap(runtime)
-        .map_err(|_| std::io::Error::other("workers do display retiveram GameRuntime após teardown"))?;
+    let mut runtime = Arc::try_unwrap(runtime).map_err(|_| {
+        std::io::Error::other("workers do display retiveram GameRuntime após teardown")
+    })?;
     let guest = runtime
         .platinum_guest_session()
         .ok_or_else(|| std::io::Error::other("sessão ARM9 foi removida durante o display probe"))?;
     let memory = guest.memory();
-    let dispstat = memory.read_u16_le(
-        GuestMemoryDomain::Arm9,
-        GuestAddress::new(0x0400_0004),
-    )?;
-    let vcount = memory.read_u16_le(
-        GuestMemoryDomain::Arm9,
-        GuestAddress::new(0x0400_0006),
-    )?;
+    let dispstat = memory.read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0400_0004))?;
+    let vcount = memory.read_u16_le(GuestMemoryDomain::Arm9, GuestAddress::new(0x0400_0006))?;
 
     println!(
         "Display clock na sessão ARM9: {issued_frames} frames; VCOUNT={vcount}; DISPSTAT={dispstat:#06x}."
