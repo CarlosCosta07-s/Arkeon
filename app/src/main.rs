@@ -26,7 +26,9 @@ use arkeon_engine::platinum_audio_native_ffi::{
     SOUND_SYSTEM_HOST_STATUS_OK, bind_platinum_audio_runtime,
     invoke_sound_system_init_through_c_shim, invoke_sound_system_tick_through_c_shim,
 };
-use arkeon_engine::platinum_audio_runtime::{PlatinumAudioRuntime, read_platinum_sound_archive};
+use arkeon_engine::platinum_audio_runtime::{
+    PlatinumAudioRuntime, platinum_sound_archive_rom_path, read_platinum_sound_archive,
+};
 use arkeon_engine::{EnginePhase, GameRuntime, prepare_platinum_main_arena};
 
 const MAX_NITRO_DECOMPRESSED_OUTPUT: usize = 32 * 1024 * 1024;
@@ -585,7 +587,9 @@ fn inspect_cartridge(
             nitro_fs.init(1)?;
 
             println!();
-            println!("Lendo data/sound/pl_sound_data.sdat do NitroFS do cartucho...");
+            let sdat_path = platinum_sound_archive_rom_path(&nitro_fs)
+                .unwrap_or(arkeon_engine::platinum_audio_runtime::PLATINUM_SOUND_ARCHIVE_PATH);
+            println!("Lendo {sdat_path} do NitroFS do cartucho...");
             let sdat_bytes = read_platinum_sound_archive(&nitro_fs)?;
             println!("SDAT carregado: {} bytes.", sdat_bytes.len());
 
