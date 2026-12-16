@@ -26,3 +26,17 @@ Por esse motivo, o alvo anterior `arkeon-nitromain-link-probe` foi removido. A C
 - Referências sem provider: dependências reais ainda precisam ser implementadas e testadas.
 - Link de um executável completo: só será considerado concluído quando a closure necessária ao boot PC estiver ligada sem stubs falsos.
 - Primeiro boot: somente estará concluído quando NitroMain for executado na sessão persistente, o loop OS/IRQ acordar corretamente e a tela de abertura/título produzir frames reais.
+
+
+## Resultado da auditoria Linux (16/12/2026)
+
+Na execução de CI mais recente que concluiu os passos Linux, o relatório observou:
+
+- `main_upstream.o`: 63 referências indefinidas diretas; 37 resolvidas por outros membros do archive Platinum e 26 externas à biblioteca.
+- Foram inspecionados 15 arquivos estáticos/rlibs do workspace; 25 das referências externas diretas tinham um export com o mesmo nome em outro archive/rlib Arkeon.
+- A lista de 3 referências diretas sem definição em archives/rlibs do workspace foi `_GLOBAL_OFFSET_TABLE_`, `__stack_chk_fail` e `abort`. A primeira é metadado de relocação PIC; as duas últimas são símbolos do runtime C do host e não são implementações Nitro do jogo.
+- No grafo de relocações diretas alcançável a partir de `NitroMain` dentro desse objeto, foram encontradas 13 funções internas e 62 referências externas: 37 definidas em outros membros do archive Platinum, 25 com exports em outros archives/rlibs do workspace e duas sem provider no workspace (`__stack_chk_fail` e `abort`).
+
+As 25 correspondências de nome em outros crates são apenas resolução nominal de símbolo. Não provam por si só que ABI, assinatura, ownership, pré-condições, ordem de inicialização e bindings correspondem ao contrato Nitro esperado. O grafo não percorre chamadas indiretas, tabelas de callbacks, ponteiros de função nem dependências transitivas dos objetos chamados. Portanto, estes números melhoram a classificação do primeiro objeto; não são uma closure de link completa.
+
+A auditoria parcial separada de `game_opening` continua reportando 407 símbolos indefinidos após resolver os arquivos C locais e sem providers C em `arkeon-ds-sdk-compat`. Essa contagem abrange os membros auditados do overlay, não equivale ao conjunto de chamadas efetivamente percorrido por `NitroMain` e não deve ser somada à auditoria do objeto de entrada.
