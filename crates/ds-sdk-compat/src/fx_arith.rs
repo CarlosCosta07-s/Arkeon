@@ -127,6 +127,9 @@ mod division_tests {
 
     #[test]
     fn division_wraps_the_low_result_word() {
-        assert_eq!(fx_div(i32::MAX, 1), ((i64::from(i32::MAX) * i64::from(ONE)) as u32) as i32);
+        assert_eq!(
+            fx_div(i32::MAX, 1),
+            ((i64::from(i32::MAX) * i64::from(ONE)) as u32) as i32
+        );
     }
 }
