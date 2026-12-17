@@ -12,6 +12,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dModelRejectProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe() -> i32;
+    fn Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe() -> i32;
 }
 
 #[test]
@@ -111,7 +112,6 @@ fn original_nns_g3d_model_adapter_rejects_invalid_resources_safely() {
     );
 }
 
-
 #[test]
 fn nns_tex0_required_sizes_and_key_setters_match_nitro_layout() {
     let _guard = CAMERA_NNS_TEST_LOCK
@@ -123,5 +123,20 @@ fn nns_tex0_required_sizes_and_key_setters_match_nitro_layout() {
     assert_eq!(
         status, 0,
         "NNS TEX0 metadata probe failed at stage {status}"
+    );
+}
+
+
+#[test]
+fn nns_g3d_get_tex_accepts_standalone_btx0_resources() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the probe creates a bounded stack-owned BTX0/TEX0 blob and
+    // exercises the standalone resource path without registering model state.
+    let status = unsafe { Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe() };
+    assert_eq!(
+        status, 0,
+        "NNS standalone BTX0 texture probe failed at stage {status}"
     );
 }
