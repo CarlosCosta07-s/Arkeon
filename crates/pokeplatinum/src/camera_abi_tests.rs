@@ -10,6 +10,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_CameraResetProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dAbiProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe() -> i32;
+    fn Arkeon_Pokeplatinum_NnsG3dModelRejectProbe() -> i32;
 }
 
 #[test]
@@ -92,4 +93,20 @@ fn original_nns_g3d_model_matrices_and_send_dl_preserve_gx_order() {
     );
     assert_eq!(state.base_translation, [0; 3]);
     assert_eq!(state.base_scale, [1 << 12; 3]);
+}
+
+
+#[test]
+fn original_nns_g3d_model_adapter_rejects_invalid_resources_safely() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the C probe uses an aligned stack-owned invalid resource blob,
+    // verifies null/invalid model handles, and resets its process sidecar list.
+    // The adapter must reject the header before registering a live model.
+    let status = unsafe { Arkeon_Pokeplatinum_NnsG3dModelRejectProbe() };
+    assert_eq!(
+        status, 0,
+        "NNS G3D model rejection probe failed at stage {status}"
+    );
 }
