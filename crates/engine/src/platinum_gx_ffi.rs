@@ -770,30 +770,12 @@ mod tests {
             (entries[36].opcode, entries[36].parameter),
             (0x33, first_light_color)
         );
-        assert_eq!(
-            (entries[37].opcode, entries[37].parameter),
-            (0x32, 1 << 30)
-        );
-        assert_eq!(
-            (entries[38].opcode, entries[38].parameter),
-            (0x33, 1 << 30)
-        );
-        assert_eq!(
-            (entries[39].opcode, entries[39].parameter),
-            (0x32, 2 << 30)
-        );
-        assert_eq!(
-            (entries[40].opcode, entries[40].parameter),
-            (0x33, 2 << 30)
-        );
-        assert_eq!(
-            (entries[41].opcode, entries[41].parameter),
-            (0x32, 3 << 30)
-        );
-        assert_eq!(
-            (entries[42].opcode, entries[42].parameter),
-            (0x33, 3 << 30)
-        );
+        assert_eq!((entries[37].opcode, entries[37].parameter), (0x32, 1 << 30));
+        assert_eq!((entries[38].opcode, entries[38].parameter), (0x33, 1 << 30));
+        assert_eq!((entries[39].opcode, entries[39].parameter), (0x32, 2 << 30));
+        assert_eq!((entries[40].opcode, entries[40].parameter), (0x33, 2 << 30));
+        assert_eq!((entries[41].opcode, entries[41].parameter), (0x32, 3 << 30));
+        assert_eq!((entries[42].opcode, entries[42].parameter), (0x33, 3 << 30));
         let rgb = |r: u32, g: u32, b: u32| r | (g << 5) | (b << 10);
         assert_eq!(
             (entries[43].opcode, entries[43].parameter),
