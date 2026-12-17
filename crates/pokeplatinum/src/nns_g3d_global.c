@@ -107,6 +107,7 @@ static int nns_g3d_send_dl_pass(const u8 *bytes, u32 size, int submit)
         u32 command_word;
         u32 parameter_offset;
         u32 slot;
+        u32 saw_empty_slot = 0;
         if (size - offset < 4u) {
             return -1;
         }
@@ -118,9 +119,11 @@ static int nns_g3d_send_dl_pass(const u8 *bytes, u32 size, int submit)
             u32 parameters[32];
             u32 index;
             if (opcode == 0u) {
+                saw_empty_slot = 1;
                 continue;
             }
-            if (count == 0xFFu || count > 32u
+            if (saw_empty_slot != 0u
+                || count == 0xFFu || count > 32u
                 || count > (size - parameter_offset) / 4u) {
                 return -1;
             }
