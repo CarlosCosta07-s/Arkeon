@@ -99,6 +99,12 @@ pub(crate) fn ensure_nns_geometry_command_sink() -> bool {
 }
 
 /// Encaminha um comando NNS completo para a porta indireta correspondente da FIFO GX guest.
+///
+/// # Safety
+///
+/// Quando `parameter_count` é maior que zero, `parameters` deve apontar para pelo
+/// menos essa quantidade de valores `u32` inicializados, alinhados e legíveis durante
+/// toda a chamada síncrona. Com zero parâmetros, o ponteiro é ignorado.
 #[allow(unsafe_code)]
 pub unsafe extern "C" fn submit_nns_g3d_geometry_command(
     opcode: u8,
