@@ -59,7 +59,10 @@ fn original_nns_g3d_lighting_and_material_apis_preserve_parameters() {
     // SAFETY: the test probe writes only NNS process-global scene state and
     // reads it back through fixed-size stack buffers.
     let status = unsafe { Arkeon_Pokeplatinum_NnsG3dAbiProbe() };
-    assert_eq!(status, 0, "NNS G3D lighting ABI probe failed at stage {status}");
+    assert_eq!(
+        status, 0,
+        "NNS G3D lighting ABI probe failed at stage {status}"
+    );
 
     let lighting = crate::nns_g3d_global::global_lighting_state();
     assert_eq!(lighting.light_vectors[1], [0x0100, -0x0200, 0x0300]);

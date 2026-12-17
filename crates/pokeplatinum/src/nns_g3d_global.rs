@@ -163,7 +163,6 @@ pub fn global_state() -> NnsG3dGlobalState {
     ffi::read()
 }
 
-
 /// Lê um snapshot das quatro luzes, material e atributos do polígono.
 #[must_use]
 pub fn global_lighting_state() -> NnsG3dLightingState {
