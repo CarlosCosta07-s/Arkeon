@@ -8047,8 +8047,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // until the title/opening application roots pull its services in.
         .file(&bg_window_host_source)
         // Original title-screen application callback and templates.
+        // Host implementation of NitroSystem's NNS_G3dGlb camera/projection state.
+        .file("src/nns_g3d_global.c")
         // Original Platinum camera state and view/projection calculations.
-        // Its data API is ABI-tested; NNS G3D matrix providers remain a separate blocker.
         .file("src/camera_upstream.c")
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")

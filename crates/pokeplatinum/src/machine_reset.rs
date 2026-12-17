@@ -47,6 +47,8 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // camera.c original: ponteiro para a câmera ativa, inicialmente NULL.
     ("sActiveCamera", UnitGlobalReset::ClearedByMachineReset),
+    // NNS G3D global camera/projection matrices restored to identity on reset.
+    ("sNnsGlobalState", UnitGlobalReset::RestoredToInitializerByMachineReset),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
     // Subconjunto original de rtc.c.
     ("sRTCState", UnitGlobalReset::ClearedByMachineReset),

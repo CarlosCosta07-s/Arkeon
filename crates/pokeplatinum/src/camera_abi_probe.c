@@ -73,3 +73,53 @@ int Arkeon_Pokeplatinum_CameraAbiProbe(void)
 
     return 0;
 }
+
+
+/* Exercise the NNS G3D global-state calls from the real camera ABI object. */
+int Arkeon_Pokeplatinum_NnsG3dAbiProbe(void)
+{
+    VecFx32 eye = { 0, 0, 2 * FX32_ONE };
+    VecFx32 up = { 0, FX32_ONE, 0 };
+    VecFx32 target = { 0, 0, 0 };
+    fx32 view[16];
+    fx32 projection[16];
+    u32 projectionKind = 0;
+    u32 generation = 0;
+
+    Arkeon_NNS_G3dGlbReset();
+    NNS_G3dGlbLookAt(&eye, &up, &target);
+    if (Arkeon_NNS_G3dGlbGetState(
+            view, projection, NULL, NULL, NULL, &projectionKind, &generation) != 0) {
+        return 1;
+    }
+    if (view[0] != FX32_ONE || view[5] != FX32_ONE
+        || view[10] != FX32_ONE || view[14] != -2 * FX32_ONE
+        || view[15] != FX32_ONE) {
+        return 2;
+    }
+
+    NNS_G3dGlbPerspective(0x0800, 0x0DDB, 0x1555, FX32_ONE, 10 * FX32_ONE);
+    if (Arkeon_NNS_G3dGlbGetState(
+            NULL, projection, NULL, NULL, NULL, &projectionKind, &generation) != 0) {
+        return 3;
+    }
+    if (projectionKind != 1 || projection[11] != -FX32_ONE || projection[15] != 0
+        || projection[0] == 0 || projection[5] == 0 || generation < 2) {
+        return 4;
+    }
+
+    NNS_G3dGlbOrtho(
+        FX32_ONE, -FX32_ONE, -FX32_ONE, FX32_ONE,
+        FX32_ONE, 10 * FX32_ONE);
+    if (Arkeon_NNS_G3dGlbGetState(
+            NULL, projection, NULL, NULL, NULL, &projectionKind, &generation) != 0) {
+        return 5;
+    }
+    if (projectionKind != 2 || projection[0] != FX32_ONE
+        || projection[5] != FX32_ONE || projection[11] != 0
+        || projection[15] != FX32_ONE || generation < 3) {
+        return 6;
+    }
+
+    return 0;
+}

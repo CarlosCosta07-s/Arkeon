@@ -270,6 +270,18 @@ void NNS_G3dGlbOrtho(
     fx32 nearClip,
     fx32 farClip
 );
+
+/* Arkeon-owned snapshot/reset bridge for the host NNS G3D global state. */
+void Arkeon_NNS_G3dGlbReset(void);
+int Arkeon_NNS_G3dGlbGetState(
+    fx32 viewMatrix[16],
+    fx32 projectionMatrix[16],
+    fx32 cameraPosition[3],
+    fx32 cameraUp[3],
+    fx32 cameraTarget[3],
+    u32 *projectionKind,
+    u32 *generation
+);
 NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header);
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index);
 void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model);

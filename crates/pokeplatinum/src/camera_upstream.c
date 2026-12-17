@@ -27,6 +27,7 @@
 void Arkeon_Pokeplatinum_ResetCameraUnitGlobals(void)
 {
     Camera_ClearActive();
+    Arkeon_NNS_G3dGlbReset();
     gBufferMode = GX_BUFFERMODE_W;
 }
 
