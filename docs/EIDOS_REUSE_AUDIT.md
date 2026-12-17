@@ -88,3 +88,8 @@ Em 2026-12-08, o commit `781aeb90f66d92c1b63a99c81384f760dc98eef05f2f2e83e85be9b
 O primeiro adaptador compara a identidade matricial 4x4 e os tamanhos dos sete formatos de textura com as rotinas Rust existentes. O passo seguinte também expõe uma chamada para o rasterizador GX software, permitindo que o renderer Rust execute a implementação nativa em testes de framebuffer.
 
 A camada SDL3 ainda não substitui a janela Winit/WGPU: o host upstream depende de UI, embedding e fluxos de configuração específicos de Eidos. Os backends e shaders foram importados com licença preservada, mas ainda precisam de um adaptador Arkeon e validação nos alvos Windows, Linux e Android. A CI deve decidir o estado real do build C99; não marque o port como concluído apenas pela presença dos fontes.
+
+
+## Atualização de cobertura — 17/12/2026
+
+Esta auditoria preliminar foi complementada por [docs/EIDOS_FUNCTION_COVERAGE.md](EIDOS_FUNCTION_COVERAGE.md), que compara a árvore atual do Eidos, o snapshot vendorizado, a lista de compilação C, os equivalentes já existentes nos crates DS do Arkeon e os bloqueadores do primeiro boot. Consulte a matriz nova como fonte do estado atual; as decisões preliminares e o registro de importação acima permanecem como histórico da primeira auditoria.
