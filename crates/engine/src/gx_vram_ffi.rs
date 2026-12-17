@@ -121,11 +121,7 @@ pub extern "C" fn gx_begin_load_tex() {}
 
 #[allow(unsafe_code)]
 #[unsafe(export_name = "GX_LoadTex")]
-pub unsafe extern "C" fn gx_load_tex(
-    source: *const u8,
-    destination: u32,
-    size_bytes: u32,
-) {
+pub unsafe extern "C" fn gx_load_tex(source: *const u8, destination: u32, size_bytes: u32) {
     // Nitro requires both the destination and transfer length to be
     // four-byte aligned. The shared VRAM writer validates capacity and
     // requires the destination range to be backed by currently mapped banks.
@@ -148,11 +144,7 @@ pub extern "C" fn gx_begin_load_tex_pltt() {}
 
 #[allow(unsafe_code)]
 #[unsafe(export_name = "GX_LoadTexPltt")]
-pub unsafe extern "C" fn gx_load_tex_pltt(
-    source: *const u8,
-    destination: u32,
-    size_bytes: u32,
-) {
+pub unsafe extern "C" fn gx_load_tex_pltt(source: *const u8, destination: u32, size_bytes: u32) {
     if !destination.is_multiple_of(4) || !size_bytes.is_multiple_of(4) {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
         return;
@@ -851,9 +843,7 @@ mod tests {
 
     #[test]
     fn gx_load_tex_uses_the_mapped_texture_slot_synchronously() {
-        use super::{
-            gx_begin_load_tex, gx_end_load_tex, gx_load_tex, gx_set_bank_for_tex,
-        };
+        use super::{gx_begin_load_tex, gx_end_load_tex, gx_load_tex, gx_set_bank_for_tex};
         use arkeon_ds_services::DsVramView;
 
         let mut session = GuestMemorySession::new(4096, 4096);
@@ -925,9 +915,7 @@ mod tests {
 
     #[test]
     fn gx_load_tex_pltt_rejects_unaligned_or_unmapped_ranges() {
-        use super::{
-            gx_load_tex_pltt, gx_set_bank_for_tex_pltt, gx_vram_lcdc_api_failure_count,
-        };
+        use super::{gx_load_tex_pltt, gx_set_bank_for_tex_pltt, gx_vram_lcdc_api_failure_count};
 
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
