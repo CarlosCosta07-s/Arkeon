@@ -27,6 +27,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/v_alarm_abi_probe.c");
     println!("cargo:rerun-if-changed=include/arkeon_v_alarm_abi_probe.h");
     println!("cargo:rerun-if-changed=src/os_thread_abi_probe.c");
+    println!("cargo:rerun-if-changed=src/nitro_fs_abi_probe.c");
     println!("cargo:rerun-if-changed=src/os_exception_abi_probe.c");
     println!("cargo:rerun-if-changed=include/arkeon_os_exception_abi_probe.h");
     println!("cargo:rerun-if-changed=include/arkeon_os_thread_abi_probe.h");
@@ -49,6 +50,7 @@ fn main() {
         .file("src/vram_exclusive_abi_probe.c")
         .file("src/v_alarm_abi_probe.c")
         .file("src/os_thread_abi_probe.c")
+        .file("src/nitro_fs_abi_probe.c")
         .file("src/os_exception_abi_probe.c")
         .file("src/ds_address_abi_probe.c")
         .include("include")
