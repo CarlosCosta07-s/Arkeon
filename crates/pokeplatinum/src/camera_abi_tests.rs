@@ -11,6 +11,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_NnsG3dAbiProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dModelRejectProbe() -> i32;
+    fn Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe() -> i32;
 }
 
 #[test]
@@ -107,5 +108,20 @@ fn original_nns_g3d_model_adapter_rejects_invalid_resources_safely() {
     assert_eq!(
         status, 0,
         "NNS G3D model rejection probe failed at stage {status}"
+    );
+}
+
+
+#[test]
+fn nns_tex0_required_sizes_and_key_setters_match_nitro_layout() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the C probe uses one zero-initialized stack TEX0 structure and
+    // only calls bounded scalar getters/setters on that live structure.
+    let status = unsafe { Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe() };
+    assert_eq!(
+        status, 0,
+        "NNS TEX0 metadata probe failed at stage {status}"
     );
 }
