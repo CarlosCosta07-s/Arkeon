@@ -116,7 +116,7 @@ mod ffi {
     }
 
     pub(super) fn flush_geometry_buffer() {
-        // SAFETY: o adaptador não tem SendDL nem buffer NNS adiado configurado.
+        // SAFETY: SendDL e BufferOP são síncronos no adaptador host; não há bytes pendentes.
         unsafe { NNS_G3dGeFlushBuffer() };
     }
 
@@ -131,7 +131,7 @@ mod ffi {
     }
 
     pub(super) fn flush_world_view_projection() {
-        // SAFETY: o caminho atual usa transformada de modelo identidade.
+        // SAFETY: W*V*P é enviado à projeção e a pilha posição/vetor recebe identidade.
         unsafe { NNS_G3dGlbFlushWVP() };
     }
 
@@ -273,7 +273,7 @@ pub fn flush_world_view_projection() {
     ffi::flush_world_view_projection();
 }
 
-/// Restaura as matrizes de view/projeção para identidade no reset da sessão.
+/// Restaura view, projeção e SRT base para identidade no reset da sessão.
 pub fn reset_global_state() {
     ffi::reset();
 }
