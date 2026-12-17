@@ -17,6 +17,8 @@ unsafe extern "C" fn nns_model_heap_free_observer(resource: *mut c_void) {
 /// Registers the Eidos resource cleanup observer with the shared Nitro heap.
 #[unsafe(no_mangle)]
 pub extern "C" fn Arkeon_NNS_G3dEnsureHeapFreeObserver() -> i32 {
+    // Keep the eidos-native C archive in the link closure of the C NNS adapter.
+    let _ = arkeon_eidos_native::EidosNsbmdModel::from_narc_member(&[]);
     if arkeon_ds_services::platinum_heap_ffi::register_heap_free_observer(
         nns_model_heap_free_observer,
     ) {
