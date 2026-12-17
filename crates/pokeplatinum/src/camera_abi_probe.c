@@ -559,3 +559,39 @@ int Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe(void)
     NNS_G3dPlttSetPlttKey(NULL, 1u);
     return 0;
 }
+
+
+/*
+ * Texture-only BTX0 members are accepted by NNS_G3dGetTex without requiring a
+ * model-set registration or an NSBMD sidecar.
+ */
+int Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe(void)
+{
+    union {
+        NNSG3dResFileHeader file;
+        u8 bytes[160];
+    } resource = { 0 };
+    NNSG3dResTex *texture;
+
+    resource.file.fileSize = (u32)sizeof(resource.bytes);
+    {
+        NNSG3dResDataBlockHeader *block =
+            (NNSG3dResDataBlockHeader *)(resource.bytes + sizeof(NNSG3dResFileHeader));
+        block->kind = 0x30584554u; /* TEX0 */
+        block->size = (u32)(sizeof(resource.bytes) - sizeof(NNSG3dResFileHeader));
+    }
+
+    texture = NNS_G3dGetTex(&resource.file);
+    if (texture == NULL || texture->header.kind != 0x30584554u) {
+        return 1;
+    }
+    texture->texInfo.sizeTex = 0x10u;
+    texture->tex4x4Info.sizeTex = 0x20u;
+    texture->plttInfo.sizePltt = 0x30u;
+    if (NNS_G3dTexGetRequiredSize(texture) != 0x80u
+        || NNS_G3dTex4x4GetRequiredSize(texture) != 0x100u
+        || NNS_G3dPlttGetRequiredSize(texture) != 0x180u) {
+        return 2;
+    }
+    return 0;
+}
