@@ -38,7 +38,7 @@ mod ffi {
 
 #[cfg(test)]
 mod tests {
-    use super::{fx_div, fx_mul};
+    use super::fx_mul;
 
     fn reference(left: i32, right: i32) -> i32 {
         let rounded = i64::from(left) * i64::from(right) + 0x800;
