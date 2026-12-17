@@ -148,11 +148,7 @@ mod tests {
 
     #[test]
     fn angle_between_returns_cardinal_binary_angles() {
-        let forward = VecFx32 {
-            x: 0,
-            y: 0,
-            z: ONE,
-        };
+        let forward = VecFx32 { x: 0, y: 0, z: ONE };
         assert_eq!(
             vec_angle_between(forward, VecFx32 { x: ONE, y: 0, z: 0 }),
             0x4000
