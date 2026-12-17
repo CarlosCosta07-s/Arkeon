@@ -50,7 +50,6 @@ fn original_nns_g3d_camera_and_projection_apis_update_global_state() {
     assert_eq!(state.view_matrix[14], -2 * (1 << 12));
 }
 
-
 #[test]
 fn original_nns_g3d_lighting_and_material_apis_preserve_parameters() {
     let _guard = CAMERA_NNS_TEST_LOCK
