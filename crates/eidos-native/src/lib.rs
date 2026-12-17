@@ -97,6 +97,15 @@ pub struct EidosNsbmdModel {
     handle: NonNull<c_void>,
 }
 
+/// Forces the Eidos C model bridge into a downstream static link.
+///
+/// This is a harmless native capability probe; a null model handle must
+/// produce a zero shape count.
+#[must_use]
+pub fn ensure_native_linked() -> bool {
+    ffi::native_link_anchor()
+}
+
 impl EidosNsbmdModel {
     /// Carrega um NSBMD a partir dos bytes de um único membro NARC.
     pub fn from_narc_member(data: &[u8]) -> Result<Self, EidosNativeError> {
@@ -898,6 +907,15 @@ mod ffi {
         // SAFETY: o C valida os dados, copia os bytes e não retém o ponteiro Rust.
         let handle = unsafe { arkeon_eidos_model_open_bytes(data.as_ptr(), data.len()) };
         NonNull::new(handle)
+    }
+
+    /*
+     * Link anchor used by crates that consume the C model adapter directly.
+     * A null handle is a documented no-op for model_shape_count.
+     */
+    pub(super) fn native_link_anchor() -> bool {
+        // SAFETY: model_shape_count explicitly returns zero for a null handle.
+        unsafe { arkeon_eidos_model_shape_count(std::ptr::null()) == 0 }
     }
 
     pub(super) fn model_close(handle: NonNull<c_void>) {
