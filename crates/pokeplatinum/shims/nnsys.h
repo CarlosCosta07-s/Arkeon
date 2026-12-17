@@ -247,6 +247,12 @@ void NNS_G3dMdlUseMdlAlpha(NNSG3dResMdl *model);
 void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model);
 void NNS_G3dGlbLightVector(GXLightId light, fx16 x, fx16 y, fx16 z);
 void NNS_G3dGlbLightColor(GXLightId light, GXRgb color);
+typedef int (*ArkeonNnsG3dGeometryCommandSink)(
+    u8 opcode, const u32 *parameters, u32 parameterCount
+);
+ArkeonNnsG3dGeometryCommandSink Arkeon_NNS_G3dGeExchangeCommandSink(
+    ArkeonNnsG3dGeometryCommandSink sink
+);
 void NNS_G3dGeBufferOP_N(u32 opcode, const u32 *parameters, u32 parameterCount);
 void NNS_G3dGeSendDL(const void *source, u32 size);
 BOOL NNS_G3dGeIsSendDLBusy(void);
