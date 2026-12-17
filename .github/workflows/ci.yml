@@ -48,6 +48,10 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/audit_nitromain_symbols.sh
 
+      - name: Classify title/opening workspace symbol providers (Linux only)
+        if: runner.os == 'Linux'
+        run: bash scripts/audit_game_opening_symbols.sh
+
       - name: Report measured Platinum SaveTable
         run: cargo test --locked -p arkeon-pokeplatinum upstream_save_table_tests -- --nocapture
 
