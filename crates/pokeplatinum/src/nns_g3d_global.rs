@@ -39,6 +39,12 @@ pub struct NnsG3dGlobalState {
     pub view_matrix: [i32; 16],
     /// Matriz de projeção 4×4 fx32, armazenada em row-major.
     pub projection_matrix: [i32; 16],
+    /// Rotação base do modelo 3×3 fx32, armazenada em row-major.
+    pub base_rotation: [i32; 9],
+    /// Translação base do modelo em fx32 20.12.
+    pub base_translation: [i32; 3],
+    /// Escala base do modelo em fx32 20.12.
+    pub base_scale: [i32; 3],
     /// Posição de câmera em fx32 20.12.
     pub camera_position: [i32; 3],
     /// Vetor up de câmera em fx32 20.12.
@@ -72,6 +78,11 @@ mod ffi {
             material_flags: *mut u32,
             polygon_state: *mut i32,
             generation: *mut u32,
+        ) -> i32;
+        fn Arkeon_NNS_G3dGlbGetBaseState(
+            base_rotation: *mut i32,
+            base_translation: *mut i32,
+            base_scale: *mut i32,
         ) -> i32;
         fn Arkeon_NNS_G3dGlbGetState(
             view_matrix: *mut i32,
@@ -171,8 +182,21 @@ mod ffi {
         let mut camera_position = [0_i32; 3];
         let mut camera_up = [0_i32; 3];
         let mut camera_target = [0_i32; 3];
+        let mut base_rotation = [0_i32; 9];
+        let mut base_translation = [0_i32; 3];
+        let mut base_scale = [0_i32; 3];
         let mut projection_kind = 0_u32;
         let mut generation = 0_u32;
+
+        // SAFETY: os arrays de SRT têm os tamanhos fixos declarados no ABI C.
+        let base_status = unsafe {
+            Arkeon_NNS_G3dGlbGetBaseState(
+                base_rotation.as_mut_ptr(),
+                base_translation.as_mut_ptr(),
+                base_scale.as_mut_ptr(),
+            )
+        };
+        assert_eq!(base_status, 0, "NNS G3D base-model state read failed");
 
         // SAFETY: todos os buffers são arrays válidos com os comprimentos do ABI C.
         let status = unsafe {
@@ -196,6 +220,9 @@ mod ffi {
         super::NnsG3dGlobalState {
             view_matrix,
             projection_matrix,
+            base_rotation,
+            base_translation,
+            base_scale,
             camera_position,
             camera_up,
             camera_target,
@@ -226,22 +253,22 @@ pub fn pop_matrix(count: core::ffi::c_int) {
     ffi::pop_matrix(count);
 }
 
-/// Sincroniza a API NNS de geometria; os comandos implementados já são imediatos.
+/// Barreira de geometria NNS; SendDL e BufferOP são síncronos no backend host atual.
 pub fn flush_geometry_buffer() {
     ffi::flush_geometry_buffer();
 }
 
-/// Envia a matriz de projeção e o estado de câmera para a Geometry Engine.
+/// Envia P e combina a câmera com a transformação base no estado de posição/vetor.
 pub fn flush_projection() {
     ffi::flush_projection();
 }
 
-/// Envia V*P e a matriz de modelo atual para a Geometry Engine.
+/// Envia V*P na pilha de projeção e a transformação base na pilha de posição/vetor.
 pub fn flush_view_projection() {
     ffi::flush_view_projection();
 }
 
-/// Envia W*V*P; a matriz W permanece identidade nesta etapa.
+/// Envia W*V*P na pilha de projeção e restaura identidade na pilha de posição/vetor.
 pub fn flush_world_view_projection() {
     ffi::flush_world_view_projection();
 }
