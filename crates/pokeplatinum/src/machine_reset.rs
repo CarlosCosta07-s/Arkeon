@@ -66,7 +66,10 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // Buffers usados somente pelos probes de SendDL; ambos são BSS de teste.
     ("sNnsG3dCaptured", UnitGlobalReset::ClearedByMachineReset),
-    ("sNnsG3dCaptureCount", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sNnsG3dCaptureCount",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
     // Subconjunto original de rtc.c.
     ("sRTCState", UnitGlobalReset::ClearedByMachineReset),
