@@ -21,7 +21,7 @@ use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDisplayTimingError, DsDisplayTimingEvents,
     DsDmaRegisterFile, DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsSharedWram,
     DsTouchCalibration, DsTouchPoint, DsVramExclusiveLocks, DsVramMemory, DsVramMemorySnapshot,
-    HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
+    DsVramView, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
     HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, MiProcessor, OS_SYSTEM_WORK_SIZE,
@@ -1864,6 +1864,41 @@ impl GuestMemorySession {
     /// Desabilita os bancos atualmente em LCDC e retorna a máscara removida.
     pub fn disable_vram_lcdc_bank_mask(&mut self) -> u16 {
         self.vram_memory.disable_lcdc_bank_mask()
+    }
+
+    /// Verifica se um intervalo inteiro da vista de textura 3D está mapeado.
+    ///
+    /// A API é usada pelo upload GFD host e não confunde memória de textura
+    /// visível apenas ao motor 3D com a janela CPU VRAM de 0x06000000.
+    #[must_use]
+    pub fn is_3d_texture_vram_range_mapped(&self, offset: usize, length: usize) -> bool {
+        self.vram_memory
+            .is_view_range_mapped(DsVramView::TextureData, offset, length)
+    }
+
+    /// Copia dados para a vista 3D de textura somente quando todas as páginas
+    /// do intervalo estão conectadas a bancos VRAM ativos.
+    pub fn write_3d_texture_vram(&mut self, offset: usize, source: &[u8]) -> bool {
+        self.vram_memory
+            .write_view_mapped(DsVramView::TextureData, offset, source)
+    }
+
+    /// Verifica se um intervalo inteiro da vista 3D de paletas está mapeado.
+    #[must_use]
+    pub fn is_3d_texture_palette_vram_range_mapped(
+        &self,
+        offset: usize,
+        length: usize,
+    ) -> bool {
+        self.vram_memory
+            .is_view_range_mapped(DsVramView::TexturePalette, offset, length)
+    }
+
+    /// Copia paletas para a vista 3D somente quando todas as páginas estão
+    /// conectadas a bancos E/G de paleta de textura.
+    pub fn write_3d_texture_palette_vram(&mut self, offset: usize, source: &[u8]) -> bool {
+        self.vram_memory
+            .write_view_mapped(DsVramView::TexturePalette, offset, source)
     }
 
     /// Inicializa as identidades scheduler Nitro launcher/idle uma única vez.
