@@ -351,7 +351,7 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
         }
         if (!matrixChanged) {
             status = 9;
-        goto cleanup;
+            goto cleanup;
         }
     }
 
