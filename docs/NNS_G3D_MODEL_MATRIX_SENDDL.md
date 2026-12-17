@@ -22,7 +22,7 @@ Os três modos de flush não são aliases:
 | `NNS_G3dGlbFlushVP` | V×P | SRT base |
 | `NNS_G3dGlbFlushWVP` | W×V×P | identidade |
 
-A composição SRT usa a ordem de operações GX R, S, T; com a semântica de multiplicação da Geometry Engine examinada no Eidos, a matriz base resultante é T×S×R. A matriz W×V×P é calculada em `fx32` com acumulação intermediária de 64 bits e redução para 20.12.
+A composição SRT segue a convenção row-vector do Nitro/Eidos: a matriz local é S×R×T. Como a Geometry Engine pré-multiplica cada comando, o flush envia T, depois R, depois S, produzindo S×R×T. A matriz W×V×P é calculada em `fx32` com acumulação intermediária de 64 bits e redução para 20.12.
 
 ## SendDL síncrono
 
