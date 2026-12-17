@@ -20,6 +20,10 @@ A documentação de arquitetura do Eidos descreve um modelo de integração que 
 
 **Licença e limite:** o repositório Eidos declara MIT. O usuário autorizou expressamente a reutilização dos módulos genéricos de engine do Eidos para acelerar o port nativo do Arkeon. A incorporação está limitada ao código coberto pela licença MIT do próprio Eidos e é governada por [EIDOS_REUSE_POLICY.md](EIDOS_REUSE_POLICY.md): preservar avisos, registrar revisão/arquivos/alterações, auditar dependências e adaptar as fronteiras para Platinum. Essa autorização não cobre o repositório separado `aletheia`, gameplay de Black/White, ROMs, assets, textos ou dados de jogo. O código específico de Pokémon Platinum continua vindo de `pret/pokeplatinum`, conforme `docs/UPSTREAM_ATTRIBUTION.md`. A lista histórica de primitivas MI e rotinas matemáticas já reutilizadas permanece registrada em [SDK_REUSE.md](SDK_REUSE.md).
 
+## Auditoria de cobertura Eidos → Arkeon
+
+A matriz vigente é [docs/EIDOS_FUNCTION_COVERAGE.md](EIDOS_FUNCTION_COVERAGE.md). Ela compara o inventário upstream, os arquivos vendorizados, a seleção efetiva do build, os serviços DS correspondentes e o que ainda impede o primeiro boot de Platinum. Use-a antes de importar novos módulos: `sdk/` contém componentes de host e contratos específicos do Eidos, não uma implementação NitroSDK substituível sem adaptação. A auditoria atual foi feita em 17/12/2026 com Eidos `c2624cf264163c4746adf4f370f443485cc692a9`, Arkeon `7815a1f793ca5421167c215522b62edcea13a53051d331574f63efde1d6f57e6` e pret fixado `79f40c44924565dc1e88a498db9728f633dabe01`. O pin de Platinum não deve ser avançado antes de atualizar também o sparse sync, o manifesto de overlays e a closure de fontes.
+
 ## Brilho mestre DS e transições de tela
 
 - A revisão autorizada de pret/pokeplatinum (79f40c44924565dc1e88a498db9728f633dabe01) usa GX_SetMasterBrightness e GXS_SetMasterBrightness em src/screen_fade.c, por meio de SetScreenMasterBrightness.
