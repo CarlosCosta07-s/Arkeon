@@ -236,6 +236,15 @@ NNSG3dAnmObj *NNS_G3dAllocAnmObj(
 void NNS_G3dFreeAnmObj(NNSFndAllocator *allocator, NNSG3dAnmObj *animation);
 void *NNS_G3dGetAnmByIdx(const void *resource, u32 index);
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header);
+u32 NNS_G3dTexGetRequiredSize(const NNSG3dResTex *texture);
+u32 NNS_G3dTex4x4GetRequiredSize(const NNSG3dResTex *texture);
+u32 NNS_G3dPlttGetRequiredSize(const NNSG3dResTex *texture);
+void NNS_G3dTexSetTexKey(
+    NNSG3dResTex *texture,
+    NNSGfdTexKey textureKey,
+    NNSGfdTexKey texture4x4Key
+);
+void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey);
 void NNS_G3dAnmObjInit(
     NNSG3dAnmObj *object,
     void *animation,
