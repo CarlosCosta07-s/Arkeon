@@ -94,17 +94,50 @@ mod tests {
 
     #[test]
     fn add_and_subtract_wrap_on_overflow() {
-        let a = VecFx32 { x: i32::MAX, y: 20, z: -30 };
-        let b = VecFx32 { x: 1, y: -10, z: 40 };
-        assert_eq!(vec_add(a, b), VecFx32 { x: i32::MIN, y: 10, z: 10 });
-        assert_eq!(vec_subtract(a, b), VecFx32 { x: i32::MAX - 1, y: 30, z: -70 });
+        let a = VecFx32 {
+            x: i32::MAX,
+            y: 20,
+            z: -30,
+        };
+        let b = VecFx32 {
+            x: 1,
+            y: -10,
+            z: 40,
+        };
+        assert_eq!(
+            vec_add(a, b),
+            VecFx32 {
+                x: i32::MIN,
+                y: 10,
+                z: 10
+            }
+        );
+        assert_eq!(
+            vec_subtract(a, b),
+            VecFx32 {
+                x: i32::MAX - 1,
+                y: 30,
+                z: -70
+            }
+        );
     }
 
     #[test]
     fn magnitude_and_normalize_match_fixed_point_3_4_5_vector() {
-        let vector = VecFx32 { x: 3 * ONE, y: 4 * ONE, z: 0 };
+        let vector = VecFx32 {
+            x: 3 * ONE,
+            y: 4 * ONE,
+            z: 0,
+        };
         assert_eq!(vec_magnitude(vector), 5 * ONE);
-        assert_eq!(vec_normalize(vector), VecFx32 { x: 2457, y: 3276, z: 0 });
+        assert_eq!(
+            vec_normalize(vector),
+            VecFx32 {
+                x: 2457,
+                y: 3276,
+                z: 0
+            }
+        );
     }
 
     #[test]
@@ -115,14 +148,44 @@ mod tests {
 
     #[test]
     fn angle_between_returns_cardinal_binary_angles() {
-        let forward = VecFx32 { x: 0, y: 0, z: ONE };
-        assert_eq!(vec_angle_between(forward, VecFx32 { x: ONE, y: 0, z: 0 }), 0x4000);
-        assert_eq!(vec_angle_between(forward, VecFx32 { x: 0, y: 0, z: -ONE }), 0x8000);
-        assert_eq!(vec_angle_between(forward, VecFx32 { x: -ONE, y: 0, z: 0 }), 0xC000);
+        let forward = VecFx32 {
+            x: 0,
+            y: 0,
+            z: ONE,
+        };
+        assert_eq!(
+            vec_angle_between(forward, VecFx32 { x: ONE, y: 0, z: 0 }),
+            0x4000
+        );
+        assert_eq!(
+            vec_angle_between(
+                forward,
+                VecFx32 {
+                    x: 0,
+                    y: 0,
+                    z: -ONE
+                }
+            ),
+            0x8000
+        );
+        assert_eq!(
+            vec_angle_between(
+                forward,
+                VecFx32 {
+                    x: -ONE,
+                    y: 0,
+                    z: 0
+                }
+            ),
+            0xC000
+        );
     }
 
     #[test]
     fn angle_between_uses_zero_safe_vertical_fallback() {
-        assert_eq!(vec_angle_between(VecFx32::default(), VecFx32::default()), 0xC000);
+        assert_eq!(
+            vec_angle_between(VecFx32::default(), VecFx32::default()),
+            0xC000
+        );
     }
 }
