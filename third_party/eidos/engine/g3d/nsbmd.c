@@ -845,6 +845,29 @@ const G3dModelDraw *g3d_model_draw(const G3dModel *m, u32 i)
     return &m->draws[i];
 }
 
+/*
+ * Return only the GX command stream accepted for this shape. The offset is
+ * relative to the parser-owned raw member, never to a caller-owned pointer.
+ */
+int g3d_model_shape_display_list(const G3dModel *m, u32 shape,
+                                 const u8 **bytes, u32 *size)
+{
+    const G3dShape *entry;
+    if (m == NULL || bytes == NULL || size == NULL
+        || shape >= m->n_shapes || m->raw == NULL) {
+        return -1;
+    }
+    entry = &m->shapes[shape];
+    if (entry->gx_stream_size == 0u
+        || entry->gx_stream_offset > m->raw_size
+        || entry->gx_stream_size > m->raw_size - entry->gx_stream_offset) {
+        return -1;
+    }
+    *bytes = m->raw + entry->gx_stream_offset;
+    *size = entry->gx_stream_size;
+    return 0;
+}
+
 void g3d_model_set_node_local(G3dModel *m, u32 i, const G3dMtx *local)
 {
     if (m == NULL || i >= m->n_nodes || local == NULL) {
@@ -1226,7 +1249,19 @@ static int g3d_model_parse_owned(G3dModel *out, u8 *raw, u32 raw_size,
             hard = tail_size;
         }
         g3d_gx_init(&gx, &out->geom);
-        (void)g3d_gx_run(&gx, tail, tail_size, start, soft, hard);
+        {
+            u32 stream_end = g3d_gx_run(&gx, tail, tail_size, start, soft, hard);
+            size_t raw_offset = (size_t)(tail - out->raw) + (size_t)start;
+            if (stream_end > start && stream_end <= hard
+                && gx.batch_open == 0
+                && gx.commands >= 4u
+                && raw_offset <= out->raw_size
+                && (size_t)(stream_end - start) <= out->raw_size - raw_offset
+                && raw_offset <= UINT32_MAX) {
+                sh->gx_stream_offset = (u32)raw_offset;
+                sh->gx_stream_size = stream_end - start;
+            }
+        }
 
         sh->n_polys = out->geom.n_polys - sh->first_poly;
         sh->n_verts = out->geom.n_verts - sh->first_vert;
