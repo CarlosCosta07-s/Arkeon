@@ -19,41 +19,6 @@ const OS_ARENA_MAIN: u32 = 0;
 const OS_ARENA_MAINEX: u32 = 2;
 const MEMORY_BLOCK_HEADER_SIZE: usize = 16;
 
-/// Observer notified immediately before a valid Platinum heap payload is freed.
-pub type PlatinumHeapFreeObserver = unsafe extern "C" fn(*mut c_void);
-
-static HEAP_FREE_OBSERVER: OnceLock<Mutex<Option<PlatinumHeapFreeObserver>>> = OnceLock::new();
-
-/// Installs the process-wide observer used by native resource sidecars.
-///
-/// Reinstalling the same function is idempotent. A different observer is
-/// rejected so resource lifetime ownership cannot be silently replaced.
-pub fn register_heap_free_observer(observer: PlatinumHeapFreeObserver) -> bool {
-    let state = HEAP_FREE_OBSERVER.get_or_init(|| Mutex::new(None));
-    let mut slot = state.lock().unwrap_or_else(PoisonError::into_inner);
-    match *slot {
-        Some(current) => current as usize == observer as usize,
-        None => {
-            *slot = Some(observer);
-            true
-        }
-    }
-}
-
-fn notify_heap_free_observer(memory: *mut c_void) {
-    let observer = HEAP_FREE_OBSERVER
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .to_owned();
-    if let Some(observer) = observer {
-        // SAFETY: observers are registered by the owning runtime and receive
-        // only payloads whose private heap header and allocation count passed
-        // validation immediately before the deallocation below.
-        unsafe { observer(memory) };
-    }
-}
-
 /// C-compatible root heap template passed to Platinum's Heap_InitSystem.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -592,7 +557,9 @@ unsafe fn free_from_heap(info: &HeapInfo, heap_id: usize, memory: *mut c_void) -
     if count == 0 {
         return false;
     }
-    notify_heap_free_observer(memory);
+    // SAFETY: memory passed the heap header, ownership and allocation-count
+    // checks immediately above and is freed immediately after the callback.
+    unsafe { arkeon_heap_observer::notify_heap_free_observer(memory) };
     unsafe {
         NNS_FndFreeToExpHeap(handle, header);
         set_allocation_count(info, heap_id, count - 1);
