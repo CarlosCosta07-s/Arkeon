@@ -617,6 +617,18 @@ A amostra de touchscreen host já chega calibrada e normalizada em 256×192; o a
 
 A nova ABI de FSFile é síncrona e ROM-only para os callsites integrados nesta etapa. Escrita em arquivo, operações por archive arbitrário, fila assíncrona e DMA real permanecem fora do escopo. A aprovação da compilação do host e dos testes ainda depende da execução dos workflows gerados por estes commits.
 
+### Subetapa 1.27 — Prova C da ABI NitroFS principal (17/12/2026)
+
+Esta subetapa acrescenta um chamador C independente para os exports NitroFS que já existem no engine. A fixture não usa ROM, save ou conteúdo extraído: ela monta em Rust um cartucho NDS sintético mínimo, vincula um `NitroFsRuntime` e deixa o C chamar diretamente a ABI exportada.
+
+- [x] Compilar `crates/ffi-probe/src/nitro_fs_abi_probe.c` como fixture C11 no crate `arkeon-ffi-probe`.
+- [x] Chamar pelo C `FS_Init`, `FS_IsAvailable`, `FS_GetTableSize`, `FS_LoadTable`, `FS_InitFile`, `FS_OpenFile`, `FS_ReadFile`, `FS_SeekFile` e `FS_CloseFile`.
+- [x] Verificar a ordem de inicialização, FAT/FNT carregadas, leitura dos bytes sintéticos `DATA`, seek e leitura `AT`, e fechamento do handle.
+- [ ] Confirmar formatação, compilação e execução do novo teste na CI Linux e Windows; não marcar a prova como aprovada até a conclusão dos jobs.
+- [ ] Depois da prova, expandir somente as funções NitroFS adicionais comprovadamente chamadas pelo fluxo `game_opening` e validar o ABI com a revisão NitroSDK fixada.
+
+O binding da fixture dura somente durante a chamada C e é liberado antes das verificações Rust posteriores. O runner `run_platinum_init_system` já mantém o mesmo tipo de binding enquanto chama `InitSystem` original. O novo teste verifica a fronteira C e o runtime NitroFS sobre dados sintéticos; não executa `NitroMain`, não testa a tabela FAT/FNT dentro da Main Arena real de uma sessão de jogo e não comprova a abertura/título.
+
 ### Subetapa 1.26 — Execução das rotinas originais InitVRAM e input (09/12/2026)
 
 Esta etapa estende o caminho depois de InitSystem sem substituir as funções de Pokémon Platinum por simulações. Os probes C expõem os endereços reais de InitVRAM e InitKeypadAndTouchpad; o runner Rust os chama sob um único binding ARM9 compartilhado por DS address, GX LCDC, OS e MI.
