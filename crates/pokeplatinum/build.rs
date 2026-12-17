@@ -7556,6 +7556,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/game_opening_ov77_021D25B0_upstream.c");
     println!("cargo:rerun-if-changed=shims/nitro/hw/ARM9/mmap_global.h");
     println!("cargo:rerun-if-changed=shims/nnsys.h");
+    println!("cargo:rerun-if-changed=src/nns_g3d_model.c");
+    println!("cargo:rerun-if-changed={}", workspace_root.join("crates/eidos-native/include/arkeon_eidos_model_api.h").display());
     println!("cargo:rerun-if-changed=shims/pokemon.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/g3.h");
@@ -8049,6 +8051,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // Original title-screen application callback and templates.
         // Host implementation of NitroSystem's NNS_G3dGlb camera/projection state.
         .file("src/nns_g3d_global.c")
+        // Eidos-backed single-model NNS resource and render-object adapter.
+        .file("src/nns_g3d_model.c")
         // Original Platinum camera state and view/projection calculations.
         .file("src/camera_upstream.c")
         .file("src/title_screen_upstream.c")
@@ -8098,6 +8102,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .include(&upstream_include_dir)
         .include(upstream_root.join("lib/spl/include"))
         .include(&upstream_source_dir)
+        .include(workspace_root.join("crates/eidos-native/include"))
         .std("c11")
         .warnings(true)
         .extra_warnings(true)
