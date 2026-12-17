@@ -395,26 +395,73 @@ u32 Arkeon_NNS_G3dLiveModelResourceCount(void)
 
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
 {
-    const u8 *bytes = (const u8 *)header;
-    u32 file_size;
+    ArkeonNnsG3dResource *resource = find_resource_by_header(header);
+    const u8 *bytes;
     u32 offset;
 
-    if (header == NULL) {
+    if (resource == NULL || header == NULL) {
         return NULL;
     }
-    file_size = header->fileSize;
-    if (file_size < sizeof(NNSG3dResFileHeader) || file_size > 64u * 1024u * 1024u) {
-        return NULL;
-    }
-    for (offset = 0; offset + sizeof(NNSG3dResDataBlockHeader) <= file_size; offset++) {
-        if (memcmp(bytes + offset, "TEX0", 4u) == 0) {
-            u32 block_size;
-            memcpy(&block_size, bytes + offset + 4u, sizeof(block_size));
-            if (block_size >= sizeof(NNSG3dResTex)
-                && block_size <= file_size - offset) {
-                return (NNSG3dResTex *)(bytes + offset);
-            }
+    bytes = (const u8 *)header;
+    for (offset = 0;
+         offset + sizeof(NNSG3dResDataBlockHeader) <= resource->resource->fileSize;
+         offset++) {
+        u32 block_size;
+        if (memcmp(bytes + offset, "TEX0", 4u) != 0) {
+            continue;
+        }
+        memcpy(&block_size, bytes + offset + 4u, sizeof(block_size));
+        if (block_size >= sizeof(NNSG3dResTex)
+            && block_size <= resource->resource->fileSize - offset) {
+            return (NNSG3dResTex *)(bytes + offset);
         }
     }
     return NULL;
+}
+
+/*
+ * Nitro's TEX0 size fields count 8-byte units. The required byte count is
+ * therefore exactly the stored u16 multiplied by eight.
+ */
+u32 NNS_G3dTexGetRequiredSize(const NNSG3dResTex *texture)
+{
+    return texture != NULL ? (u32)texture->texInfo.sizeTex << 3 : 0u;
+}
+
+u32 NNS_G3dTex4x4GetRequiredSize(const NNSG3dResTex *texture)
+{
+    return texture != NULL ? (u32)texture->tex4x4Info.sizeTex << 3 : 0u;
+}
+
+u32 NNS_G3dPlttGetRequiredSize(const NNSG3dResTex *texture)
+{
+    return texture != NULL ? (u32)texture->plttInfo.sizePltt << 3 : 0u;
+}
+
+/*
+ * The original Nitro implementation writes these keys only when non-zero.
+ * The key bit layout is owned by the GFD allocator; these APIs only publish
+ * allocator-produced values into their TEX0 fields.
+ */
+void NNS_G3dTexSetTexKey(
+    NNSG3dResTex *texture,
+    NNSGfdTexKey textureKey,
+    NNSGfdTexKey texture4x4Key)
+{
+    if (texture == NULL) {
+        return;
+    }
+    if (textureKey != 0u) {
+        texture->texInfo.vramKey = textureKey;
+    }
+    if (texture4x4Key != 0u) {
+        texture->tex4x4Info.vramKey = texture4x4Key;
+    }
+}
+
+void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey)
+{
+    if (texture != NULL && paletteKey != 0u) {
+        texture->plttInfo.vramKey = paletteKey;
+    }
 }
