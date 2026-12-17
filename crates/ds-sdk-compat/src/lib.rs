@@ -5,9 +5,11 @@
 
 mod fx_arith;
 mod fx_trig;
+pub mod fx_vec;
 mod mtx;
 pub use fx_arith::fx_mul;
 pub use fx_trig::{fx_cos_idx, fx_sin_idx};
+pub use fx_vec::{VecFx32, vec_add, vec_angle_between, vec_magnitude, vec_normalize, vec_subtract};
 pub use mtx::{
     MtxFx22, MtxFx33, MtxFx43, MtxFx44, mtx_copy44_to43, mtx_identity22, mtx_identity33,
     mtx_identity43, mtx_identity44, mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43,

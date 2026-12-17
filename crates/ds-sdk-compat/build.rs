@@ -66,6 +66,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/mtx.c");
     println!("cargo:rerun-if-changed=src/fx_trig.c");
     println!("cargo:rerun-if-changed=src/fx_arith.c");
+    println!("cargo:rerun-if-changed=src/fx_vec.c");
     println!("cargo:rerun-if-changed=include/arkeon_mi.h");
     println!("cargo:rerun-if-changed=include/arkeon_mtx.h");
     println!("cargo:rerun-if-changed=include/arkeon_fx_trig.h");
@@ -81,6 +82,7 @@ fn main() {
         .file("src/mtx.c")
         .file("src/fx_trig.c")
         .file("src/fx_arith.c")
+        .file("src/fx_vec.c")
         .file(&table_source)
         .include("include")
         .std("c11")
