@@ -512,3 +512,50 @@ int Arkeon_Pokeplatinum_NnsG3dModelRejectProbe(void)
     Arkeon_NNS_G3dModelReset();
     return 0;
 }
+
+
+/* Synthetic TEX0 probe for Nitro resource size and key-field contracts. */
+int Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe(void)
+{
+    NNSG3dResTex texture;
+    memset(&texture, 0, sizeof(texture));
+
+    texture.texInfo.sizeTex = 0x0123u;
+    texture.tex4x4Info.sizeTex = 0x0045u;
+    texture.plttInfo.sizePltt = 0x0067u;
+    if (NNS_G3dTexGetRequiredSize(&texture) != 0x0918u
+        || NNS_G3dTex4x4GetRequiredSize(&texture) != 0x0228u
+        || NNS_G3dPlttGetRequiredSize(&texture) != 0x0338u) {
+        return 1;
+    }
+    if (NNS_G3dTexGetRequiredSize(NULL) != 0u
+        || NNS_G3dTex4x4GetRequiredSize(NULL) != 0u
+        || NNS_G3dPlttGetRequiredSize(NULL) != 0u) {
+        return 2;
+    }
+
+    texture.texInfo.vramKey = 0x11111111u;
+    texture.tex4x4Info.vramKey = 0x22222222u;
+    texture.plttInfo.vramKey = 0x33333333u;
+
+    NNS_G3dTexSetTexKey(&texture, 0xA1B2C3D4u, 0xE5F60718u);
+    NNS_G3dPlttSetPlttKey(&texture, 0x89ABCDEFu);
+    if (texture.texInfo.vramKey != 0xA1B2C3D4u
+        || texture.tex4x4Info.vramKey != 0xE5F60718u
+        || texture.plttInfo.vramKey != 0x89ABCDEFu) {
+        return 3;
+    }
+
+    /* Nitro leaves existing keys unchanged when the replacement key is zero. */
+    NNS_G3dTexSetTexKey(&texture, 0u, 0u);
+    NNS_G3dPlttSetPlttKey(&texture, 0u);
+    if (texture.texInfo.vramKey != 0xA1B2C3D4u
+        || texture.tex4x4Info.vramKey != 0xE5F60718u
+        || texture.plttInfo.vramKey != 0x89ABCDEFu) {
+        return 4;
+    }
+
+    NNS_G3dTexSetTexKey(NULL, 1u, 1u);
+    NNS_G3dPlttSetPlttKey(NULL, 1u);
+    return 0;
+}
