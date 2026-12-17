@@ -41,7 +41,10 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("gSystem", UnitGlobalReset::ClearedByMachineReset),
     // camera.c original: gBufferMode começa em GX_BUFFERMODE_W e é alterado
     // conforme o tipo de projeção ativo.
-    ("gBufferMode", UnitGlobalReset::RestoredToInitializerByMachineReset),
+    (
+        "gBufferMode",
+        UnitGlobalReset::RestoredToInitializerByMachineReset,
+    ),
     // camera.c original: ponteiro para a câmera ativa, inicialmente NULL.
     ("sActiveCamera", UnitGlobalReset::ClearedByMachineReset),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),

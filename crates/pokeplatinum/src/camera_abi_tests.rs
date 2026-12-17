@@ -14,7 +14,6 @@ fn original_camera_data_api_obeys_host_c_abi() {
     assert_eq!(status, 0, "camera C ABI probe failed at stage {status}");
 }
 
-
 #[test]
 fn original_camera_globals_return_to_power_on_state() {
     // SAFETY: the C probe uses a stack-owned Camera and resets only camera
