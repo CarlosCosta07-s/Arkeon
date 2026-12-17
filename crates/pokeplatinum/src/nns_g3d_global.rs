@@ -1,8 +1,7 @@
 //! Estado global NitroSystem G3D mantido pelas APIs NNS usadas pela câmera Platinum.
 
 /// Callback host que encaminha um comando NNS para as portas GX da sessão guest.
-pub type NnsG3dGeometryCommandSink =
-    extern "C" fn(u8, u32, core::ffi::c_int) -> core::ffi::c_int;
+pub type NnsG3dGeometryCommandSink = extern "C" fn(u8, u32, core::ffi::c_int) -> core::ffi::c_int;
 
 /// Tipo de projeção atualmente armazenado pelo NNS G3D global state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,9 +81,7 @@ mod ffi {
         ) -> i32;
     }
 
-    pub(super) fn install_geometry_command_sink(
-        sink: super::NnsG3dGeometryCommandSink,
-    ) -> bool {
+    pub(super) fn install_geometry_command_sink(sink: super::NnsG3dGeometryCommandSink) -> bool {
         // SAFETY: o callback tem ABI C e duração estática; o C não guarda dados de sessão.
         unsafe { Arkeon_NNS_G3dGeInstallCommandSink(Some(sink)) == 0 }
     }

@@ -2,8 +2,8 @@
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain};
 use crate::platinum_boot_ffi::with_active_session_mut;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
 const SUB_DISPCNT: u32 = 0x0400_1000;
@@ -118,8 +118,8 @@ pub extern "C" fn submit_nns_g3d_geometry_command(
         record_failure();
         return -1;
     };
-    let address = arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE
-        + port_offset * 4;
+    let address =
+        arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE + port_offset * 4;
     let value = if has_parameter == 0 { 0 } else { parameter };
     match with_active_session_mut(|session| write_u32(session, address, value)) {
         Some(true) => 0,
