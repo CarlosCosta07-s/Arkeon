@@ -64,6 +64,9 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sNnsG3dGeometryCommandSink",
         UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
     ),
+    // Buffers usados somente pelos probes de SendDL; ambos são BSS de teste.
+    ("sNnsG3dCaptured", UnitGlobalReset::ClearedByMachineReset),
+    ("sNnsG3dCaptureCount", UnitGlobalReset::ClearedByMachineReset),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
     // Subconjunto original de rtc.c.
     ("sRTCState", UnitGlobalReset::ClearedByMachineReset),
@@ -361,6 +364,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetRngUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+    fn Arkeon_NNS_G3dResetProbeCaptureState();
     fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
     fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
@@ -390,6 +394,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+        Arkeon_NNS_G3dResetProbeCaptureState();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
