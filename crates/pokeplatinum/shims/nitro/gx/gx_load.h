@@ -32,6 +32,18 @@ static inline void *G2S_GetBG2CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(1, 2)
 static inline void *G2S_GetBG3CharPtr(void) { return ARKEON_GX_BG_CHAR_PTR(1, 3); }
 void DC_FlushRange(const void *address, u32 size);
 
+/*
+ * Synchronous host implementation of the Nitro 3D texture upload API.
+ * Begin/End remain explicit ABI boundaries; GX_LoadTex and GX_LoadTexPltt
+ * copy into the active session's mapped texture/palette VRAM views.
+ */
+void GX_BeginLoadTex(void);
+void GX_LoadTex(const void *source, u32 destSlotAddr, u32 szByte);
+void GX_EndLoadTex(void);
+void GX_BeginLoadTexPltt(void);
+void GX_LoadTexPltt(const void *source, u32 destSlotAddr, u32 szByte);
+void GX_EndLoadTexPltt(void);
+
 #define ARKEON_GX_DEFINE_BG_LOADS(prefix, engine) \
     static inline void prefix##_LoadBG0Scr(const void *src, u32 offset, u32 size) { \
         Arkeon_GX_CopyBGData(engine, 0, 1, offset, src, size); \
