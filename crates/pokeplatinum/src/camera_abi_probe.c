@@ -244,6 +244,10 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
     u32 index;
     int status = 0;
     ArkeonNnsG3dGeometryCommandSink previousSink;
+    static const u32 nonTrailingEmptySlot[] = {
+        0x00200010u, /* MTX_MODE, empty slot, COLOR, empty slot: invalid packing */
+        0u
+    };
     static const u32 displayList[] = {
         0x40201510u,  /* MTX_MODE, MTX_IDENTITY, COLOR, BEGIN_VTXS */
         2u,           /* MTX_MODE: position/vector */
@@ -371,6 +375,18 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
     }
 
     reset_nns_g3d_capture();
+    Arkeon_NNS_G3dGlbReset();
+    NNS_G3dGeSendDL(
+        nonTrailingEmptySlot,
+        (u32)sizeof(nonTrailingEmptySlot));
+    if (sNnsG3dCaptureCount != 0u
+        || Arkeon_NNS_G3dGeFailureCount() != 1u) {
+        status = 12;
+        goto cleanup;
+    }
+
+    reset_nns_g3d_capture();
+    Arkeon_NNS_G3dGlbReset();
     NNS_G3dGeSendDL(displayList, (u32)sizeof(displayList) - 4u);
     if (sNnsG3dCaptureCount != 0u
         || Arkeon_NNS_G3dGeFailureCount() != 1u) {
