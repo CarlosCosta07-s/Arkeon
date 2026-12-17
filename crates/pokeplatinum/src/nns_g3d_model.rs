@@ -21,9 +21,7 @@ pub extern "C" fn Arkeon_NNS_G3dEnsureHeapFreeObserver() -> i32 {
     if !arkeon_eidos_native::ensure_native_linked() {
         return -1;
     }
-    if arkeon_ds_services::platinum_heap_ffi::register_heap_free_observer(
-        nns_model_heap_free_observer,
-    ) {
+    if arkeon_heap_observer::register_heap_free_observer(nns_model_heap_free_observer) {
         0
     } else {
         -1
