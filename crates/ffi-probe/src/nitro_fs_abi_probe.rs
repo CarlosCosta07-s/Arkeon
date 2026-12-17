@@ -48,7 +48,9 @@ fn c_caller_runs_nitro_fs_init_tables_file_read_seek_and_close() {
     let status = unsafe { arkeon_nitro_fs_abi_probe() };
 
     assert_eq!(status, 0, "a fixture C falhou no estágio {status}");
-    let tables = runtime.loaded_tables().expect("FS_LoadTable carregou FAT/FNT");
+    let tables = runtime
+        .loaded_tables()
+        .expect("FS_LoadTable carregou FAT/FNT");
     assert!(tables.fat_size > 0);
     assert!(tables.fnt_size > 0);
     assert_eq!(runtime.files().open_file_count(), 0);
