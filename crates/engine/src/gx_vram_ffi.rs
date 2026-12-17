@@ -31,16 +31,10 @@ pub extern "C" fn g3d_texture_vram_range_mapped(offset: u32, length: u32) -> i32
 
 /// Verifies that an entire 3D texture-palette view range is backed by active VRAM banks.
 #[unsafe(export_name = "Arkeon_G3dTexturePaletteVramRangeMapped")]
-pub extern "C" fn g3d_texture_palette_vram_range_mapped(
-    offset: u32,
-    length: u32,
-) -> i32 {
+pub extern "C" fn g3d_texture_palette_vram_range_mapped(offset: u32, length: u32) -> i32 {
     let result = with_active_session_mut(|session, domain| {
         domain == GuestMemoryDomain::Arm9
-            && session.is_3d_texture_palette_vram_range_mapped(
-                offset as usize,
-                length as usize,
-            )
+            && session.is_3d_texture_palette_vram_range_mapped(offset as usize, length as usize)
     });
     i32::from(result == Some(true))
 }
@@ -67,8 +61,7 @@ pub unsafe extern "C" fn g3d_texture_vram_write(
     // synchronously by GuestMemorySession and is not stored.
     let bytes = unsafe { std::slice::from_raw_parts(source, length as usize) };
     let result = with_active_session_mut(|session, domain| {
-        domain == GuestMemoryDomain::Arm9
-            && session.write_3d_texture_vram(offset as usize, bytes)
+        domain == GuestMemoryDomain::Arm9 && session.write_3d_texture_vram(offset as usize, bytes)
     });
     match result {
         Some(true) => 1,
@@ -727,9 +720,7 @@ mod tests {
 
     #[test]
     fn three_d_texture_upload_ffi_rejects_unmapped_views_and_writes_mapped_banks() {
-        use super::{
-            g3d_texture_vram_range_mapped, g3d_texture_vram_write, gx_set_bank_for_tex,
-        };
+        use super::{g3d_texture_vram_range_mapped, g3d_texture_vram_write, gx_set_bank_for_tex};
 
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
@@ -743,9 +734,7 @@ mod tests {
 
         // SAFETY: bytes is a live aligned stack array and the FFI consumes it
         // synchronously without retaining the pointer.
-        let written = unsafe {
-            g3d_texture_vram_write(0, bytes.as_ptr(), bytes.len() as u32)
-        };
+        let written = unsafe { g3d_texture_vram_write(0, bytes.as_ptr(), bytes.len() as u32) };
         assert_eq!(written, 1);
 
         let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
@@ -762,9 +751,8 @@ mod tests {
         // atomically; no prefix is accepted.
         let before = gx_vram_lcdc_api_failure_count();
         // SAFETY: bytes remains a live array and the adapter only reads four bytes.
-        let rejected = unsafe {
-            g3d_texture_vram_write(0x1_FFFE, bytes.as_ptr(), bytes.len() as u32)
-        };
+        let rejected =
+            unsafe { g3d_texture_vram_write(0x1_FFFE, bytes.as_ptr(), bytes.len() as u32) };
         assert_eq!(rejected, 0);
         assert!(gx_vram_lcdc_api_failure_count() > before);
     }
@@ -790,16 +778,10 @@ mod tests {
             1
         );
         // SAFETY: palette is a live stack array consumed synchronously.
-        assert_eq!(
-            unsafe {
-                g3d_texture_palette_vram_write(
-                    0,
-                    palette.as_ptr(),
-                    palette.len() as u32,
-                )
-            },
-            1
-        );
+        let palette_written = unsafe {
+            g3d_texture_palette_vram_write(0, palette.as_ptr(), palette.len() as u32)
+        };
+        assert_eq!(palette_written, 1);
 
         let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
             .expect("session remains bound");
