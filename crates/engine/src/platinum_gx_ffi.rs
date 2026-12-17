@@ -3,6 +3,7 @@
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain};
 use crate::platinum_boot_ffi::with_active_session_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::OnceLock;
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
 const SUB_DISPCNT: u32 = 0x0400_1000;
@@ -23,6 +24,7 @@ const GX_POLYGON_ATTR_PORT: u32 = 0x0400_04A4;
 const GX_TEXIMAGE_PARAM_PORT: u32 = 0x0400_04A8;
 const GX_TEXPLTT_BASE_PORT: u32 = 0x0400_04AC;
 const GX_SWAP_BUFFERS_PORT: u32 = 0x0400_0540;
+static NNS_GEOMETRY_COMMAND_SINK_INSTALLED: OnceLock<bool> = OnceLock::new();
 const DISPSTAT_VBLANK_IRQ: u16 = 1 << 3;
 const DISPSTAT_HBLANK_IRQ: u16 = 1 << 4;
 const DISPSTAT_HBLANK_STATUS: u16 = 1 << 1;
@@ -85,6 +87,47 @@ fn set_visible_planes(address: u32, planes: i32) -> bool {
         )
     })
     .unwrap_or(false)
+}
+
+/// Instala um callback único e stateless para as APIs NNS de geometria.
+pub(crate) fn ensure_nns_geometry_command_sink() -> bool {
+    *NNS_GEOMETRY_COMMAND_SINK_INSTALLED.get_or_init(|| {
+        arkeon_pokeplatinum::nns_g3d_global::install_geometry_command_sink(
+            submit_nns_g3d_geometry_command,
+        )
+    })
+}
+
+/// Encaminha um opcode NNS para a porta indireta correspondente da FIFO GX guest.
+pub extern "C" fn submit_nns_g3d_geometry_command(
+    opcode: u8,
+    parameter: u32,
+    has_parameter: core::ffi::c_int,
+) -> core::ffi::c_int {
+    let Some(expected_parameters) =
+        arkeon_ds_services::geometry_fifo::gx_opcode_parameter_count(opcode)
+    else {
+        record_failure();
+        return -1;
+    };
+    if !(0..=1).contains(&has_parameter) || expected_parameters != has_parameter as u8 {
+        record_failure();
+        return -1;
+    }
+    let Some(port_offset) = u32::from(opcode).checked_sub(0x10) else {
+        record_failure();
+        return -1;
+    };
+    let address = arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE
+        + port_offset * 4;
+    let value = if has_parameter == 0 { 0 } else { parameter };
+    match with_active_session_mut(|session| write_u32(session, address, value)) {
+        Some(true) => 0,
+        Some(false) | None => {
+            record_failure();
+            -1
+        }
+    }
 }
 
 /// Número de chamadas GX que falharam por ausência de binding ou MMIO.
@@ -598,6 +641,42 @@ mod tests {
             with_active_session_mut(|active| active.take_geometry_matrix_stack_reset_request());
         assert_eq!(reset_requested, Some(true));
         assert_eq!(gx_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn nns_geometry_push_and_pop_use_the_guest_fifo_in_call_order() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+        let nns_failures_before =
+            arkeon_pokeplatinum::nns_g3d_global::geometry_command_failure_count();
+
+        arkeon_pokeplatinum::nns_g3d_global::push_matrix();
+        arkeon_pokeplatinum::nns_g3d_global::pop_matrix(3);
+        arkeon_pokeplatinum::nns_g3d_global::flush_geometry_buffer();
+
+        let first = with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+            .flatten()
+            .expect("NNS_G3dGePushMtx deve publicar uma entrada no PIPE");
+        let second = with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+            .flatten()
+            .expect("NNS_G3dGePopMtx deve publicar uma entrada no PIPE");
+
+        assert_eq!((first.opcode, first.parameter), (0x11, 0));
+        assert_eq!((second.opcode, second.parameter), (0x12, 3));
+        assert!(
+            with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+                .flatten()
+                .is_none()
+        );
+        assert_eq!(gx_api_failure_count(), failures_before);
+        assert_eq!(
+            arkeon_pokeplatinum::nns_g3d_global::geometry_command_failure_count(),
+            nns_failures_before
+        );
     }
 
     #[test]

@@ -44,6 +44,63 @@ typedef struct ArkeonNnsG3dGlobalState {
 /* The Platinum game and its NNS global state are serialized by the session. */
 static ArkeonNnsG3dGlobalState sNnsGlobalState;
 
+/*
+ * NNS geometry helpers use the same indirect DS command ports as the original
+ * GX API. The installed callback is process-wide but stateless: its Rust
+ * implementation resolves the active GuestMemorySession through thread-local
+ * binding on the calling game thread.
+ */
+typedef int (*ArkeonNnsG3dGeometryCommandSink)(u8 opcode, u32 parameter, int hasParameter);
+static ArkeonNnsG3dGeometryCommandSink sNnsG3dGeometryCommandSink;
+static u32 sNnsG3dGeometryCommandFailures;
+
+int Arkeon_NNS_G3dGeInstallCommandSink(ArkeonNnsG3dGeometryCommandSink sink)
+{
+    if (sink == NULL) {
+        return -1;
+    }
+    if (sNnsG3dGeometryCommandSink != NULL && sNnsG3dGeometryCommandSink != sink) {
+        return -2;
+    }
+    sNnsG3dGeometryCommandSink = sink;
+    return 0;
+}
+
+static void submit_geometry_command(u8 opcode, u32 parameter, int hasParameter)
+{
+    if (sNnsG3dGeometryCommandSink == NULL
+        || sNnsG3dGeometryCommandSink(opcode, parameter, hasParameter) != 0) {
+        sNnsG3dGeometryCommandFailures++;
+    }
+}
+
+/*
+ * This port currently sends immediate geometry commands. It does not yet
+ * implement NNS_G3dGeSendDL or the asynchronous NNS display-list buffer.
+ */
+void NNS_G3dGePushMtx(void)
+{
+    submit_geometry_command(0x11, 0, 0);
+}
+
+void NNS_G3dGePopMtx(int count)
+{
+    submit_geometry_command(0x12, (u32)count, 1);
+}
+
+/*
+ * Immediate commands are already written to the guest GX FIFO when their
+ * NNS call returns, so there is no separate software command buffer to flush.
+ */
+void NNS_G3dGeFlushBuffer(void)
+{
+}
+
+u32 Arkeon_NNS_G3dGeFailureCount(void)
+{
+    return sNnsG3dGeometryCommandFailures;
+}
+
 static fx32 wrap_i64(int64_t value)
 {
     const u32 low = (u32)(uint64_t)value;

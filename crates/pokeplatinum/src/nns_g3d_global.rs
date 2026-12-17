@@ -1,5 +1,9 @@
 //! Estado global NitroSystem G3D mantido pelas APIs NNS usadas pela câmera Platinum.
 
+/// Callback host que encaminha um comando NNS para as portas GX da sessão guest.
+pub type NnsG3dGeometryCommandSink =
+    extern "C" fn(u8, u32, core::ffi::c_int) -> core::ffi::c_int;
+
 /// Tipo de projeção atualmente armazenado pelo NNS G3D global state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
@@ -52,6 +56,13 @@ pub struct NnsG3dGlobalState {
 mod ffi {
     unsafe extern "C" {
         fn Arkeon_NNS_G3dGlbReset();
+        fn Arkeon_NNS_G3dGeInstallCommandSink(
+            sink: Option<super::NnsG3dGeometryCommandSink>,
+        ) -> core::ffi::c_int;
+        fn Arkeon_NNS_G3dGeFailureCount() -> u32;
+        fn NNS_G3dGePushMtx();
+        fn NNS_G3dGePopMtx(count: core::ffi::c_int);
+        fn NNS_G3dGeFlushBuffer();
         fn Arkeon_NNS_G3dGlbGetLightingState(
             light_vectors: *mut i16,
             light_colors: *mut u16,
@@ -69,6 +80,33 @@ mod ffi {
             projection_kind: *mut u32,
             generation: *mut u32,
         ) -> i32;
+    }
+
+    pub(super) fn install_geometry_command_sink(
+        sink: super::NnsG3dGeometryCommandSink,
+    ) -> bool {
+        // SAFETY: o callback tem ABI C e duração estática; o C não guarda dados de sessão.
+        unsafe { Arkeon_NNS_G3dGeInstallCommandSink(Some(sink)) == 0 }
+    }
+
+    pub(super) fn geometry_command_failure_count() -> u32 {
+        // SAFETY: retorna somente o contador interno de falhas NNS.
+        unsafe { Arkeon_NNS_G3dGeFailureCount() }
+    }
+
+    pub(super) fn push_matrix() {
+        // SAFETY: o comando não recebe ponteiros nem parâmetros.
+        unsafe { NNS_G3dGePushMtx() };
+    }
+
+    pub(super) fn pop_matrix(count: core::ffi::c_int) {
+        // SAFETY: count é um inteiro de largura compatível com o parâmetro Nitro.
+        unsafe { NNS_G3dGePopMtx(count) };
+    }
+
+    pub(super) fn flush_geometry_buffer() {
+        // SAFETY: o adaptador usa comandos imediatos e não mantém buffer NNS assíncrono.
+        unsafe { NNS_G3dGeFlushBuffer() };
     }
 
     pub(super) fn reset() {
@@ -150,6 +188,32 @@ mod ffi {
             generation,
         }
     }
+}
+
+/// Instala uma vez o callback stateless que encaminha NNS Ge ao GX guest.
+pub fn install_geometry_command_sink(sink: NnsG3dGeometryCommandSink) -> bool {
+    ffi::install_geometry_command_sink(sink)
+}
+
+/// Número de comandos NNS Ge rejeitados por falta de binding ou erro da FIFO.
+#[must_use]
+pub fn geometry_command_failure_count() -> u32 {
+    ffi::geometry_command_failure_count()
+}
+
+/// Enfileira o comando NitroSystem NNS_G3dGePushMtx no GX guest.
+pub fn push_matrix() {
+    ffi::push_matrix();
+}
+
+/// Enfileira o comando NitroSystem NNS_G3dGePopMtx no GX guest.
+pub fn pop_matrix(count: core::ffi::c_int) {
+    ffi::pop_matrix(count);
+}
+
+/// Sincroniza a API NNS de geometria; os comandos implementados já são imediatos.
+pub fn flush_geometry_buffer() {
+    ffi::flush_geometry_buffer();
 }
 
 /// Restaura as matrizes de view/projeção para identidade no reset da sessão.

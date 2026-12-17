@@ -151,6 +151,9 @@ pub fn bind_platinum_boot_api(session: &mut GuestMemorySession) -> PlatinumBootA
     let pxi_binding = crate::pxi_ffi::bind_pxi_api(pxi_service, GuestMemoryDomain::Arm9);
     let ds_address_binding =
         crate::ds_address_ffi::bind_ds_address_api(session, GuestMemoryDomain::Arm9);
+    if !crate::platinum_gx_ffi::ensure_nns_geometry_command_sink() {
+        record_failure();
+    }
     PlatinumBootApiBindingGuard {
         _ds_address_binding: ds_address_binding,
         _pxi_binding: pxi_binding,
