@@ -395,16 +395,24 @@ u32 Arkeon_NNS_G3dLiveModelResourceCount(void)
 
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
 {
-    ArkeonNnsG3dResource *resource = find_resource_by_header(header);
-    const u8 *bytes;
+    const u8 *bytes = (const u8 *)header;
+    u32 file_size;
     u32 offset;
 
-    if (resource == NULL || header == NULL) {
+    /*
+     * Texture-only BTX0 members are valid inputs too; unlike GetMdlSet, this
+     * API must not require an NSBMD sidecar in the model registry.
+     */
+    if (header == NULL) {
         return NULL;
     }
-    bytes = (const u8 *)header;
-    for (offset = 0;
-         offset + sizeof(NNSG3dResDataBlockHeader) <= resource->resource->fileSize;
+    file_size = header->fileSize;
+    if (file_size < sizeof(NNSG3dResFileHeader)
+        || file_size > 64u * 1024u * 1024u) {
+        return NULL;
+    }
+    for (offset = sizeof(NNSG3dResFileHeader);
+         offset + sizeof(NNSG3dResDataBlockHeader) <= file_size;
          offset++) {
         u32 block_size;
         if (memcmp(bytes + offset, "TEX0", 4u) != 0) {
@@ -412,7 +420,7 @@ NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
         }
         memcpy(&block_size, bytes + offset + 4u, sizeof(block_size));
         if (block_size >= sizeof(NNSG3dResTex)
-            && block_size <= resource->resource->fileSize - offset) {
+            && block_size <= file_size - offset) {
             return (NNSG3dResTex *)(bytes + offset);
         }
     }
