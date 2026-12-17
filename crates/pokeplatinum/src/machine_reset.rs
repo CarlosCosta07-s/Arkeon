@@ -33,6 +33,8 @@ pub enum UnitGlobalReset {
     /// Dados estáticos locais: o código original atualiza campos de ponteiro
     /// antes de usá-los, enquanto os demais campos conservam o initializer.
     PartiallyReinitializedByOriginalCodeBeforeUse,
+    /// Infraestrutura host instalada uma vez por processo e preservada em resets guest.
+    HostProcessStatePreservedAcrossMachineReset,
 }
 
 /// Globais graváveis definidas pelas unidades C desta crate, por símbolo.
@@ -51,6 +53,16 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     (
         "sNnsGlobalState",
         UnitGlobalReset::RestoredToInitializerByMachineReset,
+    ),
+    // O contador de falhas NNS é diagnóstico e volta a zero junto do estado G3D.
+    (
+        "sNnsG3dGeometryCommandFailures",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    // Callback stateless do host: precisa continuar instalado entre resets guest.
+    (
+        "sNnsG3dGeometryCommandSink",
+        UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
     ),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
     // Subconjunto original de rtc.c.

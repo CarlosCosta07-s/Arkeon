@@ -235,6 +235,7 @@ static void make_frustum(
 void Arkeon_NNS_G3dGlbReset(void)
 {
     memset(&sNnsGlobalState, 0, sizeof(sNnsGlobalState));
+    sNnsG3dGeometryCommandFailures = 0;
     matrix_identity(sNnsGlobalState.view_matrix);
     matrix_identity(sNnsGlobalState.projection_matrix);
     sNnsGlobalState.initialized = 1;
