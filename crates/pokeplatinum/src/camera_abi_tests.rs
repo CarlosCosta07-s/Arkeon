@@ -83,5 +83,4 @@ fn original_nns_g3d_model_matrices_and_send_dl_preserve_gx_order() {
         status, 0,
         "NNS G3D model-matrix/SendDL probe failed at stage {status}"
     );
-
 }
