@@ -6653,30 +6653,32 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     // directory is therefore two parents above OUT_DIR's parent; walking
     // from the profile directory and appending "build" would skip every
     // dependency archive and silently make the audit less complete.
-    if let Some(dependency_build_root) = out_dir.parent().and_then(Path::parent) {
-        if let Ok(entries) = fs::read_dir(dependency_build_root) {
-            for entry in entries.filter_map(Result::ok) {
-                let name = entry.file_name();
-                if !name
-                    .to_str()
-                    .is_some_and(|value| value.starts_with("arkeon-ds-sdk-compat-"))
-                {
-                    continue;
-                }
+    let dependency_entries = out_dir
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|dependency_build_root| fs::read_dir(dependency_build_root).ok());
+    if let Some(entries) = dependency_entries {
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name();
+            if !name
+                .to_str()
+                .is_some_and(|value| value.starts_with("arkeon-ds-sdk-compat-"))
+            {
+                continue;
+            }
 
-                let dependency_out = entry.path().join("out");
-                let Ok(outputs) = fs::read_dir(dependency_out) else {
-                    continue;
-                };
-                for output in outputs.filter_map(Result::ok) {
-                    let archive = output.path();
-                    if archive
-                        .extension()
-                        .is_some_and(|extension| extension == "a")
-                    {
-                        archives.push(archive);
-                        dependency_archives += 1;
-                    }
+            let dependency_out = entry.path().join("out");
+            let Ok(outputs) = fs::read_dir(dependency_out) else {
+                continue;
+            };
+            for output in outputs.filter_map(Result::ok) {
+                let archive = output.path();
+                if archive
+                    .extension()
+                    .is_some_and(|extension| extension == "a")
+                {
+                    archives.push(archive);
+                    dependency_archives += 1;
                 }
             }
         }
