@@ -692,14 +692,16 @@ static void submit_base_srt(void)
     translation[0] = (u32)sNnsGlobalState.base_translation.x;
     translation[1] = (u32)sNnsGlobalState.base_translation.y;
     translation[2] = (u32)sNnsGlobalState.base_translation.z;
+    /* The NNS global setters are flushed as T, R, S. GX pre-multiplies
+     * each operation, producing S*R*T in the row-vector matrix convention. */
+    NNS_G3dGeBufferOP_N(0x1C, translation, 3);
     NNS_G3dGeBufferOP_N(0x1A, rotation, 9);
     NNS_G3dGeBufferOP_N(0x1B, scale, 3);
-    NNS_G3dGeBufferOP_N(0x1C, translation, 3);
 }
 
 /*
- * Match the GX multiply semantics: the command order R, S, T leaves T*S*R
- * in the position matrix. This is the W matrix folded into FlushWVP.
+ * Match the Eidos/Nitro row-vector node transform: local = S*R*T.
+ * GX pre-multiplies each command, so the flush sequence is T, R, S.
  */
 static void build_base_matrix(fx32 output[16])
 {
@@ -725,7 +727,7 @@ static void build_base_matrix(fx32 output[16])
     translation[13] = sNnsGlobalState.base_translation.y;
     translation[14] = sNnsGlobalState.base_translation.z;
     matrix_multiply(intermediate, scale, rotation);
-    matrix_multiply(output, translation, intermediate);
+    matrix_multiply(output, intermediate, translation);
 }
 
 static s32 fx16_to_signed_1_9(fx16 value)
