@@ -18,7 +18,7 @@ enum {
 int32_t arkeon_nitro_fs_abi_probe(void)
 {
     uint32_t file_wire[18] = {0};
-    uint8_t table_memory[512] = {0};
+    _Alignas(4) uint8_t table_memory[512] = {0};
     uint8_t output[4] = {0};
     uint8_t tail[2] = {0};
     const char path[] = "a.b";
