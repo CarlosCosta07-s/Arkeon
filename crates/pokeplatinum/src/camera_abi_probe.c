@@ -308,19 +308,19 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
         || !captured_command_is(2, 0x10u, 1u)
         || sNnsG3dCaptured[2][2] != 2u
         || !captured_command_is(3, 0x17u, 12u)
-        || !captured_command_is(4, 0x1Au, 9u)
-        || sNnsG3dCaptured[4][2] != 0u
-        || sNnsG3dCaptured[4][3] != (u32)-FX32_ONE
-        || sNnsG3dCaptured[4][5] != (u32)FX32_ONE
-        || sNnsG3dCaptured[4][10] != (u32)FX32_ONE
-        || !captured_command_is(5, 0x1Bu, 3u)
-        || sNnsG3dCaptured[5][2] != (u32)(2 * FX32_ONE)
-        || sNnsG3dCaptured[5][3] != (u32)(3 * FX32_ONE)
-        || sNnsG3dCaptured[5][4] != (u32)(4 * FX32_ONE)
-        || !captured_command_is(6, 0x1Cu, 3u)
-        || sNnsG3dCaptured[6][2] != (u32)FX32_ONE
-        || sNnsG3dCaptured[6][3] != (u32)(2 * FX32_ONE)
-        || sNnsG3dCaptured[6][4] != (u32)(3 * FX32_ONE)) {
+        || !captured_command_is(4, 0x1Cu, 3u)
+        || sNnsG3dCaptured[4][2] != (u32)FX32_ONE
+        || sNnsG3dCaptured[4][3] != (u32)(2 * FX32_ONE)
+        || sNnsG3dCaptured[4][4] != (u32)(3 * FX32_ONE)
+        || !captured_command_is(5, 0x1Au, 9u)
+        || sNnsG3dCaptured[5][2] != 0u
+        || sNnsG3dCaptured[5][3] != (u32)-FX32_ONE
+        || sNnsG3dCaptured[5][5] != (u32)FX32_ONE
+        || sNnsG3dCaptured[5][10] != (u32)FX32_ONE
+        || !captured_command_is(6, 0x1Bu, 3u)
+        || sNnsG3dCaptured[6][2] != (u32)(2 * FX32_ONE)
+        || sNnsG3dCaptured[6][3] != (u32)(3 * FX32_ONE)
+        || sNnsG3dCaptured[6][4] != (u32)(4 * FX32_ONE)) {
         status = 4;
         goto cleanup;
     }
@@ -334,9 +334,9 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
         || !captured_command_is(2, 0x10u, 1u)
         || sNnsG3dCaptured[2][2] != 2u
         || !captured_command_is(3, 0x15u, 0u)
-        || !captured_command_is(4, 0x1Au, 9u)
-        || !captured_command_is(5, 0x1Bu, 3u)
-        || !captured_command_is(6, 0x1Cu, 3u)) {
+        || !captured_command_is(4, 0x1Cu, 3u)
+        || !captured_command_is(5, 0x1Au, 9u)
+        || !captured_command_is(6, 0x1Bu, 3u)) {
         status = 6;
         goto cleanup;
     }
