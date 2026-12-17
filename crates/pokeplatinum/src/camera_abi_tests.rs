@@ -95,7 +95,6 @@ fn original_nns_g3d_model_matrices_and_send_dl_preserve_gx_order() {
     assert_eq!(state.base_scale, [1 << 12; 3]);
 }
 
-
 #[test]
 fn original_nns_g3d_model_adapter_rejects_invalid_resources_safely() {
     let _guard = CAMERA_NNS_TEST_LOCK
