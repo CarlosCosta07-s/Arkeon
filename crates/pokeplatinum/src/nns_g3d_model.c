@@ -393,35 +393,80 @@ u32 Arkeon_NNS_G3dLiveModelResourceCount(void)
     return count;
 }
 
+static u16 read_nitro_u16(const u8 *bytes)
+{
+    return (u16)((u16)bytes[0] | ((u16)bytes[1] << 8));
+}
+
+static u32 read_nitro_u32(const u8 *bytes)
+{
+    return (u32)bytes[0]
+        | ((u32)bytes[1] << 8)
+        | ((u32)bytes[2] << 16)
+        | ((u32)bytes[3] << 24);
+}
+
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
 {
     const u8 *bytes = (const u8 *)header;
     u32 file_size;
-    u32 offset;
+    u32 header_size;
+    u32 block_count;
+    u32 block_table_size;
+    u32 table_end;
+    u32 index;
 
     /*
      * Texture-only BTX0 members are valid inputs too; unlike GetMdlSet, this
      * API must not require an NSBMD sidecar in the model registry.
+     *
+     * Resolve TEX0 only through the outer Nitro file's block-offset table.
+     * Scanning arbitrary payload bytes for the four-character tag can mistake
+     * embedded strings or texture data for a real resource block.
      */
-    if (header == NULL) {
+    if (header == NULL
+        || (memcmp(bytes, "BMD0", 4u) != 0
+            && memcmp(bytes, "BTX0", 4u) != 0)) {
         return NULL;
     }
-    file_size = header->fileSize;
+
+    file_size = read_nitro_u32(bytes + 8u);
+    header_size = read_nitro_u16(bytes + 12u);
+    block_count = read_nitro_u16(bytes + 14u);
     if (file_size < sizeof(NNSG3dResFileHeader)
-        || file_size > 64u * 1024u * 1024u) {
+        || file_size > 64u * 1024u * 1024u
+        || header_size < sizeof(NNSG3dResFileHeader)
+        || header_size > file_size
+        || block_count == 0u
+        || block_count > 8u) {
         return NULL;
     }
-    for (offset = sizeof(NNSG3dResFileHeader);
-         offset + sizeof(NNSG3dResDataBlockHeader) <= file_size;
-         offset++) {
+
+    block_table_size = block_count * sizeof(u32);
+    if (block_table_size > file_size - header_size) {
+        return NULL;
+    }
+    table_end = header_size + block_table_size;
+
+    for (index = 0; index < block_count; index++) {
+        u32 block_offset = read_nitro_u32(
+            bytes + header_size + index * sizeof(u32));
         u32 block_size;
-        if (memcmp(bytes + offset, "TEX0", 4u) != 0) {
+
+        if ((block_offset & 3u) != 0u
+            || block_offset < table_end
+            || block_offset > file_size
+            || sizeof(NNSG3dResDataBlockHeader) > file_size - block_offset) {
             continue;
         }
-        memcpy(&block_size, bytes + offset + 4u, sizeof(block_size));
+        if (memcmp(bytes + block_offset, "TEX0", 4u) != 0) {
+            continue;
+        }
+
+        block_size = read_nitro_u32(bytes + block_offset + 4u);
         if (block_size >= sizeof(NNSG3dResTex)
-            && block_size <= file_size - offset) {
-            return (NNSG3dResTex *)(bytes + offset);
+            && block_size <= file_size - block_offset) {
+            return (NNSG3dResTex *)(bytes + block_offset);
         }
     }
     return NULL;
