@@ -747,7 +747,11 @@ mod tests {
             [1 << 12, 0, 0, 0, 1 << 12, 0, 0, 0, 1 << 12]
         );
         assert!(entries[28..31].iter().all(|entry| entry.opcode == 0x1B));
-        assert!(entries[28..31].iter().all(|entry| entry.parameter == 1 << 12));
+        assert!(
+            entries[28..31]
+                .iter()
+                .all(|entry| entry.parameter == 1 << 12)
+        );
         assert!(entries[31..34].iter().all(|entry| entry.opcode == 0x1C));
         assert!(entries[31..34].iter().all(|entry| entry.parameter == 0));
 
