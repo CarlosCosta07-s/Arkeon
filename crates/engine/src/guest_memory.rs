@@ -21,8 +21,8 @@ use arkeon_ds_services::{
     DsDisplayMemory, DsDisplayMemorySnapshot, DsDisplayTimingError, DsDisplayTimingEvents,
     DsDmaRegisterFile, DsInputDevice, DsInputError, DsInputSnapshot, DsInputState, DsSharedWram,
     DsTouchCalibration, DsTouchPoint, DsVramExclusiveLocks, DsVramMemory, DsVramMemorySnapshot,
-    DsVramView, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS, HW_LOCK_ID_FLAG_MAIN_ADDRESS,
-    HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
+    DsVramView, HW_BUTTON_XY_BUFFER_ADDRESS, HW_KEYINPUT_REGISTER_ADDRESS,
+    HW_LOCK_ID_FLAG_MAIN_ADDRESS, HW_MAIN_MEM_SYSTEM_ADDRESS, HW_PXI_HANDLE_CHECKER_MAIN_ADDRESS,
     HW_PXI_HANDLE_CHECKER_SUB_ADDRESS, HW_SHARED_LOCK_BUFFER_END, HostRtcClock,
     MI_EXMEMCNT_GUEST_ADDRESS, MiExMemcntRegister, MiProcessor, OS_SYSTEM_WORK_SIZE,
     OsInitLockPairError, OsInitLockPairReport, OsPxiEndpoint, OsSystemWork, OsThreadHostRuntime,
@@ -1885,11 +1885,7 @@ impl GuestMemorySession {
 
     /// Verifica se um intervalo inteiro da vista 3D de paletas está mapeado.
     #[must_use]
-    pub fn is_3d_texture_palette_vram_range_mapped(
-        &self,
-        offset: usize,
-        length: usize,
-    ) -> bool {
+    pub fn is_3d_texture_palette_vram_range_mapped(&self, offset: usize, length: usize) -> bool {
         self.vram_memory
             .is_view_range_mapped(DsVramView::TexturePalette, offset, length)
     }
