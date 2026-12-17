@@ -54,10 +54,6 @@ static ArkeonNnsG3dGlobalState sNnsGlobalState;
  * implementation resolves the active GuestMemorySession through thread-local
  * binding on the calling game thread.
  */
-typedef int (*ArkeonNnsG3dGeometryCommandSink)(
-    u8 opcode,
-    const u32 *parameters,
-    u32 parameterCount);
 static ArkeonNnsG3dGeometryCommandSink sNnsG3dGeometryCommandSink;
 static u32 sNnsG3dGeometryCommandFailures;
 
@@ -154,6 +150,15 @@ int Arkeon_NNS_G3dGeInstallCommandSink(ArkeonNnsG3dGeometryCommandSink sink)
     }
     sNnsG3dGeometryCommandSink = sink;
     return 0;
+}
+
+/* Host probes temporarily exchange the process callback and restore it. */
+ArkeonNnsG3dGeometryCommandSink Arkeon_NNS_G3dGeExchangeCommandSink(
+    ArkeonNnsG3dGeometryCommandSink sink)
+{
+    ArkeonNnsG3dGeometryCommandSink previous = sNnsG3dGeometryCommandSink;
+    sNnsG3dGeometryCommandSink = sink;
+    return previous;
 }
 
 /*
