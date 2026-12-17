@@ -457,3 +457,58 @@ cleanup:
     }
     return status;
 }
+
+
+/*
+ * Invalid-resource probe for the Eidos-backed NNS model adapter. This checks
+ * that an invalid NSBMD header is rejected without registering a live sidecar
+ * or leaving the transient RenderObj partially initialized.
+ */
+u32 Arkeon_NNS_G3dLiveModelResourceCount(void);
+u32 Arkeon_NNS_G3dModelFailureCount(void);
+void Arkeon_NNS_G3dModelReset(void);
+
+int Arkeon_Pokeplatinum_NnsG3dModelRejectProbe(void)
+{
+    union {
+        NNSG3dResFileHeader header;
+        u8 bytes[64];
+    } invalidResource = { 0 };
+    NNSG3dResMdlSet *modelSet;
+    NNSG3dResMdl *model;
+    NNSG3dRenderObj renderObject;
+
+    invalidResource.header.fileSize = (u32)sizeof(invalidResource.bytes);
+    modelSet = NNS_G3dGetMdlSet(&invalidResource.header);
+    if (modelSet != NULL) {
+        Arkeon_NNS_G3dModelReset();
+        return 1;
+    }
+    if (Arkeon_NNS_G3dLiveModelResourceCount() != 0u) {
+        Arkeon_NNS_G3dModelReset();
+        return 2;
+    }
+
+    model = NNS_G3dGetMdlByIdx(NULL, 0u);
+    if (model != NULL) {
+        Arkeon_NNS_G3dModelReset();
+        return 3;
+    }
+
+    renderObject.resMdl = (NNSG3dResMdl *)(uintptr_t)1u;
+    NNS_G3dRenderObjInit(&renderObject, NULL);
+    if (renderObject.resMdl != NULL) {
+        Arkeon_NNS_G3dModelReset();
+        return 4;
+    }
+
+    NNS_G3dDraw(&renderObject);
+    if (Arkeon_NNS_G3dLiveModelResourceCount() != 0u
+        || Arkeon_NNS_G3dModelFailureCount() != 4u) {
+        Arkeon_NNS_G3dModelReset();
+        return 5;
+    }
+
+    Arkeon_NNS_G3dModelReset();
+    return 0;
+}
