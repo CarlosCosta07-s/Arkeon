@@ -22,6 +22,20 @@ typedef struct ArkeonNnsG3dGlobalState {
     VecFx32 camera_position;
     VecFx32 camera_up;
     VecFx32 camera_target;
+    fx16 light_vectors[4][3];
+    u16 light_colors[4];
+    u16 material_diffuse;
+    u16 material_ambient;
+    u16 material_specular;
+    u16 material_emission;
+    u32 use_vertex_color;
+    u32 use_shininess;
+    s32 polygon_light_mask;
+    s32 polygon_mode;
+    s32 polygon_cull_mode;
+    s32 polygon_id;
+    s32 polygon_alpha;
+    s32 polygon_misc;
     u32 projection_kind;
     u32 generation;
     u32 initialized;
@@ -286,6 +300,115 @@ void NNS_G3dGlbOrtho(
 
     sNnsGlobalState.projection_kind = ARKEON_NNS_PROJECTION_ORTHOGRAPHIC;
     sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbLightVector(GXLightId light, fx16 x, fx16 y, fx16 z)
+{
+    if ((u32)light >= 4u) {
+        return;
+    }
+    ensure_initialized();
+    sNnsGlobalState.light_vectors[(u32)light][0] = x;
+    sNnsGlobalState.light_vectors[(u32)light][1] = y;
+    sNnsGlobalState.light_vectors[(u32)light][2] = z;
+    sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbLightColor(GXLightId light, GXRgb color)
+{
+    if ((u32)light >= 4u) {
+        return;
+    }
+    ensure_initialized();
+    sNnsGlobalState.light_colors[(u32)light] = (u16)color & 0x7FFFu;
+    sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbMaterialColorDiffAmb(
+    GXRgb diffuse,
+    GXRgb ambient,
+    BOOL useVertexColor)
+{
+    ensure_initialized();
+    sNnsGlobalState.material_diffuse = (u16)diffuse & 0x7FFFu;
+    sNnsGlobalState.material_ambient = (u16)ambient & 0x7FFFu;
+    sNnsGlobalState.use_vertex_color = useVertexColor != FALSE;
+    sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbMaterialColorSpecEmi(
+    GXRgb specular,
+    GXRgb emission,
+    BOOL useShininess)
+{
+    ensure_initialized();
+    sNnsGlobalState.material_specular = (u16)specular & 0x7FFFu;
+    sNnsGlobalState.material_emission = (u16)emission & 0x7FFFu;
+    sNnsGlobalState.use_shininess = useShininess != FALSE;
+    sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbPolygonAttr(
+    int light,
+    GXPolygonMode polygonMode,
+    GXCull cullMode,
+    int polygonID,
+    int alpha,
+    int misc)
+{
+    ensure_initialized();
+    sNnsGlobalState.polygon_light_mask = light;
+    sNnsGlobalState.polygon_mode = (s32)polygonMode;
+    sNnsGlobalState.polygon_cull_mode = (s32)cullMode;
+    sNnsGlobalState.polygon_id = polygonID;
+    sNnsGlobalState.polygon_alpha = alpha;
+    sNnsGlobalState.polygon_misc = misc;
+    sNnsGlobalState.generation++;
+}
+
+int Arkeon_NNS_G3dGlbGetLightingState(
+    fx16 lightVectors[12],
+    u16 lightColors[4],
+    u16 materialColors[4],
+    u32 materialFlags[2],
+    s32 polygonState[6],
+    u32 *generation)
+{
+    u32 index;
+    ensure_initialized();
+
+    if (lightVectors != NULL) {
+        for (index = 0; index < 4; index++) {
+            lightVectors[index * 3u] = sNnsGlobalState.light_vectors[index][0];
+            lightVectors[index * 3u + 1u] = sNnsGlobalState.light_vectors[index][1];
+            lightVectors[index * 3u + 2u] = sNnsGlobalState.light_vectors[index][2];
+        }
+    }
+    if (lightColors != NULL) {
+        memcpy(lightColors, sNnsGlobalState.light_colors, sizeof(sNnsGlobalState.light_colors));
+    }
+    if (materialColors != NULL) {
+        materialColors[0] = sNnsGlobalState.material_diffuse;
+        materialColors[1] = sNnsGlobalState.material_ambient;
+        materialColors[2] = sNnsGlobalState.material_specular;
+        materialColors[3] = sNnsGlobalState.material_emission;
+    }
+    if (materialFlags != NULL) {
+        materialFlags[0] = sNnsGlobalState.use_vertex_color;
+        materialFlags[1] = sNnsGlobalState.use_shininess;
+    }
+    if (polygonState != NULL) {
+        polygonState[0] = sNnsGlobalState.polygon_light_mask;
+        polygonState[1] = sNnsGlobalState.polygon_mode;
+        polygonState[2] = sNnsGlobalState.polygon_cull_mode;
+        polygonState[3] = sNnsGlobalState.polygon_id;
+        polygonState[4] = sNnsGlobalState.polygon_alpha;
+        polygonState[5] = sNnsGlobalState.polygon_misc;
+    }
+    if (generation != NULL) {
+        *generation = sNnsGlobalState.generation;
+    }
+    return 0;
 }
 
 int Arkeon_NNS_G3dGlbGetState(

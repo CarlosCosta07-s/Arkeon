@@ -49,3 +49,21 @@ fn original_nns_g3d_camera_and_projection_apis_update_global_state() {
     assert_eq!(state.projection_matrix[5], 1 << 12);
     assert_eq!(state.view_matrix[14], -2 * (1 << 12));
 }
+
+
+#[test]
+fn original_nns_g3d_lighting_and_material_apis_preserve_parameters() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the test probe writes only NNS process-global scene state and
+    // reads it back through fixed-size stack buffers.
+    let status = unsafe { Arkeon_Pokeplatinum_NnsG3dAbiProbe() };
+    assert_eq!(status, 0, "NNS G3D lighting ABI probe failed at stage {status}");
+
+    let lighting = crate::nns_g3d_global::global_lighting_state();
+    assert_eq!(lighting.light_vectors[1], [0x0100, -0x0200, 0x0300]);
+    assert_eq!(lighting.light_colors[1], 1 | (2 << 5) | (3 << 10));
+    assert_eq!(lighting.material_flags, [true, true]);
+    assert_eq!(lighting.polygon_state, [0x0B, 0, 2, 13, 31, 1 << 15]);
+}

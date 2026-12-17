@@ -121,5 +121,38 @@ int Arkeon_Pokeplatinum_NnsG3dAbiProbe(void)
         return 6;
     }
 
+    NNS_G3dGlbLightVector(GX_LIGHTID_1, 0x0100, -0x0200, 0x0300);
+    NNS_G3dGlbLightColor(GX_LIGHTID_1, GX_RGB(1, 2, 3));
+    NNS_G3dGlbMaterialColorDiffAmb(GX_RGB(4, 5, 6), GX_RGB(7, 8, 9), TRUE);
+    NNS_G3dGlbMaterialColorSpecEmi(GX_RGB(10, 11, 12), GX_RGB(13, 14, 15), TRUE);
+    NNS_G3dGlbPolygonAttr(
+        0x0B, GX_POLYGONMODE_MODULATE, GX_CULL_BACK, 13, 31,
+        GX_POLYGON_ATTR_MISC_FOG);
+    {
+        fx16 vectors[12];
+        u16 colors[4];
+        u16 material[4];
+        u32 flags[2];
+        s32 polygon[6];
+        u32 lightingGeneration = 0;
+        if (Arkeon_NNS_G3dGlbGetLightingState(
+                vectors, colors, material, flags, polygon, &lightingGeneration) != 0) {
+            return 7;
+        }
+        if (vectors[3] != 0x0100 || vectors[4] != -0x0200 || vectors[5] != 0x0300
+            || colors[1] != GX_RGB(1, 2, 3)
+            || material[0] != GX_RGB(4, 5, 6)
+            || material[1] != GX_RGB(7, 8, 9)
+            || material[2] != GX_RGB(10, 11, 12)
+            || material[3] != GX_RGB(13, 14, 15)
+            || flags[0] != TRUE || flags[1] != TRUE
+            || polygon[0] != 0x0B || polygon[1] != GX_POLYGONMODE_MODULATE
+            || polygon[2] != GX_CULL_BACK || polygon[3] != 13
+            || polygon[4] != 31 || polygon[5] != GX_POLYGON_ATTR_MISC_FOG
+            || lightingGeneration <= generation) {
+            return 8;
+        }
+    }
+
     return 0;
 }

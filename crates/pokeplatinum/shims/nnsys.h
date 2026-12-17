@@ -273,6 +273,14 @@ void NNS_G3dGlbOrtho(
 
 /* Arkeon-owned snapshot/reset bridge for the host NNS G3D global state. */
 void Arkeon_NNS_G3dGlbReset(void);
+int Arkeon_NNS_G3dGlbGetLightingState(
+    fx16 lightVectors[12],
+    u16 lightColors[4],
+    u16 materialColors[4],
+    u32 materialFlags[2],
+    s32 polygonState[6],
+    u32 *generation
+);
 int Arkeon_NNS_G3dGlbGetState(
     fx32 viewMatrix[16],
     fx32 projectionMatrix[16],

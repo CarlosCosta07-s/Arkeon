@@ -12,6 +12,23 @@ pub enum NnsG3dProjection {
     Orthographic = 2,
 }
 
+/// Snapshot de luzes, material e atributos de polígono geridos pela NNS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NnsG3dLightingState {
+    /// Quatro vetores de luz em fx16, na ordem X/Y/Z de cada luz.
+    pub light_vectors: [[i16; 3]; 4],
+    /// Quatro cores de luz em BGR555.
+    pub light_colors: [u16; 4],
+    /// Cores diffuse, ambient, specular e emission em BGR555.
+    pub material_colors: [u16; 4],
+    /// Flags use_vertex_color e use_shininess, respectivamente.
+    pub material_flags: [bool; 2],
+    /// Parâmetros originais: light mask, mode, cull, polygon ID, alpha e misc.
+    pub polygon_state: [i32; 6],
+    /// Geração do estado global quando o snapshot foi capturado.
+    pub generation: u32,
+}
+
 /// Snapshot das matrizes e dos vetores de câmera geridos pelo NitroSystem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NnsG3dGlobalState {
@@ -35,6 +52,14 @@ pub struct NnsG3dGlobalState {
 mod ffi {
     unsafe extern "C" {
         fn Arkeon_NNS_G3dGlbReset();
+        fn Arkeon_NNS_G3dGlbGetLightingState(
+            light_vectors: *mut i16,
+            light_colors: *mut u16,
+            material_colors: *mut u16,
+            material_flags: *mut u32,
+            polygon_state: *mut i32,
+            generation: *mut u32,
+        ) -> i32;
         fn Arkeon_NNS_G3dGlbGetState(
             view_matrix: *mut i32,
             projection_matrix: *mut i32,
@@ -49,6 +74,42 @@ mod ffi {
     pub(super) fn reset() {
         // SAFETY: o reset modifica apenas o estado global do adaptador NNS G3D.
         unsafe { Arkeon_NNS_G3dGlbReset() };
+    }
+
+    pub(super) fn read_lighting() -> super::NnsG3dLightingState {
+        let mut light_vectors = [0_i16; 12];
+        let mut light_colors = [0_u16; 4];
+        let mut material_colors = [0_u16; 4];
+        let mut material_flags = [0_u32; 2];
+        let mut polygon_state = [0_i32; 6];
+        let mut generation = 0_u32;
+
+        // SAFETY: os arrays têm os comprimentos exatos do ABI do snapshot C.
+        let status = unsafe {
+            Arkeon_NNS_G3dGlbGetLightingState(
+                light_vectors.as_mut_ptr(),
+                light_colors.as_mut_ptr(),
+                material_colors.as_mut_ptr(),
+                material_flags.as_mut_ptr(),
+                polygon_state.as_mut_ptr(),
+                &mut generation,
+            )
+        };
+        assert_eq!(status, 0, "NNS G3D lighting-state read failed");
+
+        let mut vectors = [[0_i16; 3]; 4];
+        for index in 0..4 {
+            vectors[index].copy_from_slice(&light_vectors[index * 3..index * 3 + 3]);
+        }
+
+        super::NnsG3dLightingState {
+            light_vectors: vectors,
+            light_colors,
+            material_colors,
+            material_flags: [material_flags[0] != 0, material_flags[1] != 0],
+            polygon_state,
+            generation,
+        }
     }
 
     pub(super) fn read() -> super::NnsG3dGlobalState {
@@ -100,4 +161,11 @@ pub fn reset_global_state() {
 #[must_use]
 pub fn global_state() -> NnsG3dGlobalState {
     ffi::read()
+}
+
+
+/// Lê um snapshot das quatro luzes, material e atributos do polígono.
+#[must_use]
+pub fn global_lighting_state() -> NnsG3dLightingState {
+    ffi::read_lighting()
 }
