@@ -244,6 +244,7 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
     u32 index;
     int status = 0;
     ArkeonNnsG3dGeometryCommandSink previousSink;
+    int previousSinkAvailable;
     static const u32 nonTrailingEmptySlot[] = {
         0x00200010u, /* MTX_MODE, empty slot, COLOR, empty slot: invalid packing */
         0u
@@ -261,6 +262,7 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
 
     Arkeon_NNS_G3dGlbReset();
     previousSink = Arkeon_NNS_G3dGeExchangeCommandSink(capture_nns_g3d_command);
+    previousSinkAvailable = previousSink != NULL;
     reset_nns_g3d_capture();
 
     rotation._01 = -FX32_ONE;
@@ -404,5 +406,9 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
 cleanup:
     sNnsG3dCaptureCount = 0;
     (void)Arkeon_NNS_G3dGeExchangeCommandSink(previousSink);
+    if (status == 0
+        && ((NNS_G3dGeIsImmOK() != FALSE) != previousSinkAvailable)) {
+        status = 15;
+    }
     return status;
 }
