@@ -81,8 +81,13 @@ dependencies = [
 name = "arkeon-ds-services"
 version = "0.1.0"
 dependencies = [
+ "arkeon-heap-observer",
  "cc",
 ]
+
+[[package]]
+name = "arkeon-heap-observer"
+version = "0.1.0"
 
 [[package]]
 name = "arkeon-engine"
@@ -133,8 +138,8 @@ version = "0.1.0"
 dependencies = [
  "arkeon-cartridge",
  "arkeon-ds-sdk-compat",
- "arkeon-ds-services",
  "arkeon-eidos-native",
+ "arkeon-heap-observer",
  "cc",
  "getrandom",
 ]
