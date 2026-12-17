@@ -1,7 +1,7 @@
 //! Estado global NitroSystem G3D mantido pelas APIs NNS usadas pela câmera Platinum.
 
 /// Callback host que encaminha um comando NNS para as portas GX da sessão guest.
-pub type NnsG3dGeometryCommandSink = extern "C" fn(u8, u32, core::ffi::c_int) -> core::ffi::c_int;
+pub type NnsG3dGeometryCommandSink = unsafe extern "C" fn(u8, *const u32, u32) -> core::ffi::c_int;
 
 /// Tipo de projeção atualmente armazenado pelo NNS G3D global state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +62,9 @@ mod ffi {
         fn NNS_G3dGePushMtx();
         fn NNS_G3dGePopMtx(count: core::ffi::c_int);
         fn NNS_G3dGeFlushBuffer();
+        fn NNS_G3dGlbFlushP();
+        fn NNS_G3dGlbFlushVP();
+        fn NNS_G3dGlbFlushWVP();
         fn Arkeon_NNS_G3dGlbGetLightingState(
             light_vectors: *mut i16,
             light_colors: *mut u16,
@@ -102,8 +105,23 @@ mod ffi {
     }
 
     pub(super) fn flush_geometry_buffer() {
-        // SAFETY: o adaptador usa comandos imediatos e não mantém buffer NNS assíncrono.
+        // SAFETY: o adaptador não tem SendDL nem buffer NNS adiado configurado.
         unsafe { NNS_G3dGeFlushBuffer() };
+    }
+
+    pub(super) fn flush_projection() {
+        // SAFETY: NNS envia o estado P atual para a FIFO GX guest.
+        unsafe { NNS_G3dGlbFlushP() };
+    }
+
+    pub(super) fn flush_view_projection() {
+        // SAFETY: NNS envia o estado VP atual para a FIFO GX guest.
+        unsafe { NNS_G3dGlbFlushVP() };
+    }
+
+    pub(super) fn flush_world_view_projection() {
+        // SAFETY: o caminho atual usa transformada de modelo identidade.
+        unsafe { NNS_G3dGlbFlushWVP() };
     }
 
     pub(super) fn reset() {
@@ -211,6 +229,21 @@ pub fn pop_matrix(count: core::ffi::c_int) {
 /// Sincroniza a API NNS de geometria; os comandos implementados já são imediatos.
 pub fn flush_geometry_buffer() {
     ffi::flush_geometry_buffer();
+}
+
+/// Envia a matriz de projeção e o estado de câmera para a Geometry Engine.
+pub fn flush_projection() {
+    ffi::flush_projection();
+}
+
+/// Envia V*P e a matriz de modelo atual para a Geometry Engine.
+pub fn flush_view_projection() {
+    ffi::flush_view_projection();
+}
+
+/// Envia W*V*P; a matriz W permanece identidade nesta etapa.
+pub fn flush_world_view_projection() {
+    ffi::flush_world_view_projection();
 }
 
 /// Restaura as matrizes de view/projeção para identidade no reset da sessão.

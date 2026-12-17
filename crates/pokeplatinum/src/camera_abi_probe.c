@@ -156,3 +156,30 @@ int Arkeon_Pokeplatinum_NnsG3dAbiProbe(void)
 
     return 0;
 }
+
+
+/* Exercise NNS global flush operations against the active host GX command sink. */
+int Arkeon_Pokeplatinum_NnsG3dFlushVPProbe(void)
+{
+    VecFx32 eye = { 0, 0, 2 * FX32_ONE };
+    VecFx32 up = { 0, FX32_ONE, 0 };
+    VecFx32 target = { 0, 0, 0 };
+
+    Arkeon_NNS_G3dGlbReset();
+    NNS_G3dGlbLookAt(&eye, &up, &target);
+    NNS_G3dGlbOrtho(
+        FX32_ONE, -FX32_ONE, -FX32_ONE, FX32_ONE,
+        FX32_ONE, 10 * FX32_ONE);
+    NNS_G3dGlbSetViewPort(3, 4, 200, 150);
+    NNS_G3dGlbLightVector(GX_LIGHTID_0, 0x0FFF, -0x0800, 0x0400);
+    NNS_G3dGlbLightColor(GX_LIGHTID_0, GX_RGB(1, 2, 3));
+    NNS_G3dGlbMaterialColorDiffAmb(GX_RGB(4, 5, 6), GX_RGB(7, 8, 9), TRUE);
+    NNS_G3dGlbMaterialColorSpecEmi(GX_RGB(10, 11, 12), GX_RGB(13, 14, 15), TRUE);
+    NNS_G3dGlbPolygonAttr(
+        0x0B, GX_POLYGONMODE_MODULATE, GX_CULL_BACK, 13, 31,
+        GX_POLYGON_ATTR_MISC_FOG);
+    NNS_G3dGlbFlushVP();
+    NNS_G3dGeFlushBuffer();
+
+    return Arkeon_NNS_G3dGeFailureCount() == 0 ? 0 : 1;
+}

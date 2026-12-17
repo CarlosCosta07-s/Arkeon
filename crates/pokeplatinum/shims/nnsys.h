@@ -247,9 +247,16 @@ void NNS_G3dMdlUseMdlAlpha(NNSG3dResMdl *model);
 void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model);
 void NNS_G3dGlbLightVector(GXLightId light, fx16 x, fx16 y, fx16 z);
 void NNS_G3dGlbLightColor(GXLightId light, GXRgb color);
+void NNS_G3dGeBufferOP_N(u32 opcode, const u32 *parameters, u32 parameterCount);
 void NNS_G3dGePushMtx(void);
 void NNS_G3dGePopMtx(int count);
 void NNS_G3dGeFlushBuffer(void);
+void NNS_G3dGlbFlush(void);
+void NNS_G3dGlbFlushP(void);
+void NNS_G3dGlbFlushVP(void);
+void NNS_G3dGlbFlushWVP(void);
+void NNS_G3dGlbSetViewPort(int x1, int y1, int x2, int y2);
+u32 Arkeon_NNS_G3dGeFailureCount(void);
 void NNS_G3dGlbLookAt(
     const VecFx32 *cameraPosition,
     const VecFx32 *cameraUp,

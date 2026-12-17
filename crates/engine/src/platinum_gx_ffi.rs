@@ -98,11 +98,12 @@ pub(crate) fn ensure_nns_geometry_command_sink() -> bool {
     })
 }
 
-/// Encaminha um opcode NNS para a porta indireta correspondente da FIFO GX guest.
-pub extern "C" fn submit_nns_g3d_geometry_command(
+/// Encaminha um comando NNS completo para a porta indireta correspondente da FIFO GX guest.
+#[allow(unsafe_code)]
+pub unsafe extern "C" fn submit_nns_g3d_geometry_command(
     opcode: u8,
-    parameter: u32,
-    has_parameter: core::ffi::c_int,
+    parameters: *const u32,
+    parameter_count: u32,
 ) -> core::ffi::c_int {
     let Some(expected_parameters) =
         arkeon_ds_services::geometry_fifo::gx_opcode_parameter_count(opcode)
@@ -110,7 +111,12 @@ pub extern "C" fn submit_nns_g3d_geometry_command(
         record_failure();
         return -1;
     };
-    if !(0..=1).contains(&has_parameter) || expected_parameters != has_parameter as u8 {
+    if parameter_count > 32
+        || parameter_count != u32::from(expected_parameters)
+        || (parameter_count != 0
+            && (parameters.is_null()
+                || !(parameters as usize).is_multiple_of(core::mem::align_of::<u32>())))
+    {
         record_failure();
         return -1;
     }
@@ -120,8 +126,24 @@ pub extern "C" fn submit_nns_g3d_geometry_command(
     };
     let address =
         arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE + port_offset * 4;
-    let value = if has_parameter == 0 { 0 } else { parameter };
-    match with_active_session_mut(|session| write_u32(session, address, value)) {
+    let parameter_slice: &[u32] = if parameter_count == 0 {
+        &[]
+    } else {
+        // SAFETY: o C envia um array alinhado e válido durante a chamada síncrona.
+        unsafe { core::slice::from_raw_parts(parameters, parameter_count as usize) }
+    };
+    let result = with_active_session_mut(|session| {
+        if parameter_slice.is_empty() {
+            return write_u32(session, address, 0);
+        }
+        for parameter in parameter_slice {
+            if !write_u32(session, address, *parameter) {
+                return false;
+            }
+        }
+        true
+    });
+    match result {
         Some(true) => 0,
         Some(false) | None => {
             record_failure();
@@ -469,6 +491,11 @@ mod tests {
     };
     use crate::platinum_boot_ffi::{bind_platinum_boot_api, with_active_session_mut};
 
+    #[allow(unsafe_code)]
+    unsafe extern "C" {
+        fn Arkeon_Pokeplatinum_NnsG3dFlushVPProbe() -> i32;
+    }
+
     #[test]
     fn gx_interrupt_enable_apis_return_previous_bits_and_preserve_dispstat() {
         let mut session = GuestMemorySession::new(4096, 4096);
@@ -673,6 +700,69 @@ mod tests {
                 .is_none()
         );
         assert_eq!(gx_api_failure_count(), failures_before);
+        assert_eq!(
+            arkeon_pokeplatinum::nns_g3d_global::geometry_command_failure_count(),
+            nns_failures_before
+        );
+    }
+
+    #[test]
+    fn nns_global_flush_vp_submits_ordered_matrix_and_scene_state_commands() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let gx_failures_before = gx_api_failure_count();
+        let nns_failures_before =
+            arkeon_pokeplatinum::nns_g3d_global::geometry_command_failure_count();
+
+        // SAFETY: a fixture usa somente dados de stack e o binding GX guest ativo.
+        let status = unsafe { Arkeon_Pokeplatinum_NnsG3dFlushVPProbe() };
+        assert_eq!(status, 0, "NNS global flush probe failed at stage {status}");
+
+        let entries = with_active_session_mut(|active| {
+            let mut entries = Vec::new();
+            while let Some(entry) = active.take_geometry_fifo_pipe_entry() {
+                entries.push(entry);
+            }
+            entries
+        })
+        .expect("binding GX guest deve permanecer ativo");
+        assert_eq!(entries.len(), 31);
+
+        assert_eq!((entries[0].opcode, entries[0].parameter), (0x10, 0));
+        assert!(entries[1..17].iter().all(|entry| entry.opcode == 0x16));
+        assert_eq!((entries[17].opcode, entries[17].parameter), (0x10, 2));
+        assert_eq!((entries[18].opcode, entries[18].parameter), (0x15, 0));
+        assert_eq!((entries[19].opcode, entries[19].parameter), (0x60, 0x96C8_0403));
+
+        let packed_light = 511_u32 | (768_u32 << 10) | (128_u32 << 20);
+        assert_eq!((entries[20].opcode, entries[20].parameter), (0x32, packed_light));
+        assert_eq!((entries[21].opcode, entries[21].parameter), (0x32, 0));
+        assert_eq!((entries[22].opcode, entries[22].parameter), (0x32, 0));
+        assert_eq!((entries[23].opcode, entries[23].parameter), (0x32, 0));
+        assert_eq!(
+            (entries[24].opcode, entries[24].parameter),
+            (0x33, 1 | (2 << 5) | (3 << 10))
+        );
+        for entry in &entries[25..28] {
+            assert_eq!((entry.opcode, entry.parameter), (0x33, 0));
+        }
+        let rgb = |r: u32, g: u32, b: u32| r | (g << 5) | (b << 10);
+        assert_eq!(
+            (entries[28].opcode, entries[28].parameter),
+            (0x30, rgb(4, 5, 6) | (1 << 15) | (rgb(7, 8, 9) << 16))
+        );
+        assert_eq!(
+            (entries[29].opcode, entries[29].parameter),
+            (0x31, rgb(10, 11, 12) | (1 << 15) | (rgb(13, 14, 15) << 16))
+        );
+        assert_eq!(
+            (entries[30].opcode, entries[30].parameter),
+            (0x29, 0x0B | (2 << 6) | (31 << 16) | (13 << 24) | (1 << 15))
+        );
+        assert_eq!(gx_api_failure_count(), gx_failures_before);
         assert_eq!(
             arkeon_pokeplatinum::nns_g3d_global::geometry_command_failure_count(),
             nns_failures_before
