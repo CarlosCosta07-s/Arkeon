@@ -124,3 +124,10 @@ O comando `--run-init-system` agora inicia o pump sobre o scheduler e a fila IRQ
 O engine expõe `GameRuntime::with_platinum_guest_memory_mut`: o consumidor host recebe acesso mutável exclusivo à `GuestMemorySession` retida pelo runtime durante uma closure curta. No `arkeon-platform-host`, `PlatinumIdleFrameCallbacks` usa essa fronteira para drenar GX, chamar `PlatinumFrameHostSession::render_configured` ou `render_configured_and_submit` e, opcionalmente, publicar RGBA pelo `HostRenderHandle`. A cena e o orçamento GX vêm de um `PlatinumFrameHostRequest` fornecido pelo frontend; o adaptador não supõe que `InitApplication` tenha escolhido Field/Battle e não inventa gameplay.
 
 **Estado:** a ponte de render está compilada em princípio/testada pela CI; ainda falta instanciá-la no `window_host` com o mesmo runtime, configurar entrada e conectar a evolução da cena ao loop Nitro original. Ela não executa `NitroMain` nem comprova pixels de Platinum no frontend.
+
+
+## Incremento de 17/12/2026 — câmera original de Platinum
+
+O build host passa a compilar `src/camera.c` da revisão fixada de `pret/pokeplatinum`. Isso acrescenta os providers originais `Camera_*` ao arquivo nativo, usados pelo overlay de abertura/título. Uma fixture C chamada pelo teste Rust exercita a ABI e o comportamento de cópia da estrutura, vetores de posição/alvo, FOV, distância, ângulo e associação/liberação de alvo.
+
+Este incremento não conclui o pipeline 3D: os cálculos de view/projection da câmera ainda dependem dos providers NNS G3D e de primitivas matemáticas/vetoriais que precisam ser fechados e testados em conjunto. `game_opening` continua sem registro no loader nativo; nenhum stub foi adicionado e `NitroMain` ainda não é executado pelo frontend.

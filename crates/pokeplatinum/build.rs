@@ -6877,9 +6877,11 @@ fn main() {
         upstream_source_dir.join("tv_segment.c"),
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
+        upstream_source_dir.join("camera.c"),
         upstream_source_dir.join("gx_layers.c"),
         upstream_source_dir.join("bg_window.c"),
         upstream_include_dir.join("gx_layers.h"),
+        upstream_include_dir.join("camera.h"),
         upstream_include_dir.join("constants/graphics.h"),
         upstream_source_dir.join("applications/title_screen.c"),
         upstream_root.join("res/graphics/title_screen/titledemo.order"),
@@ -8045,6 +8047,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // until the title/opening application roots pull its services in.
         .file(&bg_window_host_source)
         // Original title-screen application callback and templates.
+        // Original Platinum camera state and view/projection calculations.
+        // Its data API is ABI-tested; NNS G3D matrix providers remain a separate blocker.
+        .file("src/camera_upstream.c")
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // All five C translation units in Platinum's game_opening (ov77)
@@ -8060,6 +8065,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/game_overlay_upstream.c")
         .file("src/nitro_fs_overlay.c")
         .file("src/native_overlay_modules.c")
+        .file("src/camera_abi_probe.c")
         .file("src/narc_upstream.c")
         .file("src/message_upstream.c")
         .file("src/rtc_upstream.c")

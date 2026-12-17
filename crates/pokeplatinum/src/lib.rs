@@ -15,6 +15,9 @@ pub mod machine_reset;
 pub mod nitro_overlay;
 #[cfg(test)]
 mod nitro_overlay_tests;
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod camera_abi_tests;
 pub mod overlay_catalog;
 #[allow(unsafe_code)]
 pub mod pc_boxes_session;
