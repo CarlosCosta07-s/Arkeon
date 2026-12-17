@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn 3d_texture_upload_ffi_rejects_unmapped_views_and_writes_mapped_banks() {
+    fn three_d_texture_upload_ffi_rejects_unmapped_views_and_writes_mapped_banks() {
         use super::{
             g3d_texture_vram_range_mapped, g3d_texture_vram_write, gx_set_bank_for_tex,
         };
@@ -770,7 +770,7 @@ mod tests {
     }
 
     #[test]
-    fn 3d_texture_palette_upload_ffi_uses_only_the_palette_view() {
+    fn three_d_texture_palette_upload_ffi_uses_only_the_palette_view() {
         use super::{
             g3d_texture_palette_vram_range_mapped, g3d_texture_palette_vram_write,
             gx_set_bank_for_tex_pltt,
