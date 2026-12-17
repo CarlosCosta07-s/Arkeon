@@ -212,13 +212,14 @@ typedef struct NNSG2dScreenData NNSG2dScreenData;
 typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
 
 /*
- * Parse-only storage placeholder for an NNS render object embedded in the
- * transient Billboard type. No SaveTable persisted structure stores a
- * Billboard/NNS render object; this type must never be used in ABI/layout
- * measurements or runtime code.
+ * Host-side transient adapter for the original NNS render-object callsites.
+ * This is deliberately not advertised as the Nintendo DS NitroSystem wire
+ * layout: the host recompiles the original C sources, and the only public
+ * field currently consumed outside the NNS implementation is resMdl (for
+ * Easy3D_DrawRenderObjSimple). It is not stored in SaveTable data.
  */
 typedef struct NNSG3dRenderObj {
-    uint32_t save_probe_placeholder;
+    NNSG3dResMdl *resMdl;
 } NNSG3dRenderObj;
 
 /*
@@ -320,6 +321,8 @@ int Arkeon_NNS_G3dGlbGetState(
 NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header);
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index);
 void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model);
+void NNS_G3dDraw(NNSG3dRenderObj *renderObject);
+void NNS_G3dDraw1Mat1Shp(NNSG3dResMdl *model, u32 materialIndex, u32 shapeIndex);
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model);
 void NNS_G3dMdlUseGlbAmb(NNSG3dResMdl *model);
 void NNS_G3dMdlUseGlbSpec(NNSG3dResMdl *model);
