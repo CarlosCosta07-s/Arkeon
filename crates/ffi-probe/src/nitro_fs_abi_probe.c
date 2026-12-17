@@ -22,7 +22,7 @@ int32_t arkeon_nitro_fs_abi_probe(void)
     uint8_t output[4] = {0};
     uint8_t tail[2] = {0};
     const char path[] = "a.b";
-    const uint32_t table_size = FS_GetTableSize();
+    uint32_t table_size;
 
     if (FS_IsAvailable() != 0) {
         return -1;
@@ -33,6 +33,7 @@ int32_t arkeon_nitro_fs_abi_probe(void)
         return -2;
     }
 
+    table_size = FS_GetTableSize();
     if (table_size == 0 || table_size > sizeof(table_memory)) {
         return -3;
     }
