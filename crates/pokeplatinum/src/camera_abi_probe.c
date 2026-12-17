@@ -300,7 +300,8 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
         FX32_ONE, -FX32_ONE, -FX32_ONE, FX32_ONE,
         FX32_ONE, 10 * FX32_ONE);
 
-    NNS_G3dGlbFlushP();
+    /* game_opening calls the public default global flush entry point. */
+    NNS_G3dGlbFlush();
     NNS_G3dGeFlushBuffer();
     if (!captured_command_is(0, 0x10u, 1u)
         || sNnsG3dCaptured[0][2] != 0u
