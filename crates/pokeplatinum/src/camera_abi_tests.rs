@@ -71,7 +71,6 @@ fn original_nns_g3d_lighting_and_material_apis_preserve_parameters() {
     assert_eq!(lighting.polygon_state, [0x0B, 0, 2, 13, 31, 1 << 15]);
 }
 
-
 #[test]
 fn original_nns_g3d_model_matrices_and_send_dl_preserve_gx_order() {
     let _guard = CAMERA_NNS_TEST_LOCK
