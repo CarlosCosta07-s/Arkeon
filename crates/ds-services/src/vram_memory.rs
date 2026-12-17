@@ -349,6 +349,39 @@ impl DsVramMemory {
         true
     }
 
+    /// Informa se todos os bytes do intervalo pertencem a bancos mapeados
+    /// para a vista solicitada. Intervalos vazios não representam uma alocação.
+    #[must_use]
+    pub fn is_view_range_mapped(&self, view: DsVramView, offset: usize, length: usize) -> bool {
+        if length == 0 || !view_range_is_valid(view, offset, length) {
+            return false;
+        }
+        let Some(end) = offset.checked_add(length) else {
+            return false;
+        };
+        let first_page = offset / VRAM_VIEW_PAGE_SIZE;
+        let last_page = (end - 1) / VRAM_VIEW_PAGE_SIZE;
+        self.views[view as usize]
+            .get(first_page..=last_page)
+            .is_some_and(|pages| pages.iter().all(Option::is_some))
+    }
+
+    /// Escreve apenas quando todo o intervalo está fisicamente mapeado.
+    ///
+    /// Diferente de `write_view`, esta função nunca aceita uma escrita que
+    /// atravessaria páginas desconectadas da vista 3D/ARM7.
+    pub fn write_view_mapped(
+        &mut self,
+        view: DsVramView,
+        offset: usize,
+        input: &[u8],
+    ) -> bool {
+        if !self.is_view_range_mapped(view, offset, input.len()) {
+            return false;
+        }
+        self.write_view(view, offset, input)
+    }
+
     /// Resolve um intervalo da janela CPU VRAM pelo mapa atual de páginas.
     ///
     /// O acesso só recebe ponteiro quando todas as páginas solicitadas estão
@@ -834,6 +867,48 @@ mod tests {
             [0, 0x81, 0, 0, 0, 0, 0, 0, 0]
         );
         assert!(!memory.set_lcdc_bank_mask(0x0200));
+    }
+
+    #[test]
+    fn strict_texture_view_writes_require_every_page_to_be_mapped() {
+        let mut memory = DsVramMemory::new();
+        let bytes = [0x11, 0x22, 0x33, 0x44];
+
+        assert!(!memory.is_view_range_mapped(DsVramView::TextureData, 0, bytes.len()));
+        assert!(!memory.write_view_mapped(DsVramView::TextureData, 0, &bytes));
+
+        // Bank A supplies texture slot zero; writes succeed only within that
+        // mapped physical bank and still target the shared VRAM backing.
+        assert!(memory.write_control_bytes(0, &[0x83]));
+        assert!(memory.is_view_range_mapped(DsVramView::TextureData, 0, bytes.len()));
+        assert!(memory.write_view_mapped(DsVramView::TextureData, 0, &bytes));
+        assert_eq!(memory.bank_bytes(0).unwrap()[..4], bytes);
+
+        // Slot one is not mapped. A range spanning into it must be rejected
+        // before any prefix is copied into physical VRAM.
+        assert!(!memory.is_view_range_mapped(
+            DsVramView::TextureData,
+            0x1_FFF0,
+            32
+        ));
+        assert!(!memory.write_view_mapped(
+            DsVramView::TextureData,
+            0x1_FFF0,
+            &[0xA5; 32]
+        ));
+        assert_eq!(memory.bank_bytes(0).unwrap()[0x1_FFF0..0x20000], [0; 16]);
+    }
+
+    #[test]
+    fn strict_texture_palette_writes_follow_bank_e_f_and_g_mapping() {
+        let mut memory = DsVramMemory::new();
+        assert!(memory.write_control_bytes(4, &[0x83])); // E: first 64 KiB.
+        assert!(memory.write_control_bytes(5, &[0x83])); // F: palette segment 0 is already occupied by E.
+        assert!(memory.write_control_bytes(6, &[0x9B])); // G: segment 6.
+        assert!(memory.is_view_range_mapped(DsVramView::TexturePalette, 0, 16));
+        assert!(memory.write_view_mapped(DsVramView::TexturePalette, 0, &[0x5A; 16]));
+        assert_eq!(memory.bank_bytes(4).unwrap()[..16], [0x5A; 16]);
+        assert!(!memory.is_view_range_mapped(DsVramView::TexturePalette, 0x10000, 16));
     }
 
     #[test]
