@@ -370,12 +370,7 @@ impl DsVramMemory {
     ///
     /// Diferente de `write_view`, esta função nunca aceita uma escrita que
     /// atravessaria páginas desconectadas da vista 3D/ARM7.
-    pub fn write_view_mapped(
-        &mut self,
-        view: DsVramView,
-        offset: usize,
-        input: &[u8],
-    ) -> bool {
+    pub fn write_view_mapped(&mut self, view: DsVramView, offset: usize, input: &[u8]) -> bool {
         if !self.is_view_range_mapped(view, offset, input.len()) {
             return false;
         }
@@ -886,16 +881,8 @@ mod tests {
 
         // Slot one is not mapped. A range spanning into it must be rejected
         // before any prefix is copied into physical VRAM.
-        assert!(!memory.is_view_range_mapped(
-            DsVramView::TextureData,
-            0x1_FFF0,
-            32
-        ));
-        assert!(!memory.write_view_mapped(
-            DsVramView::TextureData,
-            0x1_FFF0,
-            &[0xA5; 32]
-        ));
+        assert!(!memory.is_view_range_mapped(DsVramView::TextureData, 0x1_FFF0, 32));
+        assert!(!memory.write_view_mapped(DsVramView::TextureData, 0x1_FFF0, &[0xA5; 32]));
         assert_eq!(memory.bank_bytes(0).unwrap()[0x1_FFF0..0x20000], [0; 16]);
     }
 
