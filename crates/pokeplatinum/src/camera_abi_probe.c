@@ -192,6 +192,13 @@ int Arkeon_Pokeplatinum_NnsG3dFlushVPProbe(void)
 static u32 sNnsG3dCaptured[ARKEON_NNS_G3D_CAPTURE_MAX][ARKEON_NNS_G3D_CAPTURE_WORDS];
 static u32 sNnsG3dCaptureCount;
 
+/* The process-global test capture buffer follows the Platinum machine reset. */
+void Arkeon_NNS_G3dResetProbeCaptureState(void)
+{
+    memset(sNnsG3dCaptured, 0, sizeof(sNnsG3dCaptured));
+    sNnsG3dCaptureCount = 0;
+}
+
 static int capture_nns_g3d_command(u8 opcode, const u32 *parameters, u32 parameterCount)
 {
     u32 index;
