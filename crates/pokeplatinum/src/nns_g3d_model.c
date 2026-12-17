@@ -271,7 +271,8 @@ void NNS_G3dDraw(NNSG3dRenderObj *renderObject)
 void NNS_G3dDraw1Mat1Shp(
     NNSG3dResMdl *model,
     u32 materialIndex,
-    u32 shapeIndex)
+    u32 shapeIndex,
+    BOOL applyNodeMatrix)
 {
     ArkeonNnsG3dResource *resource = find_resource_by_model(model);
     (void)materialIndex;
@@ -279,7 +280,7 @@ void NNS_G3dDraw1Mat1Shp(
         record_model_failure();
         return;
     }
-    draw_model_shape(resource, shapeIndex, 0);
+    draw_model_shape(resource, shapeIndex, applyNodeMatrix != FALSE);
 }
 
 /* These flags are retained per model for later material-state parity work. */
