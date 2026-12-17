@@ -126,7 +126,6 @@ fn nns_tex0_required_sizes_and_key_setters_match_nitro_layout() {
     );
 }
 
-
 #[test]
 fn nns_g3d_get_tex_accepts_standalone_btx0_resources() {
     let _guard = CAMERA_NNS_TEST_LOCK
