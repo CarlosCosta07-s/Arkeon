@@ -88,3 +88,30 @@ O overlay 77 carrega os recursos de abertura de `/demo/title/op_demo.narc`: mode
 **O próximo bloqueio não é outro setter de matriz.** A sequência original exige que `NNS_G3dDraw` percorra o `NNSG3dRenderObj`, o conjunto de modelos, a árvore de nós, os vínculos de material/shape e então encaminhe as display lists. O Arkeon já incorpora o parser NSBMD/NSBTX do Eidos (`third_party/eidos/engine/g3d/nsbmd.c`) e uma ponte Rust/VFS (`crates/renderer/src/eidos_native.rs`, `crates/platform-host/src/eidos_model_host.rs`), mas isso é um caminho de cena/renderização host, não uma implementação automática do ABI de `NNSG3dRenderObj` ou de `NNS_G3dDraw`. A busca no código atual não encontrou esses entry points NNS prontos para os callsites compilados.
 
 A próxima subetapa precisa escolher e implementar uma ponte explícita: compatibilidade de ABI NNS para criação/desenho de RenderObj usando o parser Eidos, ou uma ligação controlada para o pipeline GX existente que percorra os metadados do NSBMD e envie as shapes pela rota `SendDL`. Em ambos os casos, deve respeitar o VFS, o lifecycle dos recursos, o estado de materiais/texturas e a hierarquia dos nós. Até isso existir e ser validado com os membros reais do NARC, `game_opening` não deve ser registrado nem executado.
+
+
+## Primeira ponte NNS de modelo — adaptação Eidos (17/12/2026)
+
+Foi adicionada uma ponte inicial entre os callsites NNS originais de Platinum e o parser NSBMD do Eidos:
+
+- `NNS_G3dGetMdlSet` identifica e devolve o bloco MDL0 original dentro do recurso recebido, preservando o dicionário que o código Platinum consulta.
+- `NNS_G3dGetMdlByIdx` resolve o único modelo do recurso. O overlay de abertura verifica explicitamente que cada membro carregado contém exatamente um modelo; índices diferentes de zero ou conjuntos com mais modelos são recusados.
+- `NNS_G3dRenderObjInit` inicializa o adaptador host transitório `NNSG3dRenderObj`, com `resMdl` apontando para o modelo registrado.
+- `NNS_G3dDraw` percorre as ocorrências shape/node na ordem do render-command stream do Eidos, obtém a matriz world do node, faz push/multiply/pop da pilha GX e envia a display list original pelo `NNS_G3dGeSendDL`.
+- O parser agora conserva o offset/tamanho exatos do stream GX validado de cada shape dentro do seu buffer NSBMD próprio. A API de acesso verifica novamente os limites antes de devolver o span.
+- Sidecars Eidos são associados ao ponteiro do recurso original e liberados pelo observer de `Heap_Free`; o reset de máquina também os descarta.
+
+O adaptador `NNSG3dRenderObj` atual é uma estrutura transitória **host-side** recompilada junto com o código original. Não é declarado como layout NitroSystem ARM9 nem pode ser usado em SaveTable ou dados persistidos. O modelo `NNSG3dResMdl` também é um handle host opaco; o dicionário MDL0 retornado por `GetMdlSet`, por outro lado, aponta para o bloco de recurso original.
+
+### Limites ainda abertos
+
+Esta etapa ainda não equivale à renderização completa de game_opening. Permanecem pendentes:
+
+1. vínculo de material/shape (SBC) e compatibilidade exata de todos os recursos do MDL0;
+2. upload e associação das texturas TEX0, paletas e chaves GFD/VRAM;
+3. aplicação funcional das flags `NNS_G3dMdlUseGlb*`, alpha/polygon ID e estados de material por modelo;
+4. validação da ordem das matrizes de node com modelos reais do NARC e comparação com a cena original;
+5. suporte a outros padrões de coleção/model-set, animações e recursos multi-modelo fora da precondição confirmada pelo overlay 77;
+6. validação no Windows/Android depois que o C NNS adapter estiver compilado em todos os alvos.
+
+O probe novo usa apenas um cabeçalho NSBMD deliberadamente inválido para verificar rejeição segura, `RenderObj` nulo e ausência de sidecars órfãos. Ele **não** é um teste de renderização real de modelo. Até validar os membros reais 100–101, 103–108 e 110–111 e fechar as texturas 102, 109 e 112 de `/demo/title/op_demo.narc`, o overlay 77 permanece sem registro/execução e não há primeiro boot visual.
