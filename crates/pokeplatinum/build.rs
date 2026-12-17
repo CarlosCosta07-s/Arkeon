@@ -6649,8 +6649,11 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     // biblioteca C é um provider real de MI/FX/MTX, mas fica no OUT_DIR do
     // crate dependente e não deve ser contado como indefinido da closure.
     let mut dependency_archives = 0usize;
-    if let Some(target_profile_dir) = out_dir.ancestors().nth(4) {
-        let dependency_build_root = target_profile_dir.join("build");
+    // OUT_DIR is <target>/<profile>/build/<package-hash>/out. The build
+    // directory is therefore two parents above OUT_DIR's parent; walking
+    // from the profile directory and appending "build" would skip every
+    // dependency archive and silently make the audit less complete.
+    if let Some(dependency_build_root) = out_dir.parent().and_then(Path::parent) {
         if let Ok(entries) = fs::read_dir(dependency_build_root) {
             for entry in entries.filter_map(Result::ok) {
                 let name = entry.file_name();
