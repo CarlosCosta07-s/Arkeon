@@ -741,20 +741,21 @@ mod tests {
         );
 
         let packed_light = 511_u32 | (768_u32 << 10) | (128_u32 << 20);
+        let first_light_color = 1 | (2 << 5) | (3 << 10);
         assert_eq!(
             (entries[20].opcode, entries[20].parameter),
             (0x32, packed_light)
         );
-        assert_eq!((entries[21].opcode, entries[21].parameter), (0x32, 0));
-        assert_eq!((entries[22].opcode, entries[22].parameter), (0x32, 0));
-        assert_eq!((entries[23].opcode, entries[23].parameter), (0x32, 0));
         assert_eq!(
-            (entries[24].opcode, entries[24].parameter),
-            (0x33, 1 | (2 << 5) | (3 << 10))
+            (entries[21].opcode, entries[21].parameter),
+            (0x33, first_light_color)
         );
-        for entry in &entries[25..28] {
-            assert_eq!((entry.opcode, entry.parameter), (0x33, 0));
-        }
+        assert_eq!((entries[22].opcode, entries[22].parameter), (0x32, 0));
+        assert_eq!((entries[23].opcode, entries[23].parameter), (0x33, 0));
+        assert_eq!((entries[24].opcode, entries[24].parameter), (0x32, 0));
+        assert_eq!((entries[25].opcode, entries[25].parameter), (0x33, 0));
+        assert_eq!((entries[26].opcode, entries[26].parameter), (0x32, 0));
+        assert_eq!((entries[27].opcode, entries[27].parameter), (0x33, 0));
         let rgb = |r: u32, g: u32, b: u32| r | (g << 5) | (b << 10);
         assert_eq!(
             (entries[28].opcode, entries[28].parameter),
