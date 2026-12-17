@@ -15,11 +15,11 @@ mod camera_abi_tests;
 #[allow(unsafe_code)]
 pub mod dwc_user_data;
 pub mod machine_reset;
-pub mod nns_g3d_global;
 #[allow(unsafe_code)]
 pub mod nitro_overlay;
 #[cfg(test)]
 mod nitro_overlay_tests;
+pub mod nns_g3d_global;
 pub mod overlay_catalog;
 #[allow(unsafe_code)]
 pub mod pc_boxes_session;

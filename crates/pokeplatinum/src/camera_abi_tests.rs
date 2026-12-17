@@ -30,7 +30,6 @@ fn original_camera_globals_return_to_power_on_state() {
     assert_eq!(status, 0, "camera reset probe failed at stage {status}");
 }
 
-
 #[test]
 fn original_nns_g3d_camera_and_projection_apis_update_global_state() {
     let _guard = CAMERA_NNS_TEST_LOCK
