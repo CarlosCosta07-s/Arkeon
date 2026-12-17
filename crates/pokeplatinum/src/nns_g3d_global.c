@@ -195,7 +195,8 @@ void NNS_G3dGeWaitSendDL(void)
 
 BOOL NNS_G3dGeIsImmOK(void)
 {
-    return TRUE;
+    /* No NNS buffer/DMA is active; a live session sink is still required. */
+    return sNnsG3dGeometryCommandSink != NULL ? TRUE : FALSE;
 }
 
 void NNS_G3dGeBufferOP_N(u32 opcode, const u32 *parameters, u32 parameterCount)
