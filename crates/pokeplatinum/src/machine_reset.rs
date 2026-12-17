@@ -65,8 +65,14 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
     ),
     // Sidecars Eidos dos recursos NSBMD são descartados no reset de máquina.
-    ("sArkeonNnsG3dResources", UnitGlobalReset::ClearedByMachineReset),
-    ("sArkeonNnsG3dModelFailures", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sArkeonNnsG3dResources",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sArkeonNnsG3dModelFailures",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // Buffers usados somente pelos probes de SendDL; ambos são BSS de teste.
     ("sNnsG3dCaptured", UnitGlobalReset::ClearedByMachineReset),
     (
