@@ -7557,7 +7557,12 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/hw/ARM9/mmap_global.h");
     println!("cargo:rerun-if-changed=shims/nnsys.h");
     println!("cargo:rerun-if-changed=src/nns_g3d_model.c");
-    println!("cargo:rerun-if-changed={}", workspace_root.join("crates/eidos-native/include/arkeon_eidos_model_api.h").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        workspace_root
+            .join("crates/eidos-native/include/arkeon_eidos_model_api.h")
+            .display()
+    );
     println!("cargo:rerun-if-changed=shims/pokemon.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx.h");
     println!("cargo:rerun-if-changed=shims/nitro/gx/g3.h");
