@@ -33,7 +33,7 @@ O processamento tem duas passagens:
 1. validar o fluxo inteiro antes de emitir o primeiro comando;
 2. decodificar little-endian e encaminhar comandos, na ordem original, pelo mesmo sink de `NNS_G3dGeBufferOP_N`.
 
-Entradas vazias são no-op. Um fluxo não alinhado, nulo com tamanho diferente de zero, excessivamente grande, truncado ou com opcode reservado é rejeitado sem emissão parcial durante a validação. Se o sink falhar durante a segunda passagem, comandos anteriores já encaminhados não podem ser desfeitos; o contador de falhas é incrementado.
+Slots vazios são permitidos somente no fim de cada command word; um opcode não vazio depois de um slot vazio é rejeitado, em conformidade com o parser de FIFO direta de `DsGeometryFifo`. Um fluxo não alinhado, nulo com tamanho diferente de zero, excessivamente grande, truncado ou com opcode reservado também é rejeitado sem emissão parcial durante a validação. Se o sink falhar durante a segunda passagem, comandos anteriores já encaminhados não podem ser desfeitos; o contador de falhas é incrementado.
 
 Este backend é deliberadamente síncrono: `NNS_G3dGeIsSendDLBusy` retorna falso, `NNS_G3dGeWaitSendDL` chama a barreira NNS e `NNS_G3dGeIsImmOK` só retorna verdadeiro quando há um sink de sessão instalado. Não existe DMA real, buffer NNS adiado nem sobreposição entre CPU e DMA nesta etapa.
 
