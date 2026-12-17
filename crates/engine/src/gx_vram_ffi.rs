@@ -778,9 +778,8 @@ mod tests {
             1
         );
         // SAFETY: palette is a live stack array consumed synchronously.
-        let palette_written = unsafe {
-            g3d_texture_palette_vram_write(0, palette.as_ptr(), palette.len() as u32)
-        };
+        let palette_written =
+            unsafe { g3d_texture_palette_vram_write(0, palette.as_ptr(), palette.len() as u32) };
         assert_eq!(palette_written, 1);
 
         let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
