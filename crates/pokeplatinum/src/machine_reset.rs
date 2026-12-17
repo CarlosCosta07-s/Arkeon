@@ -22,6 +22,8 @@ use core::ffi::c_void;
 pub enum UnitGlobalReset {
     /// Zerada por [`reset_unit_globals_for_machine_reset`] (equivale ao BSS).
     ClearedByMachineReset,
+    /// Restaurada ao initializer original por uma rotina explícita de reset.
+    RestoredToInitializerByMachineReset,
     /// Dado inicializado que o código original nunca escreve (tabela constante
     /// declarada sem `const` no upstream); o valor de power-on é o atual.
     NeverWrittenInitializedData,
@@ -37,6 +39,11 @@ pub enum UnitGlobalReset {
 pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // system.c original.
     ("gSystem", UnitGlobalReset::ClearedByMachineReset),
+    // camera.c original: gBufferMode começa em GX_BUFFERMODE_W e é alterado
+    // conforme o tipo de projeção ativo.
+    ("gBufferMode", UnitGlobalReset::RestoredToInitializerByMachineReset),
+    // camera.c original: ponteiro para a câmera ativa, inicialmente NULL.
+    ("sActiveCamera", UnitGlobalReset::ClearedByMachineReset),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
     // Subconjunto original de rtc.c.
     ("sRTCState", UnitGlobalReset::ClearedByMachineReset),
@@ -326,6 +333,7 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
@@ -354,6 +362,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
     // SAFETY: o contrato acima garante acesso exclusivo às globais C.
     unsafe {
         Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
+        Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
         Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();

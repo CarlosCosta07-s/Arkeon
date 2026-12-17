@@ -131,3 +131,6 @@ O engine expõe `GameRuntime::with_platinum_guest_memory_mut`: o consumidor host
 O build host passa a compilar `src/camera.c` da revisão fixada de `pret/pokeplatinum`. Isso acrescenta os providers originais `Camera_*` ao arquivo nativo, usados pelo overlay de abertura/título. Uma fixture C chamada pelo teste Rust exercita a ABI e o comportamento de cópia da estrutura, vetores de posição/alvo, FOV, distância, ângulo e associação/liberação de alvo.
 
 Este incremento não conclui o pipeline 3D: os cálculos de view/projection da câmera ainda dependem dos providers NNS G3D e de primitivas matemáticas/vetoriais que precisam ser fechados e testados em conjunto. `game_opening` continua sem registro no loader nativo; nenhum stub foi adicionado e `NitroMain` ainda não é executado pelo frontend.
+
+
+O teste de câmera também verifica o reset de power-on: `sActiveCamera` retorna a NULL e `gBufferMode` volta ao initializer `GX_BUFFERMODE_W`. Essas globais foram adicionadas à classificação obrigatória de `machine_reset`; o reset do processo não pode reaproveitar a câmera de uma sessão anterior.
