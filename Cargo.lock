@@ -133,6 +133,8 @@ version = "0.1.0"
 dependencies = [
  "arkeon-cartridge",
  "arkeon-ds-sdk-compat",
+ "arkeon-ds-services",
+ "arkeon-eidos-native",
  "cc",
  "getrandom",
 ]
