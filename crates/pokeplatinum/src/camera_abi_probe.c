@@ -561,9 +561,34 @@ int Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe(void)
 }
 
 
+static void write_nitro_probe_u32(u8 *bytes, u32 value)
+{
+    bytes[0] = (u8)value;
+    bytes[1] = (u8)(value >> 8);
+    bytes[2] = (u8)(value >> 16);
+    bytes[3] = (u8)(value >> 24);
+}
+
+static void prepare_nitro_texture_file(
+    u8 bytes[160],
+    const char signature[4])
+{
+    memset(bytes, 0, 160u);
+    memcpy(bytes, signature, 4u);
+    write_nitro_probe_u32(bytes + 8u, 160u);
+    bytes[12] = (u8)sizeof(NNSG3dResFileHeader);
+    bytes[13] = 0u;
+    bytes[14] = 1u;
+    bytes[15] = 0u;
+    write_nitro_probe_u32(bytes + sizeof(NNSG3dResFileHeader), 20u);
+    memcpy(bytes + 20u, "TEX0", 4u);
+    write_nitro_probe_u32(bytes + 24u, 140u);
+}
+
 /*
  * Texture-only BTX0 members are accepted by NNS_G3dGetTex without requiring a
- * model-set registration or an NSBMD sidecar.
+ * model-set registration or an NSBMD sidecar. The probe also verifies that
+ * lookup follows the outer Nitro block table instead of scanning payload data.
  */
 int Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe(void)
 {
@@ -573,18 +598,12 @@ int Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe(void)
     } resource = { 0 };
     NNSG3dResTex *texture;
 
-    resource.file.fileSize = (u32)sizeof(resource.bytes);
-    {
-        NNSG3dResDataBlockHeader *block =
-            (NNSG3dResDataBlockHeader *)(resource.bytes + sizeof(NNSG3dResFileHeader));
-        block->kind = 0x30584554u; /* TEX0 */
-        block->size = (u32)(sizeof(resource.bytes) - sizeof(NNSG3dResFileHeader));
-    }
-
+    prepare_nitro_texture_file(resource.bytes, "BTX0");
     texture = NNS_G3dGetTex(&resource.file);
-    if (texture == NULL || texture->header.kind != 0x30584554u) {
+    if (texture == NULL || memcmp(&texture->header.kind, "TEX0", 4u) != 0) {
         return 1;
     }
+
     texture->texInfo.sizeTex = 0x10u;
     texture->tex4x4Info.sizeTex = 0x20u;
     texture->plttInfo.sizePltt = 0x30u;
@@ -593,5 +612,52 @@ int Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe(void)
         || NNS_G3dPlttGetRequiredSize(texture) != 0x180u) {
         return 2;
     }
+
+    /* BMD0 model resources may also carry a TEX0 block. */
+    prepare_nitro_texture_file(resource.bytes, "BMD0");
+    if (NNS_G3dGetTex(&resource.file) == NULL) {
+        return 3;
+    }
+
+    /* A TEX0 byte sequence embedded in another block is not a TEX0 block. */
+    prepare_nitro_texture_file(resource.bytes, "BTX0");
+    memcpy(resource.bytes + 20u, "DATA", 4u);
+    memcpy(resource.bytes + 48u, "TEX0", 4u);
+    write_nitro_probe_u32(resource.bytes + 52u, 72u);
+    if (NNS_G3dGetTex(&resource.file) != NULL) {
+        return 4;
+    }
+
+    /* Reject a block offset whose header would extend beyond fileSize. */
+    prepare_nitro_texture_file(resource.bytes, "BTX0");
+    write_nitro_probe_u32(
+        resource.bytes + sizeof(NNSG3dResFileHeader), 156u);
+    if (NNS_G3dGetTex(&resource.file) != NULL) {
+        return 5;
+    }
+
+    prepare_nitro_texture_file(resource.bytes, "JUNK");
+    if (NNS_G3dGetTex(&resource.file) != NULL) {
+        return 6;
+    }
+
+    prepare_nitro_texture_file(resource.bytes, "BTX0");
+    resource.file.dataBlocks = 0u;
+    if (NNS_G3dGetTex(&resource.file) != NULL) {
+        return 7;
+    }
+
+    prepare_nitro_texture_file(resource.bytes, "BTX0");
+    resource.file.headerSize = 0xFFFFu;
+    if (NNS_G3dGetTex(&resource.file) != NULL) {
+        return 8;
+    }
+
+    prepare_nitro_texture_file(resource.bytes, "BTX0");
+    resource.file.headerSize = 158u;
+    if (NNS_G3dGetTex(&resource.file) != NULL) {
+        return 9;
+    }
+
     return 0;
 }
