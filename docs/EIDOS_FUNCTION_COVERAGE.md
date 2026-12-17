@@ -145,3 +145,14 @@ A revisão atual do Eidos continua sob a licença MIT declarada na raiz do repos
 ## 9. Limite desta auditoria
 
 Esta matriz é uma auditoria estática da árvore, da lista de compilação e da documentação/código de integração. Ela não executa builds, não prova compatibilidade de todas as funções e não afirma que Pokémon Platinum já inicia. A próxima prova de progresso é o primeiro `NitroMain` real executando no host e produzindo a tela de abertura/título, não o aumento da quantidade de fontes copiadas.
+
+
+## 10. Incremento NNS G3D — matrizes de modelo e SendDL (17/12/2026)
+
+O adaptador host de NitroSystem usado pelos callsites originais de Platinum agora mantém a SRT base do modelo e expõe seu snapshot à camada Rust. Os três flushes NNS possuem semânticas próprias: P separado com view+SRT no estado de posição/vetor; V×P em projeção e SRT separado; W×V×P em projeção com identidade na pilha de posição/vetor. A composição base usa T×S×R, conforme a ordem GX de rotação, escala e translação.
+
+A primeira implementação de `NNS_G3dGeSendDL` + ` usa parser CPU síncrono, tabela de aridade DS GX e pré-validação do fluxo compactado antes do primeiro comando. Busy/Wait/ImmOK não simulam DMA; o sink de sessão é requisito para comandos imediatos. Probes sintéticos verificam parâmetros de SRT, as sequências de flush, uma display list compactada e o caso truncado. O callback de captura do probe restaura o sink anterior após a execução.
+
+**Status de integração:** implementação gravada na `main`; CI Linux/Windows ainda precisa concluir build, testes, ABI e Clippy. O parâmetro de `SendDL` deve ser ponteiro host válido. A resolução de endereço guest via `GuestMemorySession` e a validação com listas NSBMD reais continuam abertas. A matriz, a transferência sintética e os testes não demonstram cena real nem execução de `game_opening`.
+
+Ver [NNS G3D: matrizes de modelo e SendDL](NNS_G3D_MODEL_MATRIX_SENDDL.md) e [plano do primeiro boot PC](PC_FIRST_BOOT_PLAN.md).
