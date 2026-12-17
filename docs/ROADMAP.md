@@ -9,7 +9,8 @@ O Eidos é a referência principal e contínua de comportamento e amplitude func
 - [x] Mapear a sobreposição entre os serviços Eidos `sdk/` e os crates DS/Rust do Arkeon.
 - [x] Separar as dependências do primeiro boot das migrações de plataforma e das metas de paridade posteriores.
 - [x] Auditar a diferença entre o pin Eidos e o HEAD atual e entre o pin Platinum e o HEAD atual, sem atualizar nenhum pin automaticamente.
-- [ ] Fechar os bloqueadores P0 da matriz em [docs/EIDOS_FUNCTION_COVERAGE.md](EIDOS_FUNCTION_COVERAGE.md): ABI OS/threads/IRQ, NitroFS C, SaveData, overlay `game_opening` e primeiro framebuffer real.
+- [ ] Fechar os bloqueadores P0 da matriz em [docs/EIDOS_FUNCTION_COVERAGE.md](EIDOS_FUNCTION_COVERAGE.md): ABI OS/threads/IRQ, closure NitroFS restante para overlays, SaveData, `game_opening` e primeiro framebuffer real.
+- [ ] Confirmar na CI a fixture independente C/Rust de NitroFS adicionada em `crates/ffi-probe`; ela chama a ABI C existente contra um cartucho sintético e cobre FS_Init, FAT/FNT, open/read/seek/close.
 - [ ] Só depois ampliar o uso de SDK/ARM7, migrar os backends de plataforma e expandir os overlays de gameplay.
 
 A matriz registra separadamente código vendorizado, compilado, integrado por bridge e executado pelo jogo. A presença de um arquivo ou a aprovação de um teste sintético não muda um item para concluído no runtime de Platinum.
