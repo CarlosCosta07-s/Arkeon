@@ -53,6 +53,7 @@ pub unsafe fn notify_heap_free_observer(memory: *mut c_void) {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use super::{HeapFreeObserver, notify_heap_free_observer, register_heap_free_observer};
     use core::ffi::c_void;
