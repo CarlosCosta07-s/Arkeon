@@ -137,13 +137,20 @@ int32_t VEC_AngleBetween(const ArkeonVecFx32 *a, const ArkeonVecFx32 *b)
     sine = FX_MulFunc(a_normalized.z, b_normalized.x)
         - FX_MulFunc(a_normalized.x, b_normalized.z);
 
-    /* Match Platinum's explicit vertical-angle branch, including zero vectors. */
+    /*
+     * FX_Atan2Idx returns exact binary-angle values on the axes. Preserve
+     * those values explicitly instead of letting the quantized table search
+     * choose a neighbouring angle when one component is exactly zero.
+     */
+    if (sine == 0) {
+        return cosine < 0 ? (int32_t)0x8000 : 0;
+    }
     if (cosine == 0) {
         return sine > 0 ? 0x4000 : (int32_t)0xC000;
     }
 
     /*
-     * FX_Atan2Idx returns a 16-bit binary angle. Select the nearest entry from
+     * For non-axis vectors, select the nearest entry from
      * the exact 4096-point table already used by FX_SinIdx/FX_CosIdx.
      */
     for (index = 0; index < 4096; index++) {
