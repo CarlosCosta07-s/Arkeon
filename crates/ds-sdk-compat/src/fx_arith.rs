@@ -9,21 +9,36 @@ pub fn fx_mul(left: i32, right: i32) -> i32 {
     ffi::mul(left, right)
 }
 
+/// Divide dois valores fx32 20.12 com truncamento em direção a zero.
+///
+/// Um divisor zero retorna o limite assinado conforme o sinal do numerador;
+/// valores normais preservam os 32 bits inferiores do quociente.
+#[must_use]
+pub fn fx_div(numerator: i32, denominator: i32) -> i32 {
+    ffi::div(numerator, denominator)
+}
+
 #[allow(unsafe_code)]
 mod ffi {
     unsafe extern "C" {
         fn FX_MulFunc(left: i32, right: i32) -> i32;
+        fn FX_Div(numerator: i32, denominator: i32) -> i32;
     }
 
     pub(super) fn mul(left: i32, right: i32) -> i32 {
         // SAFETY: a função recebe dois inteiros de largura fixa e não retém ponteiros.
         unsafe { FX_MulFunc(left, right) }
     }
+
+    pub(super) fn div(numerator: i32, denominator: i32) -> i32 {
+        // SAFETY: a função recebe dois inteiros de largura fixa e não retém ponteiros.
+        unsafe { FX_Div(numerator, denominator) }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::fx_mul;
+    use super::{fx_div, fx_mul};
 
     fn reference(left: i32, right: i32) -> i32 {
         let rounded = i64::from(left) * i64::from(right) + 0x800;
@@ -86,5 +101,32 @@ mod tests {
                 assert_eq!(fx_mul(left, right), reference(left, right));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod division_tests {
+    use super::fx_div;
+
+    const ONE: i32 = 1 << 12;
+
+    #[test]
+    fn fixed_point_division_preserves_integer_fraction_and_sign() {
+        assert_eq!(fx_div(ONE, ONE), ONE);
+        assert_eq!(fx_div(ONE, 2 * ONE), ONE / 2);
+        assert_eq!(fx_div(-ONE, 2 * ONE), -ONE / 2);
+        assert_eq!(fx_div(3 * ONE, 2 * ONE), 3 * ONE / 2);
+    }
+
+    #[test]
+    fn division_by_zero_is_defined_without_panicking() {
+        assert_eq!(fx_div(1, 0), i32::MAX);
+        assert_eq!(fx_div(-1, 0), i32::MIN);
+        assert_eq!(fx_div(0, 0), i32::MAX);
+    }
+
+    #[test]
+    fn division_wraps_the_low_result_word() {
+        assert_eq!(fx_div(i32::MAX, 1), ((i64::from(i32::MAX) * i64::from(ONE)) as u32) as i32);
     }
 }

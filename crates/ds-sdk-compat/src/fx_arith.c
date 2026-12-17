@@ -31,3 +31,29 @@ int32_t FX_MulFunc(int32_t left, int32_t right)
     memcpy(&result, &result_bits, sizeof(result));
     return result;
 }
+
+/*
+ * Public NitroSDK-compatible entry points. FX_Mul keeps the documented
+ * 20.12 rounding behaviour; FX_Div computes (numerator << 12) / denominator
+ * with signed truncation toward zero and defined low-word wrapping.
+ */
+int32_t FX_Mul(int32_t left, int32_t right)
+{
+    return FX_MulFunc(left, right);
+}
+
+int32_t FX_Div(int32_t numerator, int32_t denominator)
+{
+    int64_t quotient;
+    uint32_t result_bits;
+    int32_t result;
+
+    if (denominator == 0) {
+        return numerator < 0 ? INT32_MIN : INT32_MAX;
+    }
+
+    quotient = ((int64_t)numerator * 4096LL) / (int64_t)denominator;
+    result_bits = (uint32_t)quotient;
+    memcpy(&result, &result_bits, sizeof(result));
+    return result;
+}
