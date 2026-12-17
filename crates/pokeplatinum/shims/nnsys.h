@@ -250,6 +250,26 @@ void NNS_G3dGlbLightColor(GXLightId light, GXRgb color);
 void NNS_G3dGePushMtx(void);
 void NNS_G3dGePopMtx(int count);
 void NNS_G3dGeFlushBuffer(void);
+void NNS_G3dGlbLookAt(
+    const VecFx32 *cameraPosition,
+    const VecFx32 *cameraUp,
+    const VecFx32 *cameraTarget
+);
+void NNS_G3dGlbPerspective(
+    fx32 sinFovY,
+    fx32 cosFovY,
+    fx32 aspectRatio,
+    fx32 nearClip,
+    fx32 farClip
+);
+void NNS_G3dGlbOrtho(
+    fx32 top,
+    fx32 bottom,
+    fx32 left,
+    fx32 right,
+    fx32 nearClip,
+    fx32 farClip
+);
 NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header);
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index);
 void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model);
