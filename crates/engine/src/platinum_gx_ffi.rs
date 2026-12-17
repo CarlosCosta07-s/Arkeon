@@ -738,22 +738,22 @@ mod tests {
 
         // FlushVP keeps V*P on the projection stack and publishes the base SRT
         // to the position/vector stack before scene lighting/material state.
-        assert!(entries[19..28].iter().all(|entry| entry.opcode == 0x1A));
+        assert!(entries[19..22].iter().all(|entry| entry.opcode == 0x1C));
+        assert!(entries[19..22].iter().all(|entry| entry.parameter == 0));
+        assert!(entries[22..31].iter().all(|entry| entry.opcode == 0x1A));
         assert_eq!(
-            entries[19..28]
+            entries[22..31]
                 .iter()
                 .map(|entry| entry.parameter)
                 .collect::<Vec<_>>(),
             [1 << 12, 0, 0, 0, 1 << 12, 0, 0, 0, 1 << 12]
         );
-        assert!(entries[28..31].iter().all(|entry| entry.opcode == 0x1B));
+        assert!(entries[31..34].iter().all(|entry| entry.opcode == 0x1B));
         assert!(
-            entries[28..31]
+            entries[31..34]
                 .iter()
                 .all(|entry| entry.parameter == 1 << 12)
         );
-        assert!(entries[31..34].iter().all(|entry| entry.opcode == 0x1C));
-        assert!(entries[31..34].iter().all(|entry| entry.parameter == 0));
 
         assert_eq!(
             (entries[34].opcode, entries[34].parameter),
