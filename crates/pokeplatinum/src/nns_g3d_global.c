@@ -19,6 +19,9 @@ enum {
 typedef struct ArkeonNnsG3dGlobalState {
     fx32 view_matrix[16];
     fx32 projection_matrix[16];
+    fx32 base_rotation[9];
+    VecFx32 base_translation;
+    VecFx32 base_scale;
     VecFx32 camera_position;
     VecFx32 camera_up;
     VecFx32 camera_target;
@@ -58,6 +61,89 @@ typedef int (*ArkeonNnsG3dGeometryCommandSink)(
 static ArkeonNnsG3dGeometryCommandSink sNnsG3dGeometryCommandSink;
 static u32 sNnsG3dGeometryCommandFailures;
 
+/* DS GX packed-command arities; 0xFF denotes a reserved opcode. */
+static u32 nns_g3d_param_count(u32 opcode)
+{
+    static const u8 counts[0x73] = {
+        /* 0x00 */ 0,    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x08 */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x10 */ 1,    0,    1,    1,    1,    0,    16,   12,
+        /* 0x18 */ 16,   12,   9,    3,    3,    0xFF, 0xFF, 0xFF,
+        /* 0x20 */ 1,    1,    1,    2,    1,    1,    1,    1,
+        /* 0x28 */ 1,    1,    1,    1,    0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x30 */ 1,    1,    1,    1,    32,   0xFF, 0xFF, 0xFF,
+        /* 0x38 */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x40 */ 1,    0,    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x48 */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x50 */ 1,    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x58 */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x60 */ 1,    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x68 */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        /* 0x70 */ 3,    2,    1
+    };
+    return opcode < (u32)(sizeof(counts) / sizeof(counts[0]))
+        ? (u32)counts[opcode] : 0xFFu;
+}
+
+static u32 nns_g3d_read_le32(const u8 *bytes)
+{
+    return (u32)bytes[0]
+        | ((u32)bytes[1] << 8)
+        | ((u32)bytes[2] << 16)
+        | ((u32)bytes[3] << 24);
+}
+
+static int nns_g3d_dispatch_command(u32 opcode, const u32 *parameters, u32 count)
+{
+    if (nns_g3d_param_count(opcode) != count
+        || (count != 0u && parameters == NULL)
+        || sNnsG3dGeometryCommandSink == NULL) {
+        return -1;
+    }
+    return sNnsG3dGeometryCommandSink((u8)opcode, parameters, count);
+}
+
+/* Validate the entire list before submitting any command to the GX sink. */
+static int nns_g3d_send_dl_pass(const u8 *bytes, u32 size, int submit)
+{
+    u32 offset = 0;
+    while (offset < size) {
+        u32 command_word;
+        u32 parameter_offset;
+        u32 slot;
+        if (size - offset < 4u) {
+            return -1;
+        }
+        command_word = nns_g3d_read_le32(bytes + offset);
+        parameter_offset = offset + 4u;
+        for (slot = 0; slot < 4u; slot++) {
+            const u32 opcode = (command_word >> (slot * 8u)) & 0xFFu;
+            const u32 count = nns_g3d_param_count(opcode);
+            u32 parameters[32];
+            u32 index;
+            if (opcode == 0u) {
+                continue;
+            }
+            if (count == 0xFFu || count > 32u
+                || count > (size - parameter_offset) / 4u) {
+                return -1;
+            }
+            if (submit != 0) {
+                for (index = 0; index < count; index++) {
+                    parameters[index] =
+                        nns_g3d_read_le32(bytes + parameter_offset + index * 4u);
+                }
+                if (nns_g3d_dispatch_command(opcode, parameters, count) != 0) {
+                    return -2;
+                }
+            }
+            parameter_offset += count * 4u;
+        }
+        offset = parameter_offset;
+    }
+    return 0;
+}
+
 int Arkeon_NNS_G3dGeInstallCommandSink(ArkeonNnsG3dGeometryCommandSink sink)
 {
     if (sink == NULL) {
@@ -71,14 +157,50 @@ int Arkeon_NNS_G3dGeInstallCommandSink(ArkeonNnsG3dGeometryCommandSink sink)
 }
 
 /*
- * NNS_G3dGeBufferOP_N forwards one complete command synchronously. No
- * NNS_G3dGeSendDL transfer or deferred NNS command buffer is active yet.
+ * Host SendDL uses a synchronous CPU parser. It never passes a host pointer to
+ * DMA or treats a 32-bit guest address as a process pointer.
  */
+void NNS_G3dGeSendDL(const void *source, u32 size)
+{
+    const u8 *bytes = (const u8 *)source;
+    int status;
+    if (size == 0u) {
+        return;
+    }
+    if (bytes == NULL || size > 64u * 1024u * 1024u || (size & 3u) != 0u) {
+        sNnsG3dGeometryCommandFailures++;
+        return;
+    }
+    status = nns_g3d_send_dl_pass(bytes, size, 0);
+    if (status != 0) {
+        sNnsG3dGeometryCommandFailures++;
+        return;
+    }
+    status = nns_g3d_send_dl_pass(bytes, size, 1);
+    if (status != 0) {
+        sNnsG3dGeometryCommandFailures++;
+    }
+}
+
+/* The CPU display-list transfer is complete before SendDL returns. */
+BOOL NNS_G3dGeIsSendDLBusy(void)
+{
+    return FALSE;
+}
+
+void NNS_G3dGeWaitSendDL(void)
+{
+    NNS_G3dGeFlushBuffer();
+}
+
+BOOL NNS_G3dGeIsImmOK(void)
+{
+    return TRUE;
+}
+
 void NNS_G3dGeBufferOP_N(u32 opcode, const u32 *parameters, u32 parameterCount)
 {
-    if (opcode > 0x7Fu || (parameterCount != 0 && parameters == NULL)
-        || sNnsG3dGeometryCommandSink == NULL
-        || sNnsG3dGeometryCommandSink((u8)opcode, parameters, parameterCount) != 0) {
+    if (nns_g3d_dispatch_command(opcode, parameters, parameterCount) != 0) {
         sNnsG3dGeometryCommandFailures++;
     }
 }
@@ -95,8 +217,8 @@ void NNS_G3dGePopMtx(int count)
 }
 
 /*
- * There is no configured NNS command buffer or SendDL DMA path. Supported
- * commands are immediate; DMA serialization remains explicitly unsupported.
+ * SendDL and BufferOP_N are synchronous on the host, so there are no pending
+ * geometry bytes to drain here.
  */
 void NNS_G3dGeFlushBuffer(void)
 {
@@ -134,6 +256,14 @@ static void matrix_identity(fx32 matrix[16])
     }
 }
 
+static void matrix_identity33(fx32 matrix[9])
+{
+    memset(matrix, 0, sizeof(fx32) * 9u);
+    matrix[0] = FX32_ONE;
+    matrix[4] = FX32_ONE;
+    matrix[8] = FX32_ONE;
+}
+
 static void ensure_initialized(void)
 {
     if (sNnsGlobalState.initialized != 0) {
@@ -141,6 +271,11 @@ static void ensure_initialized(void)
     }
     matrix_identity(sNnsGlobalState.view_matrix);
     matrix_identity(sNnsGlobalState.projection_matrix);
+    matrix_identity33(sNnsGlobalState.base_rotation);
+    memset(&sNnsGlobalState.base_translation, 0, sizeof(VecFx32));
+    sNnsGlobalState.base_scale.x = FX32_ONE;
+    sNnsGlobalState.base_scale.y = FX32_ONE;
+    sNnsGlobalState.base_scale.z = FX32_ONE;
     memset(&sNnsGlobalState.camera_position, 0, sizeof(VecFx32));
     memset(&sNnsGlobalState.camera_up, 0, sizeof(VecFx32));
     memset(&sNnsGlobalState.camera_target, 0, sizeof(VecFx32));
@@ -245,6 +380,11 @@ void Arkeon_NNS_G3dGlbReset(void)
     sNnsG3dGeometryCommandFailures = 0;
     matrix_identity(sNnsGlobalState.view_matrix);
     matrix_identity(sNnsGlobalState.projection_matrix);
+    matrix_identity33(sNnsGlobalState.base_rotation);
+    memset(&sNnsGlobalState.base_translation, 0, sizeof(VecFx32));
+    sNnsGlobalState.base_scale.x = FX32_ONE;
+    sNnsGlobalState.base_scale.y = FX32_ONE;
+    sNnsGlobalState.base_scale.z = FX32_ONE;
     sNnsGlobalState.viewport = 0xBFFF0000u;
     sNnsGlobalState.initialized = 1;
 }
@@ -443,6 +583,46 @@ void NNS_G3dGlbSetViewPort(int x1, int y1, int x2, int y2)
     sNnsGlobalState.generation++;
 }
 
+void NNS_G3dGlbSetBaseRot(const MtxFx33 *rotation)
+{
+    fx32 values[9];
+    if (rotation == NULL) {
+        return;
+    }
+    ensure_initialized();
+    values[0] = rotation->_00;
+    values[1] = rotation->_01;
+    values[2] = rotation->_02;
+    values[3] = rotation->_10;
+    values[4] = rotation->_11;
+    values[5] = rotation->_12;
+    values[6] = rotation->_20;
+    values[7] = rotation->_21;
+    values[8] = rotation->_22;
+    memcpy(sNnsGlobalState.base_rotation, values, sizeof(values));
+    sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbSetBaseTrans(const VecFx32 *translation)
+{
+    if (translation == NULL) {
+        return;
+    }
+    ensure_initialized();
+    sNnsGlobalState.base_translation = *translation;
+    sNnsGlobalState.generation++;
+}
+
+void NNS_G3dGlbSetBaseScale(const VecFx32 *scale)
+{
+    if (scale == NULL) {
+        return;
+    }
+    ensure_initialized();
+    sNnsGlobalState.base_scale = *scale;
+    sNnsGlobalState.generation++;
+}
+
 static void matrix_multiply(fx32 out[16], const fx32 left[16], const fx32 right[16])
 {
     fx32 result[16];
@@ -472,6 +652,71 @@ static void submit_matrix4x4(const fx32 matrix[16])
         parameters[index] = (u32)matrix[index];
     }
     NNS_G3dGeBufferOP_N(0x16, parameters, 16);
+}
+
+static void submit_matrix4x3(const fx32 matrix[16])
+{
+    u32 parameters[12];
+    u32 row;
+    u32 column;
+    for (row = 0; row < 4; row++) {
+        for (column = 0; column < 3; column++) {
+            parameters[row * 3u + column] =
+                (u32)matrix[row * 4u + column];
+        }
+    }
+    NNS_G3dGeBufferOP_N(0x17, parameters, 12);
+}
+
+static void submit_base_srt(void)
+{
+    u32 rotation[9];
+    u32 scale[3];
+    u32 translation[3];
+    u32 index;
+    for (index = 0; index < 9; index++) {
+        rotation[index] = (u32)sNnsGlobalState.base_rotation[index];
+    }
+    scale[0] = (u32)sNnsGlobalState.base_scale.x;
+    scale[1] = (u32)sNnsGlobalState.base_scale.y;
+    scale[2] = (u32)sNnsGlobalState.base_scale.z;
+    translation[0] = (u32)sNnsGlobalState.base_translation.x;
+    translation[1] = (u32)sNnsGlobalState.base_translation.y;
+    translation[2] = (u32)sNnsGlobalState.base_translation.z;
+    NNS_G3dGeBufferOP_N(0x1A, rotation, 9);
+    NNS_G3dGeBufferOP_N(0x1B, scale, 3);
+    NNS_G3dGeBufferOP_N(0x1C, translation, 3);
+}
+
+/*
+ * Match the GX multiply semantics: the command order R, S, T leaves T*S*R
+ * in the position matrix. This is the W matrix folded into FlushWVP.
+ */
+static void build_base_matrix(fx32 output[16])
+{
+    fx32 rotation[16];
+    fx32 scale[16];
+    fx32 translation[16];
+    fx32 intermediate[16];
+    u32 row;
+    u32 column;
+    matrix_identity(rotation);
+    matrix_identity(scale);
+    matrix_identity(translation);
+    for (row = 0; row < 3; row++) {
+        for (column = 0; column < 3; column++) {
+            rotation[row * 4u + column] =
+                sNnsGlobalState.base_rotation[row * 3u + column];
+        }
+    }
+    scale[0] = sNnsGlobalState.base_scale.x;
+    scale[5] = sNnsGlobalState.base_scale.y;
+    scale[10] = sNnsGlobalState.base_scale.z;
+    translation[12] = sNnsGlobalState.base_translation.x;
+    translation[13] = sNnsGlobalState.base_translation.y;
+    translation[14] = sNnsGlobalState.base_translation.z;
+    matrix_multiply(intermediate, scale, rotation);
+    matrix_multiply(output, translation, intermediate);
 }
 
 static s32 fx16_to_signed_1_9(fx16 value)
@@ -520,45 +765,65 @@ static void submit_global_lighting_and_viewport(void)
     NNS_G3dGeBufferOP_N(0x29, &parameter, 1);
 }
 
-/* The base/model transform is identity until NNS base-SRT is implemented. */
+/*
+ * FlushP: P remains on the projection stack; camera and base SRT compose on
+ * the position/vector stack.
+ */
 void NNS_G3dGlbFlushP(void)
 {
     u32 mode;
-
     ensure_initialized();
     mode = 0;
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
     submit_matrix4x4(sNnsGlobalState.projection_matrix);
-
     mode = 2;
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
-    submit_matrix4x4(sNnsGlobalState.view_matrix);
+    submit_matrix4x3(sNnsGlobalState.view_matrix);
+    submit_base_srt();
     submit_global_lighting_and_viewport();
 }
 
-/* DS uses row vectors: the projection stack receives V*P; position/vector is M=I. */
+/* FlushVP: V*P is projection, while the position/vector stack holds W. */
 void NNS_G3dGlbFlushVP(void)
 {
     fx32 viewProjection[16];
     u32 mode;
-
     ensure_initialized();
-    matrix_multiply(viewProjection, sNnsGlobalState.view_matrix, sNnsGlobalState.projection_matrix);
-
+    matrix_multiply(
+        viewProjection,
+        sNnsGlobalState.view_matrix,
+        sNnsGlobalState.projection_matrix);
     mode = 0;
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
     submit_matrix4x4(viewProjection);
+    mode = 2;
+    NNS_G3dGeBufferOP_N(0x10, &mode, 1);
+    NNS_G3dGeBufferOP_N(0x15, NULL, 0);
+    submit_base_srt();
+    submit_global_lighting_and_viewport();
+}
 
+/* FlushWVP: W*V*P is folded into projection; position/vector becomes I. */
+void NNS_G3dGlbFlushWVP(void)
+{
+    fx32 base[16];
+    fx32 viewProjection[16];
+    fx32 worldViewProjection[16];
+    u32 mode;
+    ensure_initialized();
+    build_base_matrix(base);
+    matrix_multiply(
+        viewProjection,
+        sNnsGlobalState.view_matrix,
+        sNnsGlobalState.projection_matrix);
+    matrix_multiply(worldViewProjection, base, viewProjection);
+    mode = 0;
+    NNS_G3dGeBufferOP_N(0x10, &mode, 1);
+    submit_matrix4x4(worldViewProjection);
     mode = 2;
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
     NNS_G3dGeBufferOP_N(0x15, NULL, 0);
     submit_global_lighting_and_viewport();
-}
-
-/* W is identity until the NNS base SRT APIs are implemented. */
-void NNS_G3dGlbFlushWVP(void)
-{
-    NNS_G3dGlbFlushVP();
 }
 
 void NNS_G3dGlbFlush(void)
@@ -607,6 +872,28 @@ int Arkeon_NNS_G3dGlbGetLightingState(
     }
     if (generation != NULL) {
         *generation = sNnsGlobalState.generation;
+    }
+    return 0;
+}
+
+int Arkeon_NNS_G3dGlbGetBaseState(
+    fx32 baseRotation[9],
+    fx32 baseTranslation[3],
+    fx32 baseScale[3])
+{
+    ensure_initialized();
+    if (baseRotation != NULL) {
+        memcpy(baseRotation, sNnsGlobalState.base_rotation, sizeof(sNnsGlobalState.base_rotation));
+    }
+    if (baseTranslation != NULL) {
+        baseTranslation[0] = sNnsGlobalState.base_translation.x;
+        baseTranslation[1] = sNnsGlobalState.base_translation.y;
+        baseTranslation[2] = sNnsGlobalState.base_translation.z;
+    }
+    if (baseScale != NULL) {
+        baseScale[0] = sNnsGlobalState.base_scale.x;
+        baseScale[1] = sNnsGlobalState.base_scale.y;
+        baseScale[2] = sNnsGlobalState.base_scale.z;
     }
     return 0;
 }
