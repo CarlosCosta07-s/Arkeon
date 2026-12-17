@@ -9,6 +9,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_CameraAbiProbe() -> i32;
     fn Arkeon_Pokeplatinum_CameraResetProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dAbiProbe() -> i32;
+    fn Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe() -> i32;
 }
 
 #[test]
@@ -68,4 +69,27 @@ fn original_nns_g3d_lighting_and_material_apis_preserve_parameters() {
     assert_eq!(lighting.light_colors[1], 1 | (2 << 5) | (3 << 10));
     assert_eq!(lighting.material_flags, [true, true]);
     assert_eq!(lighting.polygon_state, [0x0B, 0, 2, 13, 31, 1 << 15]);
+}
+
+
+#[test]
+fn original_nns_g3d_model_matrices_and_send_dl_preserve_gx_order() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the C probe uses synthetic stack data, an in-process capture sink,
+    // and only the NNS host adapter. It does not dereference guest addresses.
+    let status = unsafe { Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe() };
+    assert_eq!(
+        status, 0,
+        "NNS G3D model-matrix/SendDL probe failed at stage {status}"
+    );
+
+    let state = crate::nns_g3d_global::global_state();
+    assert_eq!(
+        state.base_rotation,
+        [0, -(1 << 12), 0, 1 << 12, 0, 0, 0, 0, 1 << 12]
+    );
+    assert_eq!(state.base_translation, [1 << 12, 2 << 12, 3 << 12]);
+    assert_eq!(state.base_scale, [2 << 12, 3 << 12, 4 << 12]);
 }
