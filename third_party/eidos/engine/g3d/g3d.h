@@ -449,6 +449,12 @@ u32 g3d_gx_find_stream(const u8 *data, u32 size, u32 start, u32 min_commands);
 typedef struct G3dShape {
     u32  index;
     u32  dl_offset, dl_size;    /* the descriptor's own two fields */
+    /*
+     * Exact validated GX command span in G3dModel.raw. This includes the
+     * packed command header and any final batch closure consumed after the
+     * descriptor's soft dl_size boundary.
+     */
+    u32  gx_stream_offset, gx_stream_size;
     u32  material;              /* index into the material dictionary, or ~0 */
     char texture[17];           /* the bare texture name, or "" */
     u32  first_poly, n_polys;
@@ -588,6 +594,9 @@ void g3d_model_set_node_parent(G3dModel *m, u32 i, s32 parent);
 void g3d_model_update_nodes(G3dModel *m);
 u32                 g3d_model_draw_count(const G3dModel *m);
 const G3dModelDraw *g3d_model_draw(const G3dModel *m, u32 i);
+/* Returns a validated raw GX command span for one parsed shape. */
+int g3d_model_shape_display_list(const G3dModel *m, u32 shape,
+                                 const u8 **bytes, u32 *size);
 
 /* ------------------------------------------------------------------ */
 /* The rasteriser                                                      */
