@@ -880,7 +880,7 @@ mod tests {
 
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
-        let source = [0xA1_u8, 0xB2, 0xC3, 0xD4];
+        let source = [0xA1_u8, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x17, 0x28];
         gx_set_bank_for_tex(0x001);
 
         let before = gx_vram_lcdc_api_failure_count();
@@ -893,9 +893,9 @@ mod tests {
 
         let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
             .expect("session remains bound");
-        let mut observed = [0xFF_u8; 4];
+        let mut observed = [0xFF_u8; 8];
         assert!(snapshot.read_view(DsVramView::TextureData, 0x1_FFFC, &mut observed));
-        assert_eq!(observed, [0; 4]);
+        assert_eq!(observed, [0; 8]);
     }
 
     #[test]
