@@ -111,6 +111,62 @@ pub unsafe extern "C" fn g3d_texture_palette_vram_write(
 /// O parâmetro é uma máscara inteira de nove bits (A-I). Bancos ausentes na
 /// máscara conservam a atribuição anterior, como na API Nitro. A falha é
 /// registrada para o host, pois a ABI original retorna void.
+/*
+ * GX texture uploads are synchronous on the host. The guest-visible texture
+ * and palette slots are backed by the same physical banks, so Begin/End do not
+ * need to remap banks through the LCDC window or schedule hardware DMA.
+ */
+#[unsafe(export_name = "GX_BeginLoadTex")]
+pub extern "C" fn gx_begin_load_tex() {}
+
+#[allow(unsafe_code)]
+#[unsafe(export_name = "GX_LoadTex")]
+pub unsafe extern "C" fn gx_load_tex(
+    source: *const u8,
+    destination: u32,
+    size_bytes: u32,
+) {
+    // Nitro requires both the destination and transfer length to be
+    // four-byte aligned. The shared VRAM writer validates capacity and
+    // requires the destination range to be backed by currently mapped banks.
+    if !destination.is_multiple_of(4) || !size_bytes.is_multiple_of(4) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+
+    // SAFETY: the caller follows the Nitro C contract: source points to at
+    // least size_bytes readable bytes for this synchronous call. The shared
+    // writer does not retain the pointer.
+    let _ = unsafe { g3d_texture_vram_write(destination, source, size_bytes) };
+}
+
+#[unsafe(export_name = "GX_EndLoadTex")]
+pub extern "C" fn gx_end_load_tex() {}
+
+#[unsafe(export_name = "GX_BeginLoadTexPltt")]
+pub extern "C" fn gx_begin_load_tex_pltt() {}
+
+#[allow(unsafe_code)]
+#[unsafe(export_name = "GX_LoadTexPltt")]
+pub unsafe extern "C" fn gx_load_tex_pltt(
+    source: *const u8,
+    destination: u32,
+    size_bytes: u32,
+) {
+    if !destination.is_multiple_of(4) || !size_bytes.is_multiple_of(4) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+
+    // SAFETY: the caller follows the Nitro C contract: source points to at
+    // least size_bytes readable bytes for this synchronous call. The shared
+    // writer does not retain the pointer.
+    let _ = unsafe { g3d_texture_palette_vram_write(destination, source, size_bytes) };
+}
+
+#[unsafe(export_name = "GX_EndLoadTexPltt")]
+pub extern "C" fn gx_end_load_tex_pltt() {}
+
 #[unsafe(export_name = "GX_SetBankForLCDC")]
 pub extern "C" fn gx_set_bank_for_lcdc(lcdc: i32) {
     if lcdc < 0 || (lcdc as u32) & !GX_VRAM_LCDC_ALL != 0 {
@@ -791,6 +847,100 @@ mod tests {
             &mut observed,
         ));
         assert_eq!(observed, palette);
+    }
+
+    #[test]
+    fn gx_load_tex_uses_the_mapped_texture_slot_synchronously() {
+        use super::{
+            gx_begin_load_tex, gx_end_load_tex, gx_load_tex, gx_set_bank_for_tex,
+        };
+        use arkeon_ds_services::DsVramView;
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let source = [0x91_u8, 0x82, 0x73, 0x64, 0x55, 0x46, 0x37, 0x28];
+
+        gx_set_bank_for_tex(0x001); // VRAM A, first 128 KiB texture segment.
+        gx_begin_load_tex();
+        // SAFETY: source is a live eight-byte array and the transfer is synchronous.
+        unsafe { gx_load_tex(source.as_ptr(), 4, source.len() as u32) };
+        gx_end_load_tex();
+
+        let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
+            .expect("session remains bound");
+        let mut observed = [0_u8; 8];
+        assert!(snapshot.read_view(DsVramView::TextureData, 4, &mut observed));
+        assert_eq!(observed, source);
+    }
+
+    #[test]
+    fn gx_load_tex_rejects_unaligned_or_unmapped_ranges_without_partial_writes() {
+        use super::{gx_load_tex, gx_set_bank_for_tex, gx_vram_lcdc_api_failure_count};
+        use arkeon_ds_services::DsVramView;
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let source = [0xA1_u8, 0xB2, 0xC3, 0xD4];
+        gx_set_bank_for_tex(0x001);
+
+        let before = gx_vram_lcdc_api_failure_count();
+        // SAFETY: source remains live for each synchronous call.
+        unsafe {
+            gx_load_tex(source.as_ptr(), 2, source.len() as u32);
+            gx_load_tex(source.as_ptr(), 0x1_FFFC, source.len() as u32);
+        }
+        assert!(gx_vram_lcdc_api_failure_count() >= before + 2);
+
+        let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
+            .expect("session remains bound");
+        let mut observed = [0xFF_u8; 4];
+        assert!(snapshot.read_view(DsVramView::TextureData, 0x1_FFFC, &mut observed));
+        assert_eq!(observed, [0; 4]);
+    }
+
+    #[test]
+    fn gx_load_tex_pltt_uses_the_mapped_palette_slot_synchronously() {
+        use super::{
+            gx_begin_load_tex_pltt, gx_end_load_tex_pltt, gx_load_tex_pltt,
+            gx_set_bank_for_tex_pltt,
+        };
+        use arkeon_ds_services::DsVramView;
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let source = [0x0F_u8, 0x1E, 0x2D, 0x3C, 0x4B, 0x5A, 0x69, 0x78];
+
+        gx_set_bank_for_tex_pltt(0x010); // VRAM E, first 16 KiB palette segment.
+        gx_begin_load_tex_pltt();
+        // SAFETY: source is a live eight-byte array and the transfer is synchronous.
+        unsafe { gx_load_tex_pltt(source.as_ptr(), 8, source.len() as u32) };
+        gx_end_load_tex_pltt();
+
+        let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
+            .expect("session remains bound");
+        let mut observed = [0_u8; 8];
+        assert!(snapshot.read_view(DsVramView::TexturePalette, 8, &mut observed));
+        assert_eq!(observed, source);
+    }
+
+    #[test]
+    fn gx_load_tex_pltt_rejects_unaligned_or_unmapped_ranges() {
+        use super::{
+            gx_load_tex_pltt, gx_set_bank_for_tex_pltt, gx_vram_lcdc_api_failure_count,
+        };
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let source = [0x11_u8, 0x22, 0x33, 0x44];
+        gx_set_bank_for_tex_pltt(0x010);
+
+        let before = gx_vram_lcdc_api_failure_count();
+        // SAFETY: source remains live for each synchronous call.
+        unsafe {
+            gx_load_tex_pltt(source.as_ptr(), 2, source.len() as u32);
+            gx_load_tex_pltt(source.as_ptr(), 0x3_FFFC, source.len() as u32);
+        }
+        assert!(gx_vram_lcdc_api_failure_count() >= before + 2);
     }
 
     #[test]
