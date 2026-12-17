@@ -19,6 +19,100 @@ pub fn gx_vram_lcdc_api_failure_count() -> u64 {
     API_FAILURES.load(Ordering::Acquire)
 }
 
+/// Verifies that an entire 3D texture view range is backed by active VRAM banks.
+#[unsafe(export_name = "Arkeon_G3dTextureVramRangeMapped")]
+pub extern "C" fn g3d_texture_vram_range_mapped(offset: u32, length: u32) -> i32 {
+    let result = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && session.is_3d_texture_vram_range_mapped(offset as usize, length as usize)
+    });
+    i32::from(result == Some(true))
+}
+
+/// Verifies that an entire 3D texture-palette view range is backed by active VRAM banks.
+#[unsafe(export_name = "Arkeon_G3dTexturePaletteVramRangeMapped")]
+pub extern "C" fn g3d_texture_palette_vram_range_mapped(
+    offset: u32,
+    length: u32,
+) -> i32 {
+    let result = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && session.is_3d_texture_palette_vram_range_mapped(
+                offset as usize,
+                length as usize,
+            )
+    });
+    i32::from(result == Some(true))
+}
+
+/// Copies a validated byte span into the active DS 3D texture memory view.
+///
+/// # Safety
+///
+/// For a non-zero length, `source` must point to at least `length` readable
+/// bytes for the duration of this synchronous call. The function never retains
+/// the pointer and rejects unmapped texture-view pages.
+#[allow(unsafe_code)]
+#[unsafe(export_name = "Arkeon_G3dTextureVramWrite")]
+pub unsafe extern "C" fn g3d_texture_vram_write(
+    offset: u32,
+    source: *const u8,
+    length: u32,
+) -> i32 {
+    if source.is_null() || length == 0 || length > 0x80000 {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return 0;
+    }
+    // SAFETY: guaranteed by the C caller contract above; the slice is consumed
+    // synchronously by GuestMemorySession and is not stored.
+    let bytes = unsafe { std::slice::from_raw_parts(source, length as usize) };
+    let result = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && session.write_3d_texture_vram(offset as usize, bytes)
+    });
+    match result {
+        Some(true) => 1,
+        Some(false) | None => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
+/// Copies a validated byte span into the active DS 3D texture-palette view.
+///
+/// # Safety
+///
+/// For a non-zero length, `source` must point to at least `length` readable
+/// bytes for the duration of this synchronous call. The function never retains
+/// the pointer and rejects unmapped palette-view pages.
+#[allow(unsafe_code)]
+#[unsafe(export_name = "Arkeon_G3dTexturePaletteVramWrite")]
+pub unsafe extern "C" fn g3d_texture_palette_vram_write(
+    offset: u32,
+    source: *const u8,
+    length: u32,
+) -> i32 {
+    if source.is_null() || length == 0 || length > 0x18000 {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return 0;
+    }
+    // SAFETY: guaranteed by the C caller contract above; the slice is consumed
+    // synchronously by GuestMemorySession and is not stored.
+    let bytes = unsafe { std::slice::from_raw_parts(source, length as usize) };
+    let result = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9
+            && session.write_3d_texture_palette_vram(offset as usize, bytes)
+    });
+    match result {
+        Some(true) => 1,
+        Some(false) | None => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
 /// NitroSDK GX_SetBankForLCDC: move os bancos indicados para MST=0/LCDC.
 ///
 /// O parâmetro é uma máscara inteira de nove bits (A-I). Bancos ausentes na
@@ -629,6 +723,93 @@ mod tests {
         })
         .expect("sessão ARM9 deve permanecer vinculada");
         assert_eq!(texture_control & DISP3DCNT_TEXTURE_MAPPING_ENABLE, 0);
+    }
+
+    #[test]
+    fn 3d_texture_upload_ffi_rejects_unmapped_views_and_writes_mapped_banks() {
+        use super::{
+            g3d_texture_vram_range_mapped, g3d_texture_vram_write, gx_set_bank_for_tex,
+        };
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let bytes = [0x13_u8, 0x27, 0x39, 0x4B];
+
+        assert_eq!(g3d_texture_vram_range_mapped(0, bytes.len() as u32), 0);
+        // Bank A, texture slot zero. VRAMCNT and the texture view share state
+        // within this same guest session.
+        gx_set_bank_for_tex(0x001);
+        assert_eq!(g3d_texture_vram_range_mapped(0, bytes.len() as u32), 1);
+
+        // SAFETY: bytes is a live aligned stack array and the FFI consumes it
+        // synchronously without retaining the pointer.
+        let written = unsafe {
+            g3d_texture_vram_write(0, bytes.as_ptr(), bytes.len() as u32)
+        };
+        assert_eq!(written, 1);
+
+        let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
+            .expect("session remains bound");
+        let mut observed = [0_u8; 4];
+        assert!(snapshot.read_view(
+            arkeon_ds_services::DsVramView::TextureData,
+            0,
+            &mut observed,
+        ));
+        assert_eq!(observed, bytes);
+
+        // A write crossing from mapped slot zero into unmapped slot one fails
+        // atomically; no prefix is accepted.
+        let before = gx_vram_lcdc_api_failure_count();
+        // SAFETY: bytes remains a live array and the adapter only reads four bytes.
+        let rejected = unsafe {
+            g3d_texture_vram_write(0x1_FFFE, bytes.as_ptr(), bytes.len() as u32)
+        };
+        assert_eq!(rejected, 0);
+        assert!(gx_vram_lcdc_api_failure_count() > before);
+    }
+
+    #[test]
+    fn 3d_texture_palette_upload_ffi_uses_only_the_palette_view() {
+        use super::{
+            g3d_texture_palette_vram_range_mapped, g3d_texture_palette_vram_write,
+            gx_set_bank_for_tex_pltt,
+        };
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let palette = [0x10_u8, 0x20, 0x30, 0x40];
+
+        assert_eq!(
+            g3d_texture_palette_vram_range_mapped(0, palette.len() as u32),
+            0
+        );
+        gx_set_bank_for_tex_pltt(0x010); // Bank E, palette segment zero.
+        assert_eq!(
+            g3d_texture_palette_vram_range_mapped(0, palette.len() as u32),
+            1
+        );
+        // SAFETY: palette is a live stack array consumed synchronously.
+        assert_eq!(
+            unsafe {
+                g3d_texture_palette_vram_write(
+                    0,
+                    palette.as_ptr(),
+                    palette.len() as u32,
+                )
+            },
+            1
+        );
+
+        let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
+            .expect("session remains bound");
+        let mut observed = [0_u8; 4];
+        assert!(snapshot.read_view(
+            arkeon_ds_services::DsVramView::TexturePalette,
+            0,
+            &mut observed,
+        ));
+        assert_eq!(observed, palette);
     }
 
     #[test]
