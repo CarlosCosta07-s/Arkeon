@@ -3,6 +3,8 @@
  * The source body is included unchanged from the pinned pret checkout.
  * Only legacy unused locals/parameters are suppressed for the host build.
  */
+#include <nitro.h>
+
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
