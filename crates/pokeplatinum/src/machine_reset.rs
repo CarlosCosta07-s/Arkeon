@@ -64,6 +64,9 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sNnsG3dGeometryCommandSink",
         UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
     ),
+    // Sidecars Eidos dos recursos NSBMD são descartados no reset de máquina.
+    ("sArkeonNnsG3dResources", UnitGlobalReset::ClearedByMachineReset),
+    ("sArkeonNnsG3dModelFailures", UnitGlobalReset::ClearedByMachineReset),
     // Buffers usados somente pelos probes de SendDL; ambos são BSS de teste.
     ("sNnsG3dCaptured", UnitGlobalReset::ClearedByMachineReset),
     (
@@ -368,6 +371,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetFontUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
     fn Arkeon_NNS_G3dResetProbeCaptureState();
+    fn Arkeon_NNS_G3dModelReset();
     fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
     fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
@@ -398,6 +402,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
         Arkeon_NNS_G3dResetProbeCaptureState();
+        Arkeon_NNS_G3dModelReset();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
