@@ -729,44 +729,60 @@ mod tests {
             entries
         })
         .expect("binding GX guest deve permanecer ativo");
-        assert_eq!(entries.len(), 31);
+        assert_eq!(entries.len(), 46);
 
         assert_eq!((entries[0].opcode, entries[0].parameter), (0x10, 0));
         assert!(entries[1..17].iter().all(|entry| entry.opcode == 0x16));
         assert_eq!((entries[17].opcode, entries[17].parameter), (0x10, 2));
         assert_eq!((entries[18].opcode, entries[18].parameter), (0x15, 0));
+
+        // FlushVP keeps V*P on the projection stack and publishes the base SRT
+        // to the position/vector stack before scene lighting/material state.
+        assert!(entries[19..28].iter().all(|entry| entry.opcode == 0x1A));
         assert_eq!(
-            (entries[19].opcode, entries[19].parameter),
+            entries[19..28]
+                .iter()
+                .map(|entry| entry.parameter)
+                .collect::<Vec<_>>(),
+            [1 << 12, 0, 0, 0, 1 << 12, 0, 0, 0, 1 << 12]
+        );
+        assert!(entries[28..31].iter().all(|entry| entry.opcode == 0x1B));
+        assert!(entries[28..31].iter().all(|entry| entry.parameter == 1 << 12));
+        assert!(entries[31..34].iter().all(|entry| entry.opcode == 0x1C));
+        assert!(entries[31..34].iter().all(|entry| entry.parameter == 0));
+
+        assert_eq!(
+            (entries[34].opcode, entries[34].parameter),
             (0x60, 0x96C8_0403)
         );
 
         let packed_light = 511_u32 | (768_u32 << 10) | (128_u32 << 20);
         let first_light_color = 1 | (2 << 5) | (3 << 10);
         assert_eq!(
-            (entries[20].opcode, entries[20].parameter),
+            (entries[35].opcode, entries[35].parameter),
             (0x32, packed_light)
         );
         assert_eq!(
-            (entries[21].opcode, entries[21].parameter),
+            (entries[36].opcode, entries[36].parameter),
             (0x33, first_light_color)
         );
-        assert_eq!((entries[22].opcode, entries[22].parameter), (0x32, 0));
-        assert_eq!((entries[23].opcode, entries[23].parameter), (0x33, 0));
-        assert_eq!((entries[24].opcode, entries[24].parameter), (0x32, 0));
-        assert_eq!((entries[25].opcode, entries[25].parameter), (0x33, 0));
-        assert_eq!((entries[26].opcode, entries[26].parameter), (0x32, 0));
-        assert_eq!((entries[27].opcode, entries[27].parameter), (0x33, 0));
+        assert_eq!((entries[37].opcode, entries[37].parameter), (0x32, 0));
+        assert_eq!((entries[38].opcode, entries[38].parameter), (0x33, 0));
+        assert_eq!((entries[39].opcode, entries[39].parameter), (0x32, 0));
+        assert_eq!((entries[40].opcode, entries[40].parameter), (0x33, 0));
+        assert_eq!((entries[41].opcode, entries[41].parameter), (0x32, 0));
+        assert_eq!((entries[42].opcode, entries[42].parameter), (0x33, 0));
         let rgb = |r: u32, g: u32, b: u32| r | (g << 5) | (b << 10);
         assert_eq!(
-            (entries[28].opcode, entries[28].parameter),
+            (entries[43].opcode, entries[43].parameter),
             (0x30, rgb(4, 5, 6) | (1 << 15) | (rgb(7, 8, 9) << 16))
         );
         assert_eq!(
-            (entries[29].opcode, entries[29].parameter),
+            (entries[44].opcode, entries[44].parameter),
             (0x31, rgb(10, 11, 12) | (1 << 15) | (rgb(13, 14, 15) << 16))
         );
         assert_eq!(
-            (entries[30].opcode, entries[30].parameter),
+            (entries[45].opcode, entries[45].parameter),
             (0x29, 0x0B | (2 << 6) | (31 << 16) | (13 << 24) | (1 << 15))
         );
         assert_eq!(gx_api_failure_count(), gx_failures_before);
