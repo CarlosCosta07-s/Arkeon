@@ -735,10 +735,16 @@ mod tests {
         assert!(entries[1..17].iter().all(|entry| entry.opcode == 0x16));
         assert_eq!((entries[17].opcode, entries[17].parameter), (0x10, 2));
         assert_eq!((entries[18].opcode, entries[18].parameter), (0x15, 0));
-        assert_eq!((entries[19].opcode, entries[19].parameter), (0x60, 0x96C8_0403));
+        assert_eq!(
+            (entries[19].opcode, entries[19].parameter),
+            (0x60, 0x96C8_0403)
+        );
 
         let packed_light = 511_u32 | (768_u32 << 10) | (128_u32 << 20);
-        assert_eq!((entries[20].opcode, entries[20].parameter), (0x32, packed_light));
+        assert_eq!(
+            (entries[20].opcode, entries[20].parameter),
+            (0x32, packed_light)
+        );
         assert_eq!((entries[21].opcode, entries[21].parameter), (0x32, 0));
         assert_eq!((entries[22].opcode, entries[22].parameter), (0x32, 0));
         assert_eq!((entries[23].opcode, entries[23].parameter), (0x32, 0));
