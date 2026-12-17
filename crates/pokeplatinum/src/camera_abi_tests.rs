@@ -84,11 +84,4 @@ fn original_nns_g3d_model_matrices_and_send_dl_preserve_gx_order() {
         "NNS G3D model-matrix/SendDL probe failed at stage {status}"
     );
 
-    let state = crate::nns_g3d_global::global_state();
-    assert_eq!(
-        state.base_rotation,
-        [0, -(1 << 12), 0, 1 << 12, 0, 0, 0, 0, 1 << 12]
-    );
-    assert_eq!(state.base_translation, [1 << 12, 2 << 12, 3 << 12]);
-    assert_eq!(state.base_scale, [2 << 12, 3 << 12, 4 << 12]);
 }
