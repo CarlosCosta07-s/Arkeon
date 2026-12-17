@@ -1,0 +1,409 @@
+/*
+ * Host implementation of the one-model-per-resource NNS G3D path used by
+ * Platinum's Easy3D helpers. Resource blocks remain in their original Nitro
+ * heap allocation; Eidos owns a private decoded copy and the GX spans used by
+ * SendDL. The sidecar is released by the shared Heap_Free observer.
+ */
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <nitro.h>
+#include <nnsys.h>
+#include <arkeon_eidos_model_api.h>
+
+#define ARKEON_NNS_MODEL_MAGIC 0x4D334E41u
+#define ARKEON_NNS_MODEL_FLAG_GLOBAL_DIFFUSE (1u << 0)
+#define ARKEON_NNS_MODEL_FLAG_GLOBAL_AMBIENT (1u << 1)
+#define ARKEON_NNS_MODEL_FLAG_GLOBAL_SPECULAR (1u << 2)
+#define ARKEON_NNS_MODEL_FLAG_GLOBAL_EMISSION (1u << 3)
+#define ARKEON_NNS_MODEL_FLAG_GLOBAL_LIGHT_ENABLE (1u << 4)
+#define ARKEON_NNS_MODEL_FLAG_MODEL_ALPHA (1u << 5)
+#define ARKEON_NNS_MODEL_FLAG_MODEL_POLYGON_ID (1u << 6)
+
+struct NNSG3dResMdl {
+    u32 magic;
+    struct ArkeonNnsG3dResource *owner;
+    u32 flags;
+};
+
+typedef struct ArkeonNnsG3dResource {
+    const NNSG3dResFileHeader *resource;
+    const NNSG3dResMdlSet *model_set;
+    void *eidos_model;
+    u32 mdl0_size;
+    u32 model_count;
+    NNSG3dResMdl model;
+    struct ArkeonNnsG3dResource *next;
+} ArkeonNnsG3dResource;
+
+static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
+static u32 sArkeonNnsG3dModelFailures;
+
+static void record_model_failure(void)
+{
+    if (sArkeonNnsG3dModelFailures != UINT32_MAX) {
+        sArkeonNnsG3dModelFailures++;
+    }
+}
+
+static ArkeonNnsG3dResource *find_resource_by_header(
+    const NNSG3dResFileHeader *header)
+{
+    ArkeonNnsG3dResource *resource;
+    for (resource = sArkeonNnsG3dResources; resource != NULL;
+         resource = resource->next) {
+        if (resource->resource == header) {
+            return resource;
+        }
+    }
+    return NULL;
+}
+
+static ArkeonNnsG3dResource *find_resource_by_model_set(
+    const NNSG3dResMdlSet *model_set)
+{
+    ArkeonNnsG3dResource *resource;
+    for (resource = sArkeonNnsG3dResources; resource != NULL;
+         resource = resource->next) {
+        if (resource->model_set == model_set) {
+            return resource;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Model handles may already have been freed when a caller presents a stale
+ * pointer. Compare addresses against the live registry before dereferencing.
+ */
+static ArkeonNnsG3dResource *find_resource_by_model(const NNSG3dResMdl *model)
+{
+    ArkeonNnsG3dResource *resource;
+    for (resource = sArkeonNnsG3dResources; resource != NULL;
+         resource = resource->next) {
+        if (&resource->model == model) {
+            return resource;
+        }
+    }
+    return NULL;
+}
+
+static int ensure_heap_free_observer(void)
+{
+    extern int Arkeon_NNS_G3dEnsureHeapFreeObserver(void);
+    if (Arkeon_NNS_G3dEnsureHeapFreeObserver() != 0) {
+        record_model_failure();
+        return -1;
+    }
+    return 0;
+}
+
+/*
+ * NNS_G3dGetMdlSet returns the actual MDL0 block in the caller's resource.
+ * This preserves the original dictionary fields read by game_opening.
+ */
+NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header)
+{
+    ArkeonNnsG3dResource *resource;
+    u32 mdl0_offset = 0;
+    u32 mdl0_size = 0;
+    u32 model_count = 0;
+    u32 file_size;
+
+    if (header == NULL || ensure_heap_free_observer() != 0) {
+        record_model_failure();
+        return NULL;
+    }
+    resource = find_resource_by_header(header);
+    if (resource != NULL) {
+        return (NNSG3dResMdlSet *)resource->model_set;
+    }
+
+    file_size = header->fileSize;
+    if (file_size <= sizeof(NNSG3dResFileHeader)
+        || file_size > 64u * 1024u * 1024u) {
+        record_model_failure();
+        return NULL;
+    }
+
+    resource = (ArkeonNnsG3dResource *)calloc(1, sizeof(*resource));
+    if (resource == NULL) {
+        record_model_failure();
+        return NULL;
+    }
+    resource->eidos_model =
+        arkeon_eidos_model_open_bytes((const u8 *)header, file_size);
+    if (resource->eidos_model == NULL
+        || arkeon_eidos_model_resource_info(
+            resource->eidos_model, &mdl0_offset, &mdl0_size, &model_count) != 0
+        || model_count == 0u
+        || mdl0_offset > file_size
+        || mdl0_size > file_size - mdl0_offset
+        || mdl0_size < sizeof(NNSG3dResDataBlockHeader) + sizeof(NNSG3dResDict)) {
+        if (resource->eidos_model != NULL) {
+            arkeon_eidos_model_close(resource->eidos_model);
+        }
+        free(resource);
+        record_model_failure();
+        return NULL;
+    }
+
+    resource->resource = header;
+    resource->model_set =
+        (const NNSG3dResMdlSet *)((const u8 *)header + mdl0_offset);
+    resource->mdl0_size = mdl0_size;
+    resource->model_count = model_count;
+    resource->model.magic = ARKEON_NNS_MODEL_MAGIC;
+    resource->model.owner = resource;
+    resource->next = sArkeonNnsG3dResources;
+    sArkeonNnsG3dResources = resource;
+    return (NNSG3dResMdlSet *)resource->model_set;
+}
+
+/*
+ * The initial NNS adapter deliberately supports one model per resource.
+ * Platinum's game_opening asserts this invariant before calling this function.
+ */
+NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model_set(modelSet);
+    if (resource == NULL || resource->model_count != 1u || index != 0u) {
+        record_model_failure();
+        return NULL;
+    }
+    return &resource->model;
+}
+
+/*
+ * Host transient RenderObj adapter. The source is recompiled for the host,
+ * and no persisted SaveTable or DS-addressed structure contains this object.
+ */
+void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model)
+{
+    if (renderObject == NULL || find_resource_by_model(model) == NULL) {
+        record_model_failure();
+        if (renderObject != NULL) {
+            renderObject->resMdl = NULL;
+        }
+        return;
+    }
+    renderObject->resMdl = model;
+}
+
+static void draw_model_shape(
+    ArkeonNnsG3dResource *resource,
+    u32 draw_index,
+    int apply_node_matrix)
+{
+    const u8 *display_list = NULL;
+    u32 display_list_size = 0;
+    u32 shape = 0;
+    u32 node = UINT32_MAX;
+    s32 world[16];
+    u32 parameters[12];
+    u32 row;
+    u32 column;
+    u32 mode = 2u;
+
+    if (arkeon_eidos_model_draw_item_info(
+            resource->eidos_model, draw_index, &shape, &node, world) != 0
+        || arkeon_eidos_model_shape_display_list(
+            resource->eidos_model, shape,
+            &display_list, &display_list_size) != 0
+        || display_list == NULL || display_list_size == 0u) {
+        record_model_failure();
+        return;
+    }
+
+    NNS_G3dGeBufferOP_N(0x10, &mode, 1);
+    NNS_G3dGePushMtx();
+    if (apply_node_matrix != 0 && node != UINT32_MAX) {
+        for (row = 0; row < 4; row++) {
+            for (column = 0; column < 3; column++) {
+                parameters[row * 3u + column] =
+                    (u32)world[row * 4u + column];
+            }
+        }
+        /* MTX_MULT_4x3: node world is composed ahead of global SRT/view. */
+        NNS_G3dGeBufferOP_N(0x19, parameters, 12);
+    }
+    NNS_G3dGeSendDL(display_list, display_list_size);
+    NNS_G3dGePopMtx(1);
+}
+
+/*
+ * Replay the Eidos-validated shape streams in the NSBMD render-command order.
+ * Material/texture VRAM binding remains a separate unfinished NNS service;
+ * this path submits geometry and the state already present in each DL.
+ */
+void NNS_G3dDraw(NNSG3dRenderObj *renderObject)
+{
+    ArkeonNnsG3dResource *resource;
+    u32 draw_count;
+    u32 draw_index;
+
+    if (renderObject == NULL) {
+        record_model_failure();
+        return;
+    }
+    resource = find_resource_by_model(renderObject->resMdl);
+    if (resource == NULL || NNS_G3dGeIsImmOK() == FALSE) {
+        record_model_failure();
+        return;
+    }
+
+    draw_count = arkeon_eidos_model_draw_count(resource->eidos_model);
+    if (draw_count == 0u) {
+        draw_count = arkeon_eidos_model_shape_count(resource->eidos_model);
+    }
+    if (draw_count == 0u) {
+        record_model_failure();
+        return;
+    }
+    for (draw_index = 0; draw_index < draw_count; draw_index++) {
+        draw_model_shape(resource, draw_index, 1);
+    }
+    NNS_G3dGeFlushBuffer();
+}
+
+/* The helper is used by a small number of upstream paths outside game_opening. */
+void NNS_G3dDraw1Mat1Shp(
+    NNSG3dResMdl *model,
+    u32 materialIndex,
+    u32 shapeIndex)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    (void)materialIndex;
+    if (resource == NULL || NNS_G3dGeIsImmOK() == FALSE) {
+        record_model_failure();
+        return;
+    }
+    draw_model_shape(resource, shapeIndex, 0);
+}
+
+/* These flags are retained per model for later material-state parity work. */
+static void set_model_flag(NNSG3dResMdl *model, u32 flag)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    if (resource == NULL) {
+        record_model_failure();
+        return;
+    }
+    resource->model.flags |= flag;
+}
+
+void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_DIFFUSE);
+}
+
+void NNS_G3dMdlUseGlbAmb(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_AMBIENT);
+}
+
+void NNS_G3dMdlUseGlbSpec(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_SPECULAR);
+}
+
+void NNS_G3dMdlUseGlbEmi(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_EMISSION);
+}
+
+void NNS_G3dMdlUseGlbLightEnableFlag(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_LIGHT_ENABLE);
+}
+
+void NNS_G3dMdlUseMdlAlpha(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_MODEL_ALPHA);
+}
+
+void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model)
+{
+    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_MODEL_POLYGON_ID);
+}
+
+/*
+ * The returned resource pointer is borrowed from the Nitro heap allocation.
+ * The corresponding sidecar is destroyed by the registered Heap_Free hook.
+ */
+void Arkeon_NNS_G3dResourceFreed(void *memory)
+{
+    ArkeonNnsG3dResource **link = &sArkeonNnsG3dResources;
+    while (*link != NULL) {
+        ArkeonNnsG3dResource *resource = *link;
+        if ((void *)resource->resource == memory) {
+            *link = resource->next;
+            arkeon_eidos_model_close(resource->eidos_model);
+            resource->model.magic = 0;
+            resource->model.owner = NULL;
+            free(resource);
+            return;
+        }
+        link = &resource->next;
+    }
+}
+
+void Arkeon_NNS_G3dModelReset(void)
+{
+    ArkeonNnsG3dResource *resource = sArkeonNnsG3dResources;
+    while (resource != NULL) {
+        ArkeonNnsG3dResource *next = resource->next;
+        arkeon_eidos_model_close(resource->eidos_model);
+        resource->model.magic = 0;
+        resource->model.owner = NULL;
+        free(resource);
+        resource = next;
+    }
+    sArkeonNnsG3dResources = NULL;
+    sArkeonNnsG3dModelFailures = 0;
+}
+
+u32 Arkeon_NNS_G3dModelFailureCount(void)
+{
+    return sArkeonNnsG3dModelFailures;
+}
+
+u32 Arkeon_NNS_G3dLiveModelResourceCount(void)
+{
+    ArkeonNnsG3dResource *resource;
+    u32 count = 0;
+    for (resource = sArkeonNnsG3dResources; resource != NULL;
+         resource = resource->next) {
+        if (count != UINT32_MAX) {
+            count++;
+        }
+    }
+    return count;
+}
+
+NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
+{
+    const u8 *bytes = (const u8 *)header;
+    u32 file_size;
+    u32 offset;
+
+    if (header == NULL) {
+        return NULL;
+    }
+    file_size = header->fileSize;
+    if (file_size < sizeof(NNSG3dResFileHeader) || file_size > 64u * 1024u * 1024u) {
+        return NULL;
+    }
+    for (offset = 0; offset + sizeof(NNSG3dResDataBlockHeader) <= file_size; offset++) {
+        if (memcmp(bytes + offset, "TEX0", 4u) == 0) {
+            u32 block_size;
+            memcpy(&block_size, bytes + offset + 4u, sizeof(block_size));
+            if (block_size >= sizeof(NNSG3dResTex)
+                && block_size <= file_size - offset) {
+                return (NNSG3dResTex *)(bytes + offset);
+            }
+        }
+    }
+    return NULL;
+}
