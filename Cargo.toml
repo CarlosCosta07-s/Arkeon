@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "app",
     "crates/engine",
+    "crates/heap-observer",
     "crates/ds-sdk-compat",
     "crates/ds-services",
     "crates/eidos-native",
