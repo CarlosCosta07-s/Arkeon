@@ -206,6 +206,7 @@ mod tests {
     use arkeon_engine::unified_view::PlatinumScene;
     use arkeon_renderer::present::{PresentationLayout, ScreenArrangement};
     use std::sync::Arc;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn render_queue_reports_missing_guest_without_fabricating_a_frame() {
