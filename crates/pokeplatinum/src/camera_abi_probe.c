@@ -369,6 +369,43 @@ int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
         }
     }
 
+    /*
+     * With identity view/projection, FlushWVP must produce the exact Nitro
+     * row-vector base matrix S*R*T for the synthetic quarter-turn SRT above.
+     */
+    {
+        static const fx32 expectedWorld[16] = {
+            0, -2 * FX32_ONE, 0, 0,
+            3 * FX32_ONE, 0, 0, 0,
+            0, 0, 4 * FX32_ONE, 0,
+            FX32_ONE, 2 * FX32_ONE, 3 * FX32_ONE, FX32_ONE
+        };
+
+        Arkeon_NNS_G3dGlbReset();
+        NNS_G3dGlbSetBaseRot(&rotation);
+        NNS_G3dGlbSetBaseTrans(&translation);
+        NNS_G3dGlbSetBaseScale(&scale);
+        reset_nns_g3d_capture();
+        NNS_G3dGlbFlushWVP();
+        NNS_G3dGeFlushBuffer();
+
+        if (!captured_command_is(0, 0x10u, 1u)
+            || sNnsG3dCaptured[0][2] != 0u
+            || !captured_command_is(1, 0x16u, 16u)
+            || !captured_command_is(2, 0x10u, 1u)
+            || sNnsG3dCaptured[2][2] != 2u
+            || !captured_command_is(3, 0x15u, 0u)) {
+            status = 16;
+            goto cleanup;
+        }
+        for (index = 0; index < 16u; index++) {
+            if (sNnsG3dCaptured[1][index + 2u] != (u32)expectedWorld[index]) {
+                status = 17;
+                goto cleanup;
+            }
+        }
+    }
+
     reset_nns_g3d_capture();
     NNS_G3dGeSendDL(displayList, (u32)sizeof(displayList));
     if (sNnsG3dCaptureCount != 8u
