@@ -2,6 +2,19 @@
 
 O Eidos é a referência principal e contínua de comportamento e amplitude funcional; módulos genéricos cobertos pela licença MIT podem ser reutilizados somente após auditoria e registro de proveniência, conforme `docs/EIDOS_REUSE_POLICY.md`. Antes de cada incremento relevante, conferir a referência atual, mapear o equivalente real de Platinum e documentar o que foi reutilizado, adaptado ou implementado de forma própria. Não incorporar gameplay, assets ou dados de Black/White, nem código de `aletheia`. Cada etapa deve produzir uma fatia testável sem declarar que o jogo está funcional antes de comprovar isso.
 
+## Auditoria de cobertura Eidos (17/12/2026)
+
+- [x] Comparar a árvore atual do Eidos com os arquivos presentes em `third_party/eidos`.
+- [x] Comparar as fontes realmente compiladas por `crates/eidos-native/build.rs` com as fontes apenas vendorizadas.
+- [x] Mapear a sobreposição entre os serviços Eidos `sdk/` e os crates DS/Rust do Arkeon.
+- [x] Separar as dependências do primeiro boot das migrações de plataforma e das metas de paridade posteriores.
+- [x] Auditar a diferença entre o pin Eidos e o HEAD atual e entre o pin Platinum e o HEAD atual, sem atualizar nenhum pin automaticamente.
+- [ ] Fechar os bloqueadores P0 da matriz em [docs/EIDOS_FUNCTION_COVERAGE.md](EIDOS_FUNCTION_COVERAGE.md): ABI OS/threads/IRQ, NitroFS C, SaveData, overlay `game_opening` e primeiro framebuffer real.
+- [ ] Só depois ampliar o uso de SDK/ARM7, migrar os backends de plataforma e expandir os overlays de gameplay.
+
+A matriz registra separadamente código vendorizado, compilado, integrado por bridge e executado pelo jogo. A presença de um arquivo ou a aprovação de um teste sintético não muda um item para concluído no runtime de Platinum.
+
+
 ## Fase 0 — Fundação
 
 - [x] Definir identidade e estrutura do repositório.
