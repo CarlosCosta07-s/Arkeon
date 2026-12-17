@@ -75,3 +75,16 @@ Compilar as fontes do overlay, passar probes sintéticos ou enviar comandos GX s
 - Implementação Arkeon: `crates/pokeplatinum/src/nns_g3d_global.c`, `nns_g3d_global.rs`, `shims/nnsys.h` e os probes C/Rust de câmera/G3D.
 
 A implementação upstream mantém seus créditos e licenças; este adaptador host é código de integração do Arkeon.
+
+
+## Ligação com o caminho real de game_opening
+
+A revisão de pret/pokeplatinum confirma que a função de desenho usada pelo overlay segue esta ordem:
+
+`Easy3D_DrawRenderObj` em `src/easy3d.c` chama `NNS_G3dGlbSetBaseTrans`, `NNS_G3dGlbSetBaseRot`, `NNS_G3dGlbSetBaseScale`, `NNS_G3dGlbFlush` e, por fim, `NNS_G3dDraw(renderObj)`. Como `NNS_G3dGlbFlush` do Arkeon delega para `FlushP`, a implementação SRT desta etapa cobre diretamente o prefixo usado por esse caminho original.
+
+O overlay 77 carrega os recursos de abertura de `/demo/title/op_demo.narc`: modelos nos membros 100–101, 103–108 e 110–111; texturas nos membros 102, 109 e 112. Os membros foram identificados no ROM de Platinum fornecido para esta tarefa e não foram copiados para o repositório.
+
+**O próximo bloqueio não é outro setter de matriz.** A sequência original exige que `NNS_G3dDraw` percorra o `NNSG3dRenderObj`, o conjunto de modelos, a árvore de nós, os vínculos de material/shape e então encaminhe as display lists. O Arkeon já incorpora o parser NSBMD/NSBTX do Eidos (`third_party/eidos/engine/g3d/nsbmd.c`) e uma ponte Rust/VFS (`crates/renderer/src/eidos_native.rs`, `crates/platform-host/src/eidos_model_host.rs`), mas isso é um caminho de cena/renderização host, não uma implementação automática do ABI de `NNSG3dRenderObj` ou de `NNS_G3dDraw`. A busca no código atual não encontrou esses entry points NNS prontos para os callsites compilados.
+
+A próxima subetapa precisa escolher e implementar uma ponte explícita: compatibilidade de ABI NNS para criação/desenho de RenderObj usando o parser Eidos, ou uma ligação controlada para o pipeline GX existente que percorra os metadados do NSBMD e envie as shapes pela rota `SendDL`. Em ambos os casos, deve respeitar o VFS, o lifecycle dos recursos, o estado de materiais/texturas e a hierarquia dos nós. Até isso existir e ser validado com os membros reais do NARC, `game_opening` não deve ser registrado nem executado.
