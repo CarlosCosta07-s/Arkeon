@@ -6,6 +6,8 @@
  */
 #include <nitro.h>
 #include "camera.h"
+#include "nnsys.h"
+#include <string.h>
 
 int Arkeon_Pokeplatinum_CameraAbiProbe(void)
 {
@@ -182,4 +184,193 @@ int Arkeon_Pokeplatinum_NnsG3dFlushVPProbe(void)
     NNS_G3dGeFlushBuffer();
 
     return Arkeon_NNS_G3dGeFailureCount() == 0 ? 0 : 1;
+}
+
+#define ARKEON_NNS_G3D_CAPTURE_MAX 128u
+#define ARKEON_NNS_G3D_CAPTURE_WORDS 34u
+
+static u32 sNnsG3dCaptured[ARKEON_NNS_G3D_CAPTURE_MAX][ARKEON_NNS_G3D_CAPTURE_WORDS];
+static u32 sNnsG3dCaptureCount;
+
+static int capture_nns_g3d_command(u8 opcode, const u32 *parameters, u32 parameterCount)
+{
+    u32 index;
+    u32 *entry;
+
+    if (sNnsG3dCaptureCount >= ARKEON_NNS_G3D_CAPTURE_MAX
+        || parameterCount > 32u
+        || (parameterCount != 0u && parameters == NULL)) {
+        return -1;
+    }
+
+    entry = sNnsG3dCaptured[sNnsG3dCaptureCount];
+    entry[0] = opcode;
+    entry[1] = parameterCount;
+    for (index = 0; index < parameterCount; index++) {
+        entry[index + 2u] = parameters[index];
+    }
+    sNnsG3dCaptureCount++;
+    return 0;
+}
+
+static int reset_nns_g3d_capture(void)
+{
+    sNnsG3dCaptureCount = 0;
+    return Arkeon_NNS_G3dGeInstallCommandSink(capture_nns_g3d_command);
+}
+
+static int captured_command_is(u32 index, u32 opcode, u32 parameterCount)
+{
+    return index < sNnsG3dCaptureCount
+        && sNnsG3dCaptured[index][0] == opcode
+        && sNnsG3dCaptured[index][1] == parameterCount;
+}
+
+/*
+ * Exercise the complete model SRT, the three NNS flush contracts, and the
+ * packed display-list CPU transfer using only synthetic commands.
+ */
+int Arkeon_Pokeplatinum_NnsG3dMatrixSendDlProbe(void)
+{
+    MtxFx33 rotation = { 0 };
+    VecFx32 translation = { FX32_ONE, 2 * FX32_ONE, 3 * FX32_ONE };
+    VecFx32 scale = { 2 * FX32_ONE, 3 * FX32_ONE, 4 * FX32_ONE };
+    VecFx32 eye = { 0, 0, 2 * FX32_ONE };
+    VecFx32 up = { 0, FX32_ONE, 0 };
+    VecFx32 target = { 0, 0, 0 };
+    fx32 baseRotation[9];
+    fx32 baseTranslation[3];
+    fx32 baseScale[3];
+    u32 vpMatrix[16];
+    u32 index;
+    static const u32 displayList[] = {
+        0x40201510u,  /* MTX_MODE, MTX_IDENTITY, COLOR, BEGIN_VTXS */
+        2u,           /* MTX_MODE: position/vector */
+        0x00007FFFu,  /* COLOR */
+        0u,           /* BEGIN_VTXS: triangles */
+        0x41232323u,  /* VTX_16 x3, END_VTXS */
+        0x00020001u, 0x00000003u,
+        0x00050004u, 0x00000006u,
+        0x00080007u, 0x00000009u
+    };
+
+    Arkeon_NNS_G3dGlbReset();
+    if (reset_nns_g3d_capture() != 0) {
+        return 1;
+    }
+
+    rotation._01 = -FX32_ONE;
+    rotation._10 = FX32_ONE;
+    rotation._22 = FX32_ONE;
+    NNS_G3dGlbSetBaseRot(&rotation);
+    NNS_G3dGlbSetBaseTrans(&translation);
+    NNS_G3dGlbSetBaseScale(&scale);
+    if (Arkeon_NNS_G3dGlbGetBaseState(
+            baseRotation, baseTranslation, baseScale) != 0) {
+        return 2;
+    }
+    if (baseRotation[1] != -FX32_ONE || baseRotation[3] != FX32_ONE
+        || baseRotation[8] != FX32_ONE
+        || baseTranslation[0] != FX32_ONE
+        || baseTranslation[1] != 2 * FX32_ONE
+        || baseTranslation[2] != 3 * FX32_ONE
+        || baseScale[0] != 2 * FX32_ONE
+        || baseScale[1] != 3 * FX32_ONE
+        || baseScale[2] != 4 * FX32_ONE) {
+        return 3;
+    }
+
+    NNS_G3dGlbLookAt(&eye, &up, &target);
+    NNS_G3dGlbOrtho(
+        FX32_ONE, -FX32_ONE, -FX32_ONE, FX32_ONE,
+        FX32_ONE, 10 * FX32_ONE);
+
+    NNS_G3dGlbFlushP();
+    NNS_G3dGeFlushBuffer();
+    if (!captured_command_is(0, 0x10u, 1u)
+        || sNnsG3dCaptured[0][2] != 0u
+        || !captured_command_is(1, 0x16u, 16u)
+        || !captured_command_is(2, 0x10u, 1u)
+        || sNnsG3dCaptured[2][2] != 2u
+        || !captured_command_is(3, 0x17u, 12u)
+        || !captured_command_is(4, 0x1Au, 9u)
+        || !captured_command_is(5, 0x1Bu, 3u)
+        || !captured_command_is(6, 0x1Cu, 3u)) {
+        return 4;
+    }
+
+    if (reset_nns_g3d_capture() != 0) {
+        return 5;
+    }
+    NNS_G3dGlbFlushVP();
+    NNS_G3dGeFlushBuffer();
+    if (!captured_command_is(0, 0x10u, 1u)
+        || sNnsG3dCaptured[0][2] != 0u
+        || !captured_command_is(1, 0x16u, 16u)
+        || !captured_command_is(2, 0x10u, 1u)
+        || sNnsG3dCaptured[2][2] != 2u
+        || !captured_command_is(3, 0x15u, 0u)
+        || !captured_command_is(4, 0x1Au, 9u)
+        || !captured_command_is(5, 0x1Bu, 3u)
+        || !captured_command_is(6, 0x1Cu, 3u)) {
+        return 6;
+    }
+    for (index = 0; index < 16u; index++) {
+        vpMatrix[index] = sNnsG3dCaptured[1][index + 2u];
+    }
+
+    if (reset_nns_g3d_capture() != 0) {
+        return 7;
+    }
+    NNS_G3dGlbFlushWVP();
+    NNS_G3dGeFlushBuffer();
+    if (!captured_command_is(0, 0x10u, 1u)
+        || !captured_command_is(1, 0x16u, 16u)
+        || !captured_command_is(2, 0x10u, 1u)
+        || !captured_command_is(3, 0x15u, 0u)) {
+        return 8;
+    }
+    {
+        int matrixChanged = 0;
+        for (index = 0; index < 16u; index++) {
+            if (vpMatrix[index] != sNnsG3dCaptured[1][index + 2u]) {
+                matrixChanged = 1;
+                break;
+            }
+        }
+        if (!matrixChanged) {
+            return 9;
+        }
+    }
+
+    if (reset_nns_g3d_capture() != 0) {
+        return 10;
+    }
+    NNS_G3dGeSendDL(displayList, (u32)sizeof(displayList));
+    if (sNnsG3dCaptureCount != 8u
+        || !captured_command_is(0, 0x10u, 1u)
+        || !captured_command_is(1, 0x15u, 0u)
+        || !captured_command_is(2, 0x20u, 1u)
+        || !captured_command_is(3, 0x40u, 1u)
+        || !captured_command_is(4, 0x23u, 2u)
+        || !captured_command_is(5, 0x23u, 2u)
+        || !captured_command_is(6, 0x23u, 2u)
+        || !captured_command_is(7, 0x41u, 0u)) {
+        return 11;
+    }
+
+    if (reset_nns_g3d_capture() != 0) {
+        return 12;
+    }
+    NNS_G3dGeSendDL(displayList, (u32)sizeof(displayList) - 4u);
+    if (sNnsG3dCaptureCount != 0u
+        || Arkeon_NNS_G3dGeFailureCount() != 1u) {
+        return 13;
+    }
+    if (NNS_G3dGeIsSendDLBusy() != FALSE
+        || NNS_G3dGeIsImmOK() != TRUE) {
+        return 14;
+    }
+    NNS_G3dGeWaitSendDL();
+    return 0;
 }
