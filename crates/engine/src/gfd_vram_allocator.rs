@@ -55,7 +55,14 @@ impl GfdVramAllocator {
         compressed_4x4: bool,
         mut is_mapped: impl FnMut(u32, u32) -> bool,
     ) -> Option<u32> {
-        let size = align_up(if requested_size == 0 { 16 } else { requested_size }, 16)?;
+        let size = align_up(
+            if requested_size == 0 {
+                16
+            } else {
+                requested_size
+            },
+            16,
+        )?;
         if size >= 0x7fff0 {
             return None;
         }
@@ -139,7 +146,11 @@ impl GfdVramAllocator {
     ) -> Option<u32> {
         let alignment = if four_colour { 8 } else { 16 };
         let size = align_up(
-            if requested_size == 0 { alignment } else { requested_size },
+            if requested_size == 0 {
+                alignment
+            } else {
+                requested_size
+            },
             alignment,
         )?;
         if size >= 0x7fff8 {
@@ -152,7 +163,10 @@ impl GfdVramAllocator {
             let end = start + size;
             if (!four_colour || end <= 0x10000)
                 && is_mapped(start, size)
-                && !self.palettes.iter().any(|entry| entry.bytes.overlaps(Span { start, end }))
+                && !self
+                    .palettes
+                    .iter()
+                    .any(|entry| entry.bytes.overlaps(Span { start, end }))
             {
                 let key = ((size >> 3) << 16) | (start >> 3);
                 if key != 0 {
@@ -200,11 +214,7 @@ fn remap_4x4_index_address(texture_address: u32) -> Option<u32> {
     if texture_address & 0x20000 != 0 {
         return None;
     }
-    Some(
-        ((texture_address & 0x1ffff) >> 1)
-            + 0x20000
-            + ((texture_address & 0x40000) >> 2),
-    )
+    Some(((texture_address & 0x1ffff) >> 1) + 0x20000 + ((texture_address & 0x40000) >> 2))
 }
 
 #[cfg(test)]
@@ -214,9 +224,8 @@ mod tests {
     #[test]
     fn normal_texture_keys_keep_nitro_packing_and_allocations_do_not_overlap() {
         let mut allocator = GfdVramAllocator::default();
-        let mapped = |offset: u32, size: u32| {
-            offset.checked_add(size).is_some_and(|end| end <= 0x40000)
-        };
+        let mapped =
+            |offset: u32, size: u32| offset.checked_add(size).is_some_and(|end| end <= 0x40000);
 
         let first = allocator.allocate_texture(17, false, mapped).unwrap();
         let second = allocator.allocate_texture(32, false, mapped).unwrap();
@@ -238,9 +247,8 @@ mod tests {
             })
             .unwrap();
         let texture_address = (key & 0xffff) << 3;
-        let remapped = ((texture_address & 0x1ffff) >> 1)
-            + 0x20000
-            + ((texture_address & 0x40000) >> 2);
+        let remapped =
+            ((texture_address & 0x1ffff) >> 1) + 0x20000 + ((texture_address & 0x40000) >> 2);
 
         assert_eq!(key >> 31, 1);
         assert_eq!(texture_address, 0);
@@ -281,9 +289,11 @@ mod tests {
     #[test]
     fn palette_allocation_requires_contiguous_mapped_vram_and_releases_cleanly() {
         let mut allocator = GfdVramAllocator::default();
-        let key = allocator.allocate_palette(8, false, |offset, size| {
-            offset.checked_add(size).is_some_and(|end| end <= 0x10000)
-        }).unwrap();
+        let key = allocator
+            .allocate_palette(8, false, |offset, size| {
+                offset.checked_add(size).is_some_and(|end| end <= 0x10000)
+            })
+            .unwrap();
 
         assert_eq!(allocator.palette_allocation_count(), 1);
         assert!(allocator.free_palette(key));
@@ -304,6 +314,9 @@ mod tests {
 
         assert!(allocator.free_texture(key));
         assert!(!allocator.free_texture(key));
-        assert_eq!(allocator.allocate_texture(64, false, |_, _| true), Some(key));
+        assert_eq!(
+            allocator.allocate_texture(64, false, |_, _| true),
+            Some(key)
+        );
     }
 }
