@@ -1906,17 +1906,14 @@ impl GuestMemorySession {
         compressed_4x4: bool,
     ) -> Option<u32> {
         let memory = &self.vram_memory;
-        self.gfd_vram_allocator.allocate_texture(
-            size_bytes,
-            compressed_4x4,
-            |offset, length| {
+        self.gfd_vram_allocator
+            .allocate_texture(size_bytes, compressed_4x4, |offset, length| {
                 memory.is_view_range_mapped(
                     DsVramView::TextureData,
                     offset as usize,
                     length as usize,
                 )
-            },
-        )
+            })
     }
 
     /// Libera uma chave de textura GFD pertencente a esta sessão.
@@ -1931,17 +1928,14 @@ impl GuestMemorySession {
         four_colour: bool,
     ) -> Option<u32> {
         let memory = &self.vram_memory;
-        self.gfd_vram_allocator.allocate_palette(
-            size_bytes,
-            four_colour,
-            |offset, length| {
+        self.gfd_vram_allocator
+            .allocate_palette(size_bytes, four_colour, |offset, length| {
                 memory.is_view_range_mapped(
                     DsVramView::TexturePalette,
                     offset as usize,
                     length as usize,
                 )
-            },
-        )
+            })
     }
 
     /// Libera uma chave de paleta GFD pertencente a esta sessão.
