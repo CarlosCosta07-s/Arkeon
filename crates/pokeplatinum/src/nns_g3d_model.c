@@ -998,8 +998,11 @@ BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *tex
         record_model_failure();
         return FALSE;
     }
-    return NNS_G3dBindMdlTex(model, texture)
-        && NNS_G3dBindMdlPltt(model, texture);
+    {
+        BOOL texture_bound = NNS_G3dBindMdlTex(model, texture);
+        BOOL palette_bound = NNS_G3dBindMdlPltt(model, texture);
+        return texture_bound && palette_bound;
+    }
 }
 
 /*
@@ -1605,7 +1608,6 @@ BOOL NNS_G3dResDefaultSetup(void *resource_data)
     u32 texture_size;
     u32 texture4x4_size;
     u32 palette_size;
-    u32 failures_before;
 
     if (header == NULL) {
         return FALSE;
@@ -1697,11 +1699,9 @@ BOOL NNS_G3dResDefaultSetup(void *resource_data)
     NNS_G3dTexSetTexKey(texture, texture_key, texture4x4_key);
     NNS_G3dPlttSetPlttKey(texture, palette_key);
 
-    failures_before = Arkeon_NNS_G3dTextureFailureCount();
     NNS_G3dTexLoad(texture, TRUE);
     NNS_G3dPlttLoad(texture, TRUE);
-    if (Arkeon_NNS_G3dTextureFailureCount() != failures_before
-        || (texture_size != 0u && (texture->texInfo.flag & 1u) == 0u)
+    if ((texture_size != 0u && (texture->texInfo.flag & 1u) == 0u)
         || (texture4x4_size != 0u
             && (texture->tex4x4Info.flag & 1u) == 0u)
         || (palette_size != 0u && (texture->plttInfo.flag & 1u) == 0u)) {
