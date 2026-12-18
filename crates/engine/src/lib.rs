@@ -18,6 +18,8 @@ pub mod frame_clock;
 pub mod frame_driver;
 pub mod frame_pacer;
 pub mod gfd_vram_allocator;
+#[allow(unsafe_code)]
+pub mod gfd_vram_ffi;
 pub mod guest_archive;
 pub mod guest_file;
 pub mod guest_memory;
