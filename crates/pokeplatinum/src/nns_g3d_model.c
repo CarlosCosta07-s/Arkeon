@@ -1371,7 +1371,7 @@ void NNS_G3dTexSetTexKey(
 
 void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey)
 {
-    if (texture != NULL && paletteKey != 0u) {
+    if (texture != NULL) {
         texture->plttInfo.vramKey = paletteKey;
     }
 }
@@ -1558,4 +1558,154 @@ void NNS_G3dPlttLoad(NNSG3dResTex *texture, BOOL execute)
     } else {
         texture->plttInfo.flag = (u16)(texture->plttInfo.flag | 1u);
     }
+}
+
+#define ARKEON_NNS_G3D_RESPLTT_USEPLTT4 0x8000u
+
+static void release_default_setup_keys(
+    NNSG3dResTex *texture,
+    NNSGfdTexKey texture_key,
+    NNSGfdTexKey texture4x4_key,
+    NNSGfdPlttKey palette_key)
+{
+    if (texture_key != 0u) {
+        (void)NNS_GfdFreeTexVram(texture_key);
+    }
+    if (texture4x4_key != 0u) {
+        (void)NNS_GfdFreeTexVram(texture4x4_key);
+    }
+    if (palette_key != 0u) {
+        (void)NNS_GfdFreePlttVram(palette_key);
+    }
+    if (texture != NULL) {
+        texture->texInfo.vramKey = 0u;
+        texture->tex4x4Info.vramKey = 0u;
+        texture->plttInfo.vramKey = 0u;
+        texture->texInfo.flag = (u16)(texture->texInfo.flag & ~1u);
+        texture->tex4x4Info.flag =
+            (u16)(texture->tex4x4Info.flag & ~1u);
+        texture->plttInfo.flag = (u16)(texture->plttInfo.flag & ~1u);
+    }
+}
+
+/*
+ * Nitro's default resource setup: recognize supported G3D resource signatures,
+ * allocate normal/compressed texture and palette keys, upload all TEX0 spans,
+ * and bind a BMD0 model set to the TEX0 dictionaries. Each allocation remains
+ * owned by the active guest session; failures release every key acquired in
+ * this call and leave the resource's keys/loaded bits cleared.
+ */
+BOOL NNS_G3dResDefaultSetup(void *resource_data)
+{
+    NNSG3dResFileHeader *header = (NNSG3dResFileHeader *)resource_data;
+    NNSG3dResTex *texture;
+    NNSGfdTexKey texture_key = 0u;
+    NNSGfdTexKey texture4x4_key = 0u;
+    NNSGfdPlttKey palette_key = 0u;
+    u32 texture_size;
+    u32 texture4x4_size;
+    u32 palette_size;
+    u32 failures_before;
+
+    if (header == NULL) {
+        return FALSE;
+    }
+
+    if (memcmp(header->signature, "BVA0", 4u) == 0
+        || memcmp(header->signature, "BMA0", 4u) == 0
+        || memcmp(header->signature, "BCA0", 4u) == 0
+        || memcmp(header->signature, "BTA0", 4u) == 0
+        || memcmp(header->signature, "BTP0", 4u) == 0) {
+        return TRUE;
+    }
+    if (memcmp(header->signature, "BMD0", 4u) != 0
+        && memcmp(header->signature, "BTX0", 4u) != 0) {
+        return FALSE;
+    }
+    if (header->fileSize < sizeof(NNSG3dResFileHeader)
+        || header->fileSize > 64u * 1024u * 1024u) {
+        record_model_failure();
+        return FALSE;
+    }
+
+    texture = NNS_G3dGetTex(header);
+    if (texture == NULL) {
+        /* A valid model-only BMD0 may not contain a TEX0 block. */
+        if (memcmp(header->signature, "BMD0", 4u) == 0) {
+            (void)NNS_G3dGetMdlSet(header);
+            return TRUE;
+        }
+        return TRUE;
+    }
+
+    /* Already uploaded: keep the existing keys and only finish model binding. */
+    if ((texture->texInfo.flag & 1u) != 0u
+        || (texture->tex4x4Info.flag & 1u) != 0u) {
+        if (memcmp(header->signature, "BMD0", 4u) == 0) {
+            NNSG3dResMdlSet *model_set = NNS_G3dGetMdlSet(header);
+            return model_set != NULL
+                && NNS_G3dBindMdlSet(model_set, texture);
+        }
+        return TRUE;
+    }
+
+    texture->texInfo.vramKey = 0u;
+    texture->tex4x4Info.vramKey = 0u;
+    texture->plttInfo.vramKey = 0u;
+    texture->texInfo.flag = (u16)(texture->texInfo.flag & ~1u);
+    texture->tex4x4Info.flag = (u16)(texture->tex4x4Info.flag & ~1u);
+    texture->plttInfo.flag = (u16)(texture->plttInfo.flag & ~1u);
+
+    texture_size = NNS_G3dTexGetRequiredSize(texture);
+    texture4x4_size = NNS_G3dTex4x4GetRequiredSize(texture);
+    palette_size = NNS_G3dPlttGetRequiredSize(texture);
+
+    if (texture_size != 0u) {
+        texture_key = NNS_GfdAllocTexVram(texture_size, FALSE, 0u);
+        if (texture_key == NNS_GFD_ALLOC_ERROR_TEXKEY) {
+            release_default_setup_keys(texture, texture_key, texture4x4_key, palette_key);
+            return FALSE;
+        }
+    }
+    if (texture4x4_size != 0u) {
+        texture4x4_key = NNS_GfdAllocTexVram(texture4x4_size, TRUE, 0u);
+        if (texture4x4_key == NNS_GFD_ALLOC_ERROR_TEXKEY) {
+            release_default_setup_keys(texture, texture_key, texture4x4_key, palette_key);
+            return FALSE;
+        }
+    }
+    if (palette_size != 0u) {
+        palette_key = NNS_GfdAllocPlttVram(
+            palette_size,
+            (texture->tex4x4Info.flag & ARKEON_NNS_G3D_RESPLTT_USEPLTT4) != 0u,
+            0u);
+        if (palette_key == NNS_GFD_ALLOC_ERROR_PLTTKEY) {
+            release_default_setup_keys(texture, texture_key, texture4x4_key, palette_key);
+            return FALSE;
+        }
+    }
+
+    NNS_G3dTexSetTexKey(texture, texture_key, texture4x4_key);
+    NNS_G3dPlttSetPlttKey(texture, palette_key);
+
+    failures_before = Arkeon_NNS_G3dTextureFailureCount();
+    NNS_G3dTexLoad(texture, TRUE);
+    NNS_G3dPlttLoad(texture, TRUE);
+    if (Arkeon_NNS_G3dTextureFailureCount() != failures_before
+        || (texture_size != 0u && (texture->texInfo.flag & 1u) == 0u)
+        || (texture4x4_size != 0u
+            && (texture->tex4x4Info.flag & 1u) == 0u)
+        || (palette_size != 0u && (texture->plttInfo.flag & 1u) == 0u)) {
+        release_default_setup_keys(texture, texture_key, texture4x4_key, palette_key);
+        return FALSE;
+    }
+
+    if (memcmp(header->signature, "BMD0", 4u) == 0) {
+        NNSG3dResMdlSet *model_set = NNS_G3dGetMdlSet(header);
+        if (model_set == NULL || !NNS_G3dBindMdlSet(model_set, texture)) {
+            release_default_setup_keys(texture, texture_key, texture4x4_key, palette_key);
+            return FALSE;
+        }
+    }
+    return TRUE;
 }
