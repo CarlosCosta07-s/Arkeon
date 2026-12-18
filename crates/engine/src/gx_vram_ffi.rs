@@ -1075,8 +1075,8 @@ mod tests {
     #[test]
     fn unsupported_texture_palette_bank_enum_does_not_create_a_mapping() {
         use super::{
-            gx_set_bank_for_tex_pltt, gx_vram_lcdc_api_failure_count,
-            g3d_texture_palette_vram_range_mapped,
+            g3d_texture_palette_vram_range_mapped, gx_set_bank_for_tex_pltt,
+            gx_vram_lcdc_api_failure_count,
         };
 
         let mut session = GuestMemorySession::new(4096, 4096);
