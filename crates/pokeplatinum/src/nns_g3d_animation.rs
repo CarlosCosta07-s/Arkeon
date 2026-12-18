@@ -542,9 +542,11 @@ mod tests {
         })
         .expect("frame applies");
         assert_eq!(updated, 1);
-        assert_eq!(model_pose[0].elements[3], 4096);
+        // NSBMD composes local transforms as S * R * T, so translation is
+        // affected by the bind-pose scale before it reaches the local matrix.
+        assert_eq!(model_pose[0].elements[3], 2048);
         assert_eq!(model_pose[0].elements[7], 2048);
-        assert_eq!(model_pose[0].elements[11], -1024);
+        assert_eq!(model_pose[0].elements[11], -1536);
         assert_eq!(model_pose[0].elements[0], 2048);
         assert_eq!(model_pose[0].elements[5], 4096);
         assert_eq!(model_pose[0].elements[10], 6144);
