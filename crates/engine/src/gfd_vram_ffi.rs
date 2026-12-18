@@ -79,8 +79,7 @@ extern "C" fn nns_gfd_free_palette(key: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        nns_gfd_alloc_palette, nns_gfd_alloc_texture, nns_gfd_free_palette,
-        nns_gfd_free_texture,
+        nns_gfd_alloc_palette, nns_gfd_alloc_texture, nns_gfd_free_palette, nns_gfd_free_texture,
     };
     use crate::ds_address_ffi::bind_ds_address_api;
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
