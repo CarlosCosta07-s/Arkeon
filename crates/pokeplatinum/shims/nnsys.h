@@ -340,6 +340,17 @@ void NNS_G3dMdlUseGlbLightEnableFlag(NNSG3dResMdl *model);
 void NNS_G3dGlbMaterialColorDiffAmb(GXRgb diffuse, GXRgb ambient, BOOL useVertexColor);
 void NNS_G3dGlbMaterialColorSpecEmi(GXRgb specular, GXRgb emission, BOOL useShininess);
 void NNS_G3dGlbPolygonAttr(int light, GXPolygonMode polygonMode, GXCull cullMode, int polygonID, int alpha, int misc);
+void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute);
+void NNS_G3dPlttLoad(NNSG3dResTex *texture, BOOL execute);
+u32 Arkeon_NNS_G3dTextureFailureCount(void);
+
+/* Host-backed synchronous GX texture/palette transfers used by NNS G3D. */
+void GX_BeginLoadTex(void);
+void GX_LoadTex(const void *source, u32 destSlotAddr, u32 sizeBytes);
+void GX_EndLoadTex(void);
+void GX_BeginLoadTexPltt(void);
+void GX_LoadTexPltt(const void *source, u32 destSlotAddr, u32 sizeBytes);
+void GX_EndLoadTexPltt(void);
 
 NNSGfdTexKey NNS_GfdAllocTexVram(u32 sizeBytes, BOOL is4x4Compressed, u32 options);
 NNSGfdPlttKey NNS_GfdAllocPlttVram(u32 sizeBytes, BOOL is4Palette, u32 options);
