@@ -254,6 +254,12 @@ fn restore_pose(animation: &NnsBcaAnimation) -> Result<(), ()> {
 /// O arquivo permanece de propriedade do heap Nitro. O parser copia os dados
 /// das curvas antes de retornar, portanto o arquivo pode ser liberado depois
 /// que o respectivo objeto NNS for removido.
+///
+/// # Safety
+///
+/// `model` deve ser um handle de modelo Eidos válido e continuar vivo até que
+/// o handle de animação retornado seja destruído. `bytes` deve apontar para
+/// `length` bytes legíveis contendo o BCA0 completo durante esta chamada.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NNS_G3dBcaCreate(
     model: *mut c_void,
@@ -280,6 +286,12 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaCreate(
 }
 
 /// Copia mapData no sentido usado pelo Nitro: índice da trilha -> índice do bone.
+///
+/// # Safety
+///
+/// `handle` deve ser um handle vivo retornado por
+/// `Arkeon_NNS_G3dBcaCreate`. `output` deve apontar para uma região gravável
+/// e exclusiva com pelo menos `capacity` elementos `u16`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NNS_G3dBcaCopyMapData(
     handle: *const c_void,
@@ -306,6 +318,11 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaCopyMapData(
 }
 
 /// Retorna a duração em fx32 20.12, como NNS_G3dAnmObjGetNumFrame.
+///
+/// # Safety
+///
+/// `handle` deve ser nulo ou um handle ainda vivo retornado por
+/// `Arkeon_NNS_G3dBcaCreate`; handles destruídos não podem ser reutilizados.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NNS_G3dBcaGetNumFrame(handle: *const c_void) -> i32 {
     let Some(handle) = NonNull::new(handle.cast_mut()) else {
@@ -317,14 +334,20 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaGetNumFrame(handle: *const c_void) -> 
 }
 
 /// Aplica o frame e atualiza a hierarquia local/world no modelo Eidos.
+///
+/// # Safety
+///
+/// `handle` deve ser um handle vivo retornado por
+/// `Arkeon_NNS_G3dBcaCreate`. O chamador deve garantir acesso exclusivo ao
+/// handle e que o modelo emprestado permaneça vivo durante toda a chamada.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NNS_G3dBcaApplyFrame(handle: *mut c_void, frame_fx32: i32) -> i32 {
-    let Some(mut handle) = NonNull::new(handle) else {
+    let Some(handle) = NonNull::new(handle) else {
         return -1;
     };
     // SAFETY: the C sidecar serializes access to each animation handle during
     // draw/update and does not expose it after its matching free operation.
-    let animation = unsafe { handle.cast::<NnsBcaAnimation>().as_mut() };
+    let animation = unsafe { &mut *handle.cast::<NnsBcaAnimation>().as_ptr() };
     match catch_unwind(AssertUnwindSafe(|| apply_frame(animation, frame_fx32))) {
         Ok(Ok(count)) => i32::try_from(count).unwrap_or(-1),
         Ok(Err(())) | Err(_) => -1,
@@ -332,6 +355,12 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaApplyFrame(handle: *mut c_void, frame_
 }
 
 /// Restaura a pose-base NSBMD sem destruir o adaptador.
+///
+/// # Safety
+///
+/// `handle` deve ser um handle vivo retornado por
+/// `Arkeon_NNS_G3dBcaCreate`; seu modelo emprestado deve continuar vivo e sem
+/// acesso concorrente enquanto a pose é restaurada.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NNS_G3dBcaRestore(handle: *mut c_void) -> i32 {
     let Some(handle) = NonNull::new(handle) else {
@@ -346,6 +375,12 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaRestore(handle: *mut c_void) -> i32 {
 }
 
 /// Destrói o estado Rust sem fechar o modelo Eidos.
+///
+/// # Safety
+///
+/// `handle` deve ser nulo ou um handle ainda vivo retornado por
+/// `Arkeon_NNS_G3dBcaCreate`. Um handle não nulo deve ser destruído exatamente
+/// uma vez e não pode ser usado depois desta chamada.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Arkeon_NNS_G3dBcaDestroy(handle: *mut c_void) {
     if let Some(handle) = NonNull::new(handle) {
