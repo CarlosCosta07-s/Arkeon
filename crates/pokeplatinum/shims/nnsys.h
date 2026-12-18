@@ -242,8 +242,10 @@ _Static_assert(offsetof(NNSG3dResMdlInfo, numMat) == 0x04, "NNS G3D model numMat
 _Static_assert(offsetof(NNSG3dResMdlInfo, numShp) == 0x05, "NNS G3D model numShp offset");
 _Static_assert(offsetof(NNSG3dResMdl, nodeInfo) == 0x40, "NNS G3D model node dictionary offset");
 _Static_assert(offsetof(NNSG3dResMat, dict) == 0x04, "NNS G3D material dictionary offset");
-_Static_assert(offsetof(NNSG3dResMatData, texImageParam) == 0x18, "NNS G3D material texture parameter offset");
-_Static_assert(offsetof(NNSG3dResMatData, texPlttBase) == 0x20, "NNS G3D material palette base offset");
+_Static_assert(offsetof(NNSG3dResMatData, polyAttr) == 0x0C, "NNS G3D material polygon attribute offset");
+_Static_assert(offsetof(NNSG3dResMatData, texImageParam) == 0x14, "NNS G3D material texture parameter offset");
+_Static_assert(offsetof(NNSG3dResMatData, texPlttBase) == 0x1C, "NNS G3D material palette base offset");
+_Static_assert(offsetof(NNSG3dResMatData, magW) == 0x24, "NNS G3D material UV magnification offset");
 
 /* NitroSystem frame-based VRAM manager state records. */
 typedef struct NNSGfdFrmTexVramState { u32 address[10]; } NNSGfdFrmTexVramState;
@@ -430,6 +432,9 @@ int Arkeon_NNS_G3dGlbGetState(
 NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header);
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index);
 void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model);
+BOOL NNS_G3dBindMdlTex(NNSG3dResMdl *model, const NNSG3dResTex *texture);
+BOOL NNS_G3dBindMdlPltt(NNSG3dResMdl *model, const NNSG3dResTex *texture);
+BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *modelSet, const NNSG3dResTex *texture);
 void NNS_G3dDraw(NNSG3dRenderObj *renderObject);
 void NNS_G3dDraw1Mat1Shp(NNSG3dResMdl *model, u32 materialIndex, u32 shapeIndex, BOOL sendMaterial);
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model);
