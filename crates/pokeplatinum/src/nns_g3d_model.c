@@ -23,9 +23,6 @@
 
 static u16 read_nitro_u16(const u8 *bytes);
 static u32 read_nitro_u32(const u8 *bytes);
-static int nns_send_material_state(
-    ArkeonNnsG3dResource *resource,
-    u32 shape_index);
 
 typedef struct ArkeonNnsG3dResource {
     const NNSG3dResFileHeader *resource;
@@ -38,6 +35,10 @@ typedef struct ArkeonNnsG3dResource {
     u32 model_flags;
     struct ArkeonNnsG3dResource *next;
 } ArkeonNnsG3dResource;
+
+static int nns_send_material_state(
+    ArkeonNnsG3dResource *resource,
+    u32 shape_index);
 
 static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
