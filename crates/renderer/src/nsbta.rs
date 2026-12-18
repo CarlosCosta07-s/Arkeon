@@ -557,7 +557,9 @@ fn parse_rotation_curve(
     checked_range(bytes, offset, length, section_end)?;
 
     let mut values = Vec::new();
-    values.try_reserve_exact(count).map_err(|_| EidosNsbtaError::AllocationFailed)?;
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| EidosNsbtaError::AllocationFailed)?;
     for index in 0..count {
         let sample_offset = offset + index * 4;
         let sine = read_u16(bytes, sample_offset, section_end)? as i16;
