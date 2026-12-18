@@ -447,6 +447,7 @@ void NNS_G3dMdlUseGlbLightEnableFlag(NNSG3dResMdl *model);
 void NNS_G3dGlbMaterialColorDiffAmb(GXRgb diffuse, GXRgb ambient, BOOL useVertexColor);
 void NNS_G3dGlbMaterialColorSpecEmi(GXRgb specular, GXRgb emission, BOOL useShininess);
 void NNS_G3dGlbPolygonAttr(int light, GXPolygonMode polygonMode, GXCull cullMode, int polygonID, int alpha, int misc);
+BOOL NNS_G3dResDefaultSetup(void *resourceData);
 void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute);
 void NNS_G3dPlttLoad(NNSG3dResTex *texture, BOOL execute);
 u32 Arkeon_NNS_G3dTextureFailureCount(void);
