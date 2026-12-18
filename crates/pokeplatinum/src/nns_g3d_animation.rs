@@ -10,7 +10,9 @@ use std::ptr::NonNull;
 use std::slice;
 
 use arkeon_eidos_native::{EidosMatrix4, EidosModelNode};
-use arkeon_renderer::{EidosNsbcaAnimation, EidosNsbcaArchive};
+use arkeon_renderer::{
+    EidosNsbcaAnimation, EidosNsbcaArchive, EidosNsbtaAnimation, EidosNsbtaArchive,
+};
 
 const MAX_MODEL_NODES: u32 = 255;
 const MAX_NSBCA_BYTES: usize = 64 * 1024 * 1024;
@@ -24,6 +26,34 @@ struct NnsBcaAnimation {
     bind_pose: Vec<EidosMatrix4>,
     updates: Vec<(u32, EidosMatrix4)>,
 }
+
+struct NnsBtaAnimation {
+    animation: EidosNsbtaAnimation,
+}
+
+/// Resultado C ABI da avaliação de uma transformação BTA por material.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ArkeonNnsBtaTexSrtSample {
+    /// Escala S em FX32.
+    pub scale_s: i32,
+    /// Escala T em FX32.
+    pub scale_t: i32,
+    /// Seno da rotação em FX16.
+    pub sin_r: i32,
+    /// Cosseno da rotação em FX16.
+    pub cos_r: i32,
+    /// Translação S em FX32.
+    pub trans_s: i32,
+    /// Translação T em FX32.
+    pub trans_t: i32,
+    /// Flags: bit 0 escala identidade, bit 1 rotação identidade, bit 2 translação identidade.
+    pub flags: u32,
+}
+
+const BTA_SAMPLE_SCALE_ONE: u32 = 1;
+const BTA_SAMPLE_ROTATION_ZERO: u32 = 2;
+const BTA_SAMPLE_TRANSLATION_ZERO: u32 = 4;
 
 unsafe extern "C" {
     fn arkeon_eidos_model_node_count(handle: *const c_void) -> u32;
@@ -398,6 +428,189 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaDestroy(handle: *mut c_void) {
     if let Some(handle) = NonNull::new(handle) {
         // SAFETY: each C sidecar calls destroy at most once for its own handle.
         drop(unsafe { Box::from_raw(handle.cast::<NnsBcaAnimation>().as_ptr()) });
+    }
+}
+
+/// Cria um adaptador para uma animação BTA0 completa.
+///
+/// O parser copia e valida as curvas antes de retornar.
+///
+/// # Safety
+///
+/// O ponteiro bytes deve apontar para length bytes legíveis durante a chamada.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaCreate(
+    bytes: *const u8,
+    length: usize,
+    animation_index: u32,
+) -> *mut c_void {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if bytes.is_null() || length == 0 || length > 64 * 1024 * 1024 {
+            return Err(());
+        }
+        // SAFETY: caller guarantees this readable span for the duration of parse.
+        let data = unsafe { slice::from_raw_parts(bytes, length) };
+        let archive = EidosNsbtaArchive::parse(data).map_err(|_| ())?;
+        let index = usize::try_from(animation_index).map_err(|_| ())?;
+        archive.animation(index).cloned().ok_or(())
+    }));
+    match result {
+        Ok(Ok(animation)) => Box::into_raw(Box::new(NnsBtaAnimation { animation })).cast(),
+        Ok(Err(())) | Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Retorna a quantidade de materiais animados pelo recurso.
+///
+/// # Safety
+///
+/// handle deve ser nulo ou um handle BTA ainda vivo criado por
+/// Arkeon_NNS_G3dBtaCreate.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaMaterialCount(handle: *const c_void) -> u32 {
+    let Some(handle) = NonNull::new(handle.cast_mut()) else {
+        return 0;
+    };
+    // SAFETY: caller provides a live BTA handle.
+    let animation = unsafe { handle.cast::<NnsBtaAnimation>().as_ref() };
+    u32::try_from(animation.animation.material_count()).unwrap_or(0)
+}
+
+/// Copia o nome de um material para um buffer ASCII de 16 bytes, com NUL.
+///
+/// # Safety
+///
+/// handle deve ser um handle BTA vivo. output deve apontar para pelo menos
+/// 16 bytes graváveis e exclusivos.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaCopyMaterialName(
+    handle: *const c_void,
+    material_index: u32,
+    output: *mut u8,
+) -> i32 {
+    let Some(handle) = NonNull::new(handle.cast_mut()) else {
+        return -1;
+    };
+    if output.is_null() {
+        return -1;
+    }
+    // SAFETY: handle is live and output has sixteen writable bytes per contract.
+    let animation = unsafe { handle.cast::<NnsBtaAnimation>().as_ref() };
+    let index = match usize::try_from(material_index) {
+        Ok(index) => index,
+        Err(_) => return -1,
+    };
+    let Some(name) = animation.animation.material_names().nth(index) else {
+        return -1;
+    };
+    let name = name.as_bytes();
+    if name.len() > 16 || !name.is_ascii() {
+        return -1;
+    }
+    // SAFETY: output covers a sixteen-byte writable buffer.
+    let bytes = unsafe { slice::from_raw_parts_mut(output, 16) };
+    bytes.fill(0);
+    bytes[..name.len()].copy_from_slice(name);
+    i32::try_from(name.len()).unwrap_or(-1)
+}
+
+/// Retorna a duração da animação em FX32.
+///
+/// # Safety
+///
+/// handle deve ser nulo ou um handle BTA ainda vivo criado por
+/// Arkeon_NNS_G3dBtaCreate.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaGetNumFrame(handle: *const c_void) -> i32 {
+    let Some(handle) = NonNull::new(handle.cast_mut()) else {
+        return 0;
+    };
+    // SAFETY: caller provides a live BTA handle.
+    let animation = unsafe { handle.cast::<NnsBtaAnimation>().as_ref() };
+    i32::from(animation.animation.frame_count) << 12
+}
+
+/// Retorna o modo de matriz de textura declarado no SRT0.
+///
+/// # Safety
+///
+/// handle deve ser nulo ou um handle BTA ainda vivo criado por
+/// Arkeon_NNS_G3dBtaCreate.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaGetTextureMatrixMode(handle: *const c_void) -> i32 {
+    let Some(handle) = NonNull::new(handle.cast_mut()) else {
+        return -1;
+    };
+    // SAFETY: caller provides a live BTA handle.
+    let animation = unsafe { handle.cast::<NnsBtaAnimation>().as_ref() };
+    i32::from(animation.animation.texture_matrix_mode)
+}
+
+/// Amostra um material no frame inteiro usado pelo Nitro BTA.
+///
+/// # Safety
+///
+/// handle deve ser um handle BTA vivo; output deve apontar para uma
+/// estrutura ArkeonNnsBtaTexSrtSample gravável e exclusiva.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaSampleMaterial(
+    handle: *const c_void,
+    material_index: u32,
+    frame: u16,
+    output: *mut ArkeonNnsBtaTexSrtSample,
+) -> i32 {
+    let Some(handle) = NonNull::new(handle.cast_mut()) else {
+        return -1;
+    };
+    if output.is_null() {
+        return -1;
+    }
+    // SAFETY: handle is live and output points to one writable C ABI struct.
+    let animation = unsafe { handle.cast::<NnsBtaAnimation>().as_ref() };
+    let index = match usize::try_from(material_index) {
+        Ok(index) => index,
+        Err(_) => return -1,
+    };
+    let sample = match animation.animation.sample_material(index, frame) {
+        Ok(Some(sample)) => sample,
+        Ok(None) | Err(_) => return -1,
+    };
+    let mut flags = 0;
+    if sample.scale_one {
+        flags |= BTA_SAMPLE_SCALE_ONE;
+    }
+    if sample.rotation_zero {
+        flags |= BTA_SAMPLE_ROTATION_ZERO;
+    }
+    if sample.translation_zero {
+        flags |= BTA_SAMPLE_TRANSLATION_ZERO;
+    }
+    // SAFETY: output was checked and is exclusively writable for this call.
+    unsafe {
+        output.write(ArkeonNnsBtaTexSrtSample {
+            scale_s: sample.scale_s.unwrap_or(4096),
+            scale_t: sample.scale_t.unwrap_or(4096),
+            sin_r: i32::from(sample.sin_r.unwrap_or(0)),
+            cos_r: i32::from(sample.cos_r.unwrap_or(4096)),
+            trans_s: sample.trans_s.unwrap_or(0),
+            trans_t: sample.trans_t.unwrap_or(0),
+            flags,
+        });
+    }
+    0
+}
+
+/// Libera o adaptador BTA sem liberar o arquivo NARC de origem.
+///
+/// # Safety
+///
+/// handle deve ser nulo ou um handle BTA ainda vivo criado por
+/// Arkeon_NNS_G3dBtaCreate; um handle não nulo deve ser destruído uma vez.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Arkeon_NNS_G3dBtaDestroy(handle: *mut c_void) {
+    if let Some(handle) = NonNull::new(handle) {
+        // SAFETY: caller guarantees unique ownership of this returned Box.
+        drop(unsafe { Box::from_raw(handle.cast::<NnsBtaAnimation>().as_ptr()) });
     }
 }
 
