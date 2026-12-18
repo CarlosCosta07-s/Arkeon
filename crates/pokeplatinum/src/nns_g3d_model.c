@@ -577,7 +577,6 @@ static int texture_palette_vram_span_is_mapped(u32 offset, u32 length)
  */
 void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
 {
-    u32 file_size;
     u32 texture_size;
     u32 texture_offset;
     u32 compressed_size;
@@ -596,8 +595,6 @@ void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
         record_texture_failure();
         return;
     }
-    file_size = texture->header.size;
-
     texture_size = (u32)texture->texInfo.sizeTex << 3;
     texture_offset = (texture->texInfo.vramKey << 16) >> 13;
     if (texture_size == 0u) {
@@ -663,7 +660,6 @@ void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
         GX_EndLoadTex();
     }
 
-    (void)file_size;
 }
 
 /* Upload the palette block at ofsPlttData and preserve Nitro's loaded flag. */
