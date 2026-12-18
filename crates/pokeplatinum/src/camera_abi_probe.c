@@ -707,11 +707,17 @@ int Arkeon_Pokeplatinum_NnsG3dTextureUploadProbe(void)
     failures_before = Arkeon_NNS_G3dTextureFailureCount();
     NNS_G3dTexLoad(texture, TRUE);
     NNS_G3dPlttLoad(texture, TRUE);
-    if ((texture->texInfo.flag & 1u) == 0u
-        || (texture->tex4x4Info.flag & 1u) == 0u
-        || (texture->plttInfo.flag & 1u) == 0u
-        || Arkeon_NNS_G3dTextureFailureCount() != failures_before) {
+    if ((texture->texInfo.flag & 1u) == 0u) {
         return 1;
+    }
+    if ((texture->tex4x4Info.flag & 1u) == 0u) {
+        return 2;
+    }
+    if ((texture->plttInfo.flag & 1u) == 0u) {
+        return 3;
+    }
+    if (Arkeon_NNS_G3dTextureFailureCount() != failures_before) {
+        return 4;
     }
 
     invalid.texture.header.size = (u32)sizeof(invalid.bytes);
