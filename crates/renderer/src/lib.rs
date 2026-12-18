@@ -16,9 +16,13 @@ pub mod eidos_native;
 pub mod extended_affine_bg;
 pub mod g3d;
 pub mod nsbca;
+pub mod nsbta;
 pub use nsbca::{
     EidosNsbcaAnimation, EidosNsbcaArchive, EidosNsbcaError, EidosNsbcaPlayback,
     EidosNsbcaPlaybackMode, EidosNsbcaTrs,
+};
+pub use nsbta::{
+    EidosNsbtaAnimation, EidosNsbtaArchive, EidosNsbtaError, EidosNsbtaTexSrtSample,
 };
 pub mod g3d_texture;
 pub mod gx_fifo;
