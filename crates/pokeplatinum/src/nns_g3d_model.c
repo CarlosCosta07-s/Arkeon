@@ -972,6 +972,198 @@ BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *tex
         && NNS_G3dBindMdlPltt(resource->model, texture);
 }
 
+static void write_nitro_u16(u8 *bytes, u16 value)
+{
+    bytes[0] = (u8)value;
+    bytes[1] = (u8)(value >> 8);
+}
+
+static void write_nitro_u32(u8 *bytes, u32 value)
+{
+    bytes[0] = (u8)value;
+    bytes[1] = (u8)(value >> 8);
+    bytes[2] = (u8)(value >> 16);
+    bytes[3] = (u8)(value >> 24);
+}
+
+/* One-entry Nitro resource dictionary for the material-binding ABI probe. */
+static int initialize_probe_dictionary(
+    u8 *owner,
+    u32 owner_size,
+    u32 dict_offset,
+    u16 record_size,
+    const void *record,
+    const char *name)
+{
+    u32 entry_offset = 16u;
+    u32 total = 4u + record_size;
+    u32 names_offset = entry_offset + total;
+    u32 dictionary_size = names_offset + 16u;
+    size_t name_length = 0;
+    NNSG3dResDict *dictionary;
+
+    if (owner == NULL || record == NULL || name == NULL
+        || dict_offset > owner_size
+        || dictionary_size > owner_size - dict_offset) {
+        return 0;
+    }
+    while (name_length < 16u && name[name_length] != '\0') {
+        name_length++;
+    }
+    if (name_length == 0u || (name_length == 16u && name[16] != '\0')) {
+        return 0;
+    }
+
+    memset(owner + dict_offset, 0, dictionary_size);
+    dictionary = (NNSG3dResDict *)(owner + dict_offset);
+    dictionary->revision = 0u;
+    dictionary->numEntry = 1u;
+    dictionary->sizeDictBlk = (u16)dictionary_size;
+    dictionary->ofsEntry = (u16)entry_offset;
+    write_nitro_u16(owner + dict_offset + entry_offset, record_size);
+    write_nitro_u16(owner + dict_offset + entry_offset + 2u, (u16)total);
+    memcpy(owner + dict_offset + entry_offset + 4u, record, record_size);
+    memcpy(owner + dict_offset + names_offset, name, name_length);
+    return 1;
+}
+
+/*
+ * A compact synthetic model/texture pair exercises the same material lists
+ * read by NNS_G3dBindMdlTex and NNS_G3dBindMdlPltt. It validates key addition,
+ * four-by-four material UV scaling and the half-sized palette-base rule.
+ */
+int Arkeon_NNS_G3dMaterialBindProbe(void)
+{
+    union {
+        u32 alignment[256];
+        u8 bytes[1024];
+    } model_storage = { { 0 } };
+    union {
+        u32 alignment[64];
+        u8 bytes[256];
+    } texture_storage = { { 0 } };
+    NNSG3dResMdl *model = (NNSG3dResMdl *)model_storage.bytes;
+    NNSG3dResMat *material = (NNSG3dResMat *)(model_storage.bytes + 0x80u);
+    NNSG3dResMatData *material_data =
+        (NNSG3dResMatData *)((u8 *)material + 0x50u);
+    NNSG3dResTex *texture = (NNSG3dResTex *)texture_storage.bytes;
+    NNSG3dResDictTexData texture_data;
+    NNSG3dResDictPlttData palette_data;
+    NNSG3dResTexToMatIdx texture_bind;
+    NNSG3dResPlttToMatIdx palette_bind;
+    u32 material_offset = 0x50u;
+    int stage = 0;
+
+    model->size = 0x400u;
+    model->ofsMat = 0x80u;
+    model->ofsShp = 0x300u;
+    model->info.numMat = 1u;
+
+    material->ofsDictTexToMatList = 0x100u;
+    material->ofsDictPlttToMatList = 0x180u;
+    if (!initialize_probe_dictionary(
+            (u8 *)material,
+            0x280u,
+            (u32)offsetof(NNSG3dResMat, dict),
+            sizeof(u32),
+            &material_offset,
+            "probe_mat")) {
+        return 1;
+    }
+
+    texture_bind.offset = 0x140u;
+    texture_bind.numIdx = 1u;
+    texture_bind.flag = 0u;
+    if (!initialize_probe_dictionary(
+            (u8 *)material,
+            0x280u,
+            material->ofsDictTexToMatList,
+            sizeof(texture_bind),
+            &texture_bind,
+            "probe_tex")) {
+        return 2;
+    }
+    palette_bind.offset = 0x1C0u;
+    palette_bind.numIdx = 1u;
+    palette_bind.flag = 0u;
+    if (!initialize_probe_dictionary(
+            (u8 *)material,
+            0x280u,
+            material->ofsDictPlttToMatList,
+            sizeof(palette_bind),
+            &palette_bind,
+            "probe_pal")) {
+        return 3;
+    }
+    material_data->size = (u16)offsetof(NNSG3dResMatData, effectData);
+    material_data->origWidth = 16u;
+    material_data->origHeight = 64u;
+    material_storage.bytes[0x80u + 0x140u] = 0u;
+    material_storage.bytes[0x80u + 0x1C0u] = 0u;
+
+    texture->header.size = sizeof(texture_storage.bytes);
+    texture->texInfo.vramKey = 0x00020008u;
+    texture->texInfo.ofsDict = 0x3Cu;
+    texture->plttInfo.vramKey = 0x00010010u;
+    texture->plttInfo.ofsDict = 0x90u;
+    texture_data.texImageParam = 0x05200040u;
+    texture_data.extraParam = 0x80010020u;
+    palette_data.offset = 4u;
+    palette_data.flag = 0u;
+    if (!initialize_probe_dictionary(
+            texture_storage.bytes,
+            sizeof(texture_storage.bytes),
+            texture->texInfo.ofsDict,
+            sizeof(texture_data),
+            &texture_data,
+            "probe_tex")) {
+        return 4;
+    }
+    if (!initialize_probe_dictionary(
+            texture_storage.bytes,
+            sizeof(texture_storage.bytes),
+            texture->plttInfo.ofsDict,
+            sizeof(palette_data),
+            &palette_data,
+            "probe_pal")) {
+        return 5;
+    }
+
+    if (!nns_bind_model_texture_list(model, texture, 0)) {
+        stage = 6;
+        goto done;
+    }
+    if (!nns_bind_model_texture_list(model, texture, 1)) {
+        stage = 7;
+        goto done;
+    }
+    if (material_data->texImageParam != 0x05200048u) {
+        stage = 8;
+        goto done;
+    }
+    if (material_data->texPlttBase != 10u) {
+        stage = 9;
+        goto done;
+    }
+    if (material_data->magW != 0x2000 || material_data->magH != 0x0800) {
+        stage = 10;
+        goto done;
+    }
+    if (((NNSG3dResTexToMatIdx *)(void *)((u8 *)material + 0x100u
+            + 16u + 4u))->flag != 1u) {
+        stage = 11;
+        goto done;
+    }
+    if (((NNSG3dResPlttToMatIdx *)(void *)((u8 *)material + 0x180u
+            + 16u + 4u))->flag != 1u) {
+        stage = 12;
+        goto done;
+    }
+
+done:
+    return stage;
+}
+
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
 {
     const u8 *bytes = (const u8 *)header;
