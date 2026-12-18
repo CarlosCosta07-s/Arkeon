@@ -686,8 +686,6 @@ void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
         } else {
             record_texture_failure();
         }
-    } else if (texture_size == 0u) {
-        texture->texInfo.flag = (u16)(texture->texInfo.flag | 1u);
     }
 
     if (compressed_size != 0u && compressed_ready != 0) {
@@ -707,9 +705,6 @@ void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
         } else {
             record_texture_failure();
         }
-    } else if (compressed_size == 0u) {
-        texture->tex4x4Info.flag =
-            (u16)(texture->tex4x4Info.flag | 1u);
     }
 
 }
