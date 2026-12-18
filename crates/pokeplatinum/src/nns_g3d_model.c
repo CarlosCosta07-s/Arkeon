@@ -41,6 +41,35 @@ static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
 static u32 sArkeonNnsG3dTextureFailures;
 
+typedef int (*ArkeonNnsG3dTextureRangeCallback)(u32 offset, u32 length);
+typedef int (*ArkeonNnsG3dTextureWriteCallback)(
+    u32 offset,
+    const void *source,
+    u32 length);
+
+static ArkeonNnsG3dTextureRangeCallback sTextureRangeCallback;
+static ArkeonNnsG3dTextureWriteCallback sTextureWriteCallback;
+static ArkeonNnsG3dTextureRangeCallback sPaletteRangeCallback;
+static ArkeonNnsG3dTextureWriteCallback sPaletteWriteCallback;
+
+/*
+ * The C model adapter is also linked by the standalone pokeplatinum test
+ * crate. It must not depend directly on Rust symbols owned by engine, because
+ * that would create an unresolved cross-crate edge on Windows. The engine
+ * installs these stable callbacks when an ARM9 session binding is created.
+ */
+void Arkeon_NNS_G3dSetTextureVramCallbacks(
+    ArkeonNnsG3dTextureRangeCallback textureRange,
+    ArkeonNnsG3dTextureWriteCallback textureWrite,
+    ArkeonNnsG3dTextureRangeCallback paletteRange,
+    ArkeonNnsG3dTextureWriteCallback paletteWrite)
+{
+    sTextureRangeCallback = textureRange;
+    sTextureWriteCallback = textureWrite;
+    sPaletteRangeCallback = paletteRange;
+    sPaletteWriteCallback = paletteWrite;
+}
+
 static void record_model_failure(void)
 {
     if (sArkeonNnsG3dModelFailures != UINT32_MAX) {
@@ -560,14 +589,29 @@ static int texture_resource_span_is_valid(
 
 static int texture_vram_span_is_mapped(u32 offset, u32 length)
 {
-    extern int Arkeon_G3dTextureVramRangeMapped(u32 offset, u32 length);
-    return Arkeon_G3dTextureVramRangeMapped(offset, length) != 0;
+    return sTextureRangeCallback != NULL
+        && sTextureRangeCallback(offset, length) != 0;
 }
 
 static int texture_palette_vram_span_is_mapped(u32 offset, u32 length)
 {
-    extern int Arkeon_G3dTexturePaletteVramRangeMapped(u32 offset, u32 length);
-    return Arkeon_G3dTexturePaletteVramRangeMapped(offset, length) != 0;
+    return sPaletteRangeCallback != NULL
+        && sPaletteRangeCallback(offset, length) != 0;
+}
+
+static int texture_vram_write(u32 offset, const void *source, u32 length)
+{
+    return sTextureWriteCallback != NULL
+        && sTextureWriteCallback(offset, source, length) != 0;
+}
+
+static int texture_palette_vram_write(
+    u32 offset,
+    const void *source,
+    u32 length)
+{
+    return sPaletteWriteCallback != NULL
+        && sPaletteWriteCallback(offset, source, length) != 0;
 }
 
 /*
@@ -631,33 +675,41 @@ void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
         record_texture_failure();
     }
 
-    if (execute != 0u) {
-        GX_BeginLoadTex();
-    }
+    (void)execute; /* Begin/End are a synchronous no-op on the host. */
 
     if (texture_size != 0u && normal_ready != 0) {
-        GX_LoadTex(
-            (const u8 *)texture + texture->texInfo.ofsTex,
-            texture_offset,
-            texture_size);
+        if (texture_vram_write(
+                texture_offset,
+                (const u8 *)texture + texture->texInfo.ofsTex,
+                texture_size)) {
+            texture->texInfo.flag = (u16)(texture->texInfo.flag | 1u);
+        } else {
+            record_texture_failure();
+        }
+    } else if (texture_size == 0u) {
         texture->texInfo.flag = (u16)(texture->texInfo.flag | 1u);
     }
 
     if (compressed_size != 0u && compressed_ready != 0) {
-        GX_LoadTex(
-            (const u8 *)texture + compressed_offset,
+        int compressed_written = texture_vram_write(
             compressed_destination,
+            (const u8 *)texture + compressed_offset,
             compressed_size);
-        GX_LoadTex(
-            (const u8 *)texture + compressed_palette_offset,
-            compressed_palette_destination,
-            compressed_palette_size);
+        if (compressed_written != 0) {
+            compressed_written = texture_vram_write(
+                compressed_palette_destination,
+                (const u8 *)texture + compressed_palette_offset,
+                compressed_palette_size);
+        }
+        if (compressed_written != 0) {
+            texture->tex4x4Info.flag =
+                (u16)(texture->tex4x4Info.flag | 1u);
+        } else {
+            record_texture_failure();
+        }
+    } else if (compressed_size == 0u) {
         texture->tex4x4Info.flag =
             (u16)(texture->tex4x4Info.flag | 1u);
-    }
-
-    if (execute != 0u) {
-        GX_EndLoadTex();
     }
 
 }
@@ -678,19 +730,17 @@ void NNS_G3dPlttLoad(NNSG3dResTex *texture, BOOL execute)
     palette_size = (u32)texture->plttInfo.sizePltt << 3;
     palette_offset = (texture->plttInfo.vramKey & 0xFFFFu) << 3;
 
-    if (execute != FALSE) {
-        GX_BeginLoadTexPltt();
-    }
+    (void)execute; /* Palette upload is synchronous on the host. */
 
     if (palette_size != 0u) {
         if (texture_resource_span_is_valid(
                 texture, texture->plttInfo.ofsPlttData, palette_size)
             && texture_palette_vram_span_is_mapped(
-                palette_offset, palette_size)) {
-            GX_LoadTexPltt(
-                (const u8 *)texture + texture->plttInfo.ofsPlttData,
+                palette_offset, palette_size)
+            && texture_palette_vram_write(
                 palette_offset,
-                palette_size);
+                (const u8 *)texture + texture->plttInfo.ofsPlttData,
+                palette_size)) {
             texture->plttInfo.flag =
                 (u16)(texture->plttInfo.flag | 1u);
         } else {
@@ -698,9 +748,5 @@ void NNS_G3dPlttLoad(NNSG3dResTex *texture, BOOL execute)
         }
     } else {
         texture->plttInfo.flag = (u16)(texture->plttInfo.flag | 1u);
-    }
-
-    if (execute != FALSE) {
-        GX_EndLoadTexPltt();
     }
 }
