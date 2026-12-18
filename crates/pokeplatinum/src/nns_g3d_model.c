@@ -39,6 +39,7 @@ typedef struct ArkeonNnsG3dResource {
 
 static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
+static u32 sArkeonNnsG3dTextureFailures;
 
 static void record_model_failure(void)
 {
@@ -373,11 +374,24 @@ void Arkeon_NNS_G3dModelReset(void)
     }
     sArkeonNnsG3dResources = NULL;
     sArkeonNnsG3dModelFailures = 0;
+    sArkeonNnsG3dTextureFailures = 0;
 }
 
 u32 Arkeon_NNS_G3dModelFailureCount(void)
 {
     return sArkeonNnsG3dModelFailures;
+}
+
+static void record_texture_failure(void)
+{
+    if (sArkeonNnsG3dTextureFailures != UINT32_MAX) {
+        sArkeonNnsG3dTextureFailures++;
+    }
+}
+
+u32 Arkeon_NNS_G3dTextureFailureCount(void)
+{
+    return sArkeonNnsG3dTextureFailures;
 }
 
 u32 Arkeon_NNS_G3dLiveModelResourceCount(void)
@@ -516,5 +530,181 @@ void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey)
 {
     if (texture != NULL && paletteKey != 0u) {
         texture->plttInfo.vramKey = paletteKey;
+    }
+}
+
+/*
+ * Host-side validation keeps the original Nitro offsets and flags, but refuses
+ * malformed TEX0 spans and VRAM destinations that are not fully mapped in the
+ * active ARM9 session. The upload itself stays synchronous like the DS API.
+ */
+static int texture_resource_span_is_valid(
+    const NNSG3dResTex *texture,
+    u32 offset,
+    u32 length)
+{
+    u32 block_size;
+
+    if (texture == NULL) {
+        return 0;
+    }
+    block_size = texture->header.size;
+    if (block_size < sizeof(NNSG3dResTex)
+        || block_size > 64u * 1024u * 1024u
+        || offset > block_size
+        || length > block_size - offset) {
+        return 0;
+    }
+    return 1;
+}
+
+static int texture_vram_span_is_mapped(u32 offset, u32 length)
+{
+    extern int Arkeon_G3dTextureVramRangeMapped(u32 offset, u32 length);
+    return Arkeon_G3dTextureVramRangeMapped(offset, length) != 0;
+}
+
+static int texture_palette_vram_span_is_mapped(u32 offset, u32 length)
+{
+    extern int Arkeon_G3dTexturePaletteVramRangeMapped(u32 offset, u32 length);
+    return Arkeon_G3dTexturePaletteVramRangeMapped(offset, length) != 0;
+}
+
+/*
+ * Upload both normal and 4x4-compressed texture payloads. The compressed path
+ * includes the auxiliary palette-index bytes in the second hardware bank;
+ * its target address is the Nitro 4x4 remap, not a contiguous append.
+ */
+void NNS_G3dTexLoad(NNSG3dResTex *texture, u32 execute)
+{
+    u32 file_size;
+    u32 texture_size;
+    u32 texture_offset;
+    u32 compressed_size;
+    u32 compressed_offset;
+    u32 compressed_palette_offset;
+    u32 compressed_palette_size;
+    u32 compressed_palette_destination;
+    u32 compressed_key_high;
+    u32 compressed_destination;
+    int normal_ready = 0;
+    int compressed_ready = 0;
+
+    if (texture == NULL
+        || texture->header.size < sizeof(NNSG3dResTex)
+        || texture->header.size > 64u * 1024u * 1024u) {
+        record_texture_failure();
+        return;
+    }
+    file_size = texture->header.size;
+
+    texture_size = (u32)texture->texInfo.sizeTex << 3;
+    texture_offset = (texture->texInfo.vramKey << 16) >> 13;
+    if (texture_size == 0u) {
+        normal_ready = 1;
+    } else if (texture_resource_span_is_valid(
+                   texture, texture->texInfo.ofsTex, texture_size)
+        && texture_vram_span_is_mapped(texture_offset, texture_size)) {
+        normal_ready = 1;
+    } else {
+        record_texture_failure();
+    }
+
+    compressed_size = (u32)texture->tex4x4Info.sizeTex << 3;
+    compressed_offset = texture->tex4x4Info.ofsTex;
+    compressed_palette_offset = texture->tex4x4Info.ofsTexPlttIdx;
+    compressed_palette_size = compressed_size >> 1;
+    compressed_key_high = texture->tex4x4Info.vramKey << 16;
+    compressed_destination = compressed_key_high >> 13;
+    compressed_palette_destination =
+        (((compressed_key_high >> 13) & 0x1FFFFu) >> 1)
+        + 0x20000u
+        + ((compressed_destination & 0x40000u) >> 2);
+    if (compressed_size == 0u) {
+        compressed_ready = 1;
+    } else if (texture_resource_span_is_valid(
+                   texture, compressed_offset, compressed_size)
+        && texture_resource_span_is_valid(
+            texture, compressed_palette_offset, compressed_palette_size)
+        && texture_vram_span_is_mapped(compressed_destination, compressed_size)
+        && texture_vram_span_is_mapped(
+            compressed_palette_destination, compressed_palette_size)) {
+        compressed_ready = 1;
+    } else {
+        record_texture_failure();
+    }
+
+    if (execute != 0u) {
+        GX_BeginLoadTex();
+    }
+
+    if (texture_size != 0u && normal_ready != 0) {
+        GX_LoadTex(
+            (const u8 *)texture + texture->texInfo.ofsTex,
+            texture_offset,
+            texture_size);
+        texture->texInfo.flag = (u16)(texture->texInfo.flag | 1u);
+    }
+
+    if (compressed_size != 0u && compressed_ready != 0) {
+        GX_LoadTex(
+            (const u8 *)texture + compressed_offset,
+            compressed_destination,
+            compressed_size);
+        GX_LoadTex(
+            (const u8 *)texture + compressed_palette_offset,
+            compressed_palette_destination,
+            compressed_palette_size);
+        texture->tex4x4Info.flag =
+            (u16)(texture->tex4x4Info.flag | 1u);
+    }
+
+    if (execute != 0u) {
+        GX_EndLoadTex();
+    }
+
+    (void)file_size;
+}
+
+/* Upload the palette block at ofsPlttData and preserve Nitro's loaded flag. */
+void NNS_G3dPlttLoad(NNSG3dResTex *texture, BOOL execute)
+{
+    u32 palette_size;
+    u32 palette_offset;
+
+    if (texture == NULL
+        || texture->header.size < sizeof(NNSG3dResTex)
+        || texture->header.size > 64u * 1024u * 1024u) {
+        record_texture_failure();
+        return;
+    }
+
+    palette_size = (u32)texture->plttInfo.sizePltt << 3;
+    palette_offset = (texture->plttInfo.vramKey & 0xFFFFu) << 3;
+
+    if (execute != FALSE) {
+        GX_BeginLoadTexPltt();
+    }
+
+    if (palette_size != 0u) {
+        if (texture_resource_span_is_valid(
+                texture, texture->plttInfo.ofsPlttData, palette_size)
+            && texture_palette_vram_span_is_mapped(
+                palette_offset, palette_size)) {
+            GX_LoadTexPltt(
+                (const u8 *)texture + texture->plttInfo.ofsPlttData,
+                palette_offset,
+                palette_size);
+            texture->plttInfo.flag =
+                (u16)(texture->plttInfo.flag | 1u);
+        } else {
+            record_texture_failure();
+        }
+    } else {
+        texture->plttInfo.flag = (u16)(texture->plttInfo.flag | 1u);
+    }
+
+    if (execute != FALSE) {
+        GX_EndLoadTexPltt();
     }
 }
