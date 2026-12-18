@@ -372,9 +372,15 @@ static void draw_model_shape(
         record_model_failure();
         return;
     }
-    if (nns_send_material_state(resource, shape) == 0) {
-        record_model_failure();
-        return;
+    {
+        int material_state = nns_send_material_state(resource, shape);
+        if (material_state == 0) {
+            record_model_failure();
+            return;
+        }
+        if (material_state == 2) {
+            return; /* Nitro marks alpha-zero material as hidden. */
+        }
     }
 
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
@@ -454,10 +460,16 @@ void NNS_G3dDraw1Mat1Shp(
         return;
     }
 
-    if (sendMaterial != FALSE
-        && nns_send_material_state_by_index(resource, materialIndex) == 0) {
-        record_model_failure();
-        return;
+    if (sendMaterial != FALSE) {
+        int material_state =
+            nns_send_material_state_by_index(resource, materialIndex);
+        if (material_state == 0) {
+            record_model_failure();
+            return;
+        }
+        if (material_state == 2) {
+            return;
+        }
     }
 
     NNS_G3dGeBufferOP_N(0x10, &mode, 1u);
@@ -1055,6 +1067,9 @@ static int nns_send_material_state_by_index(
         material_index);
     if (material_data == NULL) {
         return 0;
+    }
+    if ((material_data->polyAttr & 0x001F0000u) == 0u) {
+        return 2; /* Nitro's MAT handler marks alpha-zero materials hidden. */
     }
 
     parameters[0] = material_data->diffAmb;
