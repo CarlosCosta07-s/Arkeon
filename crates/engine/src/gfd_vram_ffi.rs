@@ -129,6 +129,18 @@ mod tests {
     }
 
     #[test]
+    fn platinum_material_texture_and_palette_bind_probe_updates_nitro_records() {
+        unsafe extern "C" {
+            fn Arkeon_NNS_G3dMaterialBindProbe() -> i32;
+        }
+
+        // SAFETY: the C probe builds all model/TEX0 data on its own stack and
+        // invokes the bounded material-dictionary binding helpers synchronously.
+        let status = unsafe { Arkeon_NNS_G3dMaterialBindProbe() };
+        assert_eq!(status, 0, "NNS material bind probe failed at stage {status}");
+    }
+
+    #[test]
     fn gfd_callbacks_fail_closed_without_an_arm9_binding() {
         assert_eq!(nns_gfd_alloc_texture(32, 0, 0), 0);
         assert_eq!(nns_gfd_alloc_palette(8, 0, 0), 0);
