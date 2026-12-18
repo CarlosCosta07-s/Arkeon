@@ -141,7 +141,6 @@ fn nns_g3d_get_tex_accepts_standalone_btx0_resources() {
     );
 }
 
-
 #[test]
 fn nns_g3d_billboards_follow_camera_and_global_base_transform() {
     let _guard = CAMERA_NNS_TEST_LOCK
@@ -149,5 +148,8 @@ fn nns_g3d_billboards_follow_camera_and_global_base_transform() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // SAFETY: this probe uses only synthetic stack matrices and fixed-point math.
     let status = unsafe { Arkeon_Pokeplatinum_NnsG3dBillboardProbe() };
-    assert_eq!(status, 0, "NNS G3D billboard probe failed at stage {status}");
+    assert_eq!(
+        status, 0,
+        "NNS G3D billboard probe failed at stage {status}"
+    );
 }
