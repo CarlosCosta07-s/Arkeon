@@ -60,6 +60,10 @@ pub fn bind_ds_address_api(
     let previous_translator =
         arkeon_ds_sdk_compat::exchange_ds_address_translator(Some(arkeon_ds_ptr));
 
+    // The NNS model adapter stores stable callbacks; actual memory access is
+    // dispatched through this thread's active GuestMemorySession binding.
+    crate::gx_vram_ffi::install_nns_g3d_texture_callbacks();
+
     DsAddressApiBindingGuard {
         id,
         previous_translator,
