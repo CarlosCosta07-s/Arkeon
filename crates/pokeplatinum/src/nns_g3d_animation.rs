@@ -206,19 +206,14 @@ fn create_animation(
     })
 }
 
-fn apply_frame(animation: &mut NnsBcaAnimation, frame_fx32: i32) -> Result<usize, ()> {
-    // Restore all NSBMD local matrices first. Bones without an animation track
-    // must not inherit a pose left by the preceding frame.
-    for (index, matrix) in animation.bind_pose.iter().enumerate() {
-        set_node_local(
-            animation.model,
-            u32::try_from(index).map_err(|_| ())?,
-            matrix,
-        )?;
-    }
-
+fn apply_frame_with(
+    animation: &mut NnsBcaAnimation,
+    frame_fx32: i32,
+    mut write_local: impl FnMut(u32, &EidosMatrix4) -> Result<(), ()>,
+) -> Result<usize, ()> {
+    // Sample every track before mutating the model. A malformed curve therefore
+    // cannot leave a partially updated skeleton.
     let sample_frame = clamp_nitro_frame(frame_fx32, animation.animation.frame_count)?;
-
     animation.updates.clear();
     for target in animation.animation.target_indices() {
         let index = usize::from(target);
@@ -232,21 +227,38 @@ fn apply_frame(animation: &mut NnsBcaAnimation, frame_fx32: i32) -> Result<usize
         }
     }
 
+    // Restore every bind-pose matrix on every frame. Nodes without animation
+    // tracks must not retain transforms from an earlier frame.
+    for (index, matrix) in animation.bind_pose.iter().enumerate() {
+        write_local(u32::try_from(index).map_err(|_| ())?, matrix)?;
+    }
     for (index, matrix) in &animation.updates {
-        set_node_local(animation.model, *index, matrix)?;
+        write_local(*index, matrix)?;
     }
     Ok(animation.updates.len())
 }
 
-fn restore_pose(animation: &NnsBcaAnimation) -> Result<(), ()> {
+fn apply_frame(animation: &mut NnsBcaAnimation, frame_fx32: i32) -> Result<usize, ()> {
+    let model = animation.model;
+    apply_frame_with(animation, frame_fx32, |index, matrix| {
+        set_node_local(model, index, matrix)
+    })
+}
+
+fn restore_pose_with(
+    animation: &NnsBcaAnimation,
+    mut write_local: impl FnMut(u32, &EidosMatrix4) -> Result<(), ()>,
+) -> Result<(), ()> {
     for (index, matrix) in animation.bind_pose.iter().enumerate() {
-        set_node_local(
-            animation.model,
-            u32::try_from(index).map_err(|_| ())?,
-            matrix,
-        )?;
+        write_local(u32::try_from(index).map_err(|_| ())?, matrix)?;
     }
     Ok(())
+}
+
+fn restore_pose(animation: &NnsBcaAnimation) -> Result<(), ()> {
+    restore_pose_with(animation, |index, matrix| {
+        set_node_local(animation.model, index, matrix)
+    })
 }
 
 /// Cria um adaptador para um membro BCA0 completo e um handle Eidos emprestado.
@@ -391,7 +403,112 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaDestroy(handle: *mut c_void) {
 
 #[cfg(test)]
 mod tests {
-    use super::{FX32_ONE, clamp_nitro_frame, make_nns_map_data};
+    use super::{
+        EidosMatrix4, EidosModelNode, FX32_ONE, NnsBcaAnimation, NonNull,
+        apply_frame_with, clamp_nitro_frame, make_nns_map_data, restore_pose_with,
+    };
+    use arkeon_renderer::EidosNsbcaArchive;
+
+    fn identity() -> EidosMatrix4 {
+        EidosMatrix4 {
+            elements: [
+                4096, 0, 0, 0,
+                0, 4096, 0, 0,
+                0, 0, 4096, 0,
+                0, 0, 0, 4096,
+            ],
+        }
+    }
+
+    fn node(index: u32, translation: [i32; 3], scale: [i32; 3]) -> EidosModelNode {
+        let rotation = identity();
+        let mut local = rotation;
+        local.elements[0] = scale[0];
+        local.elements[5] = scale[1];
+        local.elements[10] = scale[2];
+        local.elements[3] = translation[0];
+        local.elements[7] = translation[1];
+        local.elements[11] = translation[2];
+        EidosModelNode {
+            index,
+            name: format!("node{index}"),
+            flags: 0,
+            has_translation: true,
+            has_rotation: true,
+            has_scale: true,
+            rotation_full: false,
+            parent: (index != 0).then_some(0),
+            pivot: 0,
+            translation,
+            scale,
+            rotation,
+            local,
+            world: local,
+        }
+    }
+
+    fn minimal_bca() -> Vec<u8> {
+        let section_start = 20_u32;
+        let name_list_size = 40_u32;
+        let animation_offset = 8 + name_list_size;
+        let track_offset = 22_u16;
+        let animation_start = section_start + animation_offset;
+        let track_data_size = 12_u32;
+        let jnt_size = animation_offset + 22 + 4 + track_data_size;
+        let file_size = section_start + jnt_size;
+        let mut bytes = vec![0_u8; file_size as usize];
+        bytes[0..4].copy_from_slice(b"BCA0");
+        bytes[4..6].copy_from_slice(&0xFEFF_u16.to_le_bytes());
+        bytes[6..8].copy_from_slice(&0x0100_u16.to_le_bytes());
+        bytes[8..12].copy_from_slice(&file_size.to_le_bytes());
+        bytes[12..14].copy_from_slice(&16_u16.to_le_bytes());
+        bytes[14..16].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[16..20].copy_from_slice(&section_start.to_le_bytes());
+
+        let jnt = section_start as usize;
+        bytes[jnt..jnt + 4].copy_from_slice(b"JNT0");
+        bytes[jnt + 4..jnt + 8].copy_from_slice(&jnt_size.to_le_bytes());
+        let name_list = jnt + 8;
+        bytes[name_list + 1] = 1;
+        bytes[name_list + 2..name_list + 4].copy_from_slice(&(name_list_size as u16).to_le_bytes());
+        bytes[name_list + 16..name_list + 18].copy_from_slice(&4_u16.to_le_bytes());
+        bytes[name_list + 18..name_list + 20].copy_from_slice(&4_u16.to_le_bytes());
+        bytes[name_list + 20..name_list + 24].copy_from_slice(&animation_offset.to_le_bytes());
+        bytes[name_list + 24..name_list + 28].copy_from_slice(b"Idle");
+
+        let animation = animation_start as usize;
+        bytes[animation..animation + 4].copy_from_slice(b"J\0AC");
+        bytes[animation + 4..animation + 6].copy_from_slice(&2_u16.to_le_bytes());
+        bytes[animation + 6..animation + 8].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[animation + 20..animation + 22].copy_from_slice(&track_offset.to_le_bytes());
+
+        let track = animation + usize::from(track_offset);
+        bytes[track..track + 2].copy_from_slice(&0x06F8_u16.to_le_bytes());
+        bytes[track + 3] = 0;
+        for (offset, value) in [4096_i32, 2048, -1024].into_iter().enumerate() {
+            let start = track + 4 + offset * 4;
+            bytes[start..start + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn bca_state() -> NnsBcaAnimation {
+        let archive = EidosNsbcaArchive::parse(&minimal_bca()).expect("valid BCA0 fixture");
+        let animation = archive.animation(0).expect("animation 0").clone();
+        let nodes = vec![
+            node(0, [10, 20, 30], [2048, 4096, 6144]),
+            node(1, [100, 200, 300], [4096; 3]),
+        ];
+        let bind_pose = nodes.iter().map(|item| item.local).collect();
+        NnsBcaAnimation {
+            // These tests inject a writer and never dereference the model handle.
+            model: NonNull::dangling(),
+            animation,
+            nodes,
+            bind_pose,
+            updates: Vec::new(),
+        }
+    }
 
     #[test]
     fn nns_map_data_stores_track_to_node_mappings() {
@@ -414,5 +531,43 @@ mod tests {
         );
         assert_eq!(clamp_nitro_frame(9 * FX32_ONE as i32, 10), Ok(9 * FX32_ONE));
         assert!(clamp_nitro_frame(0, 0).is_err());
+    }
+
+    #[test]
+    fn bca_frame_restores_untracked_bones_before_applying_the_active_track() {
+        let mut animation = bca_state();
+        let bind_pose = animation.bind_pose.clone();
+        let mut model_pose = vec![identity(), identity()];
+        model_pose[0].elements[3] = 9000;
+        model_pose[1].elements[7] = -7000;
+
+        let updated = apply_frame_with(&mut animation, FX32_ONE as i32, |index, matrix| {
+            model_pose[index as usize] = *matrix;
+            Ok(())
+        })
+        .expect("frame applies");
+        assert_eq!(updated, 1);
+        assert_eq!(model_pose[0].elements[3], 4096);
+        assert_eq!(model_pose[0].elements[7], 2048);
+        assert_eq!(model_pose[0].elements[11], -1024);
+        assert_eq!(model_pose[0].elements[0], 2048);
+        assert_eq!(model_pose[0].elements[5], 4096);
+        assert_eq!(model_pose[0].elements[10], 6144);
+        assert_eq!(model_pose[1], bind_pose[1]);
+    }
+
+    #[test]
+    fn bca_pose_restoration_returns_every_bone_to_its_nsbmd_bind_matrix() {
+        let animation = bca_state();
+        let mut model_pose = vec![identity(), identity()];
+        model_pose[0].elements[3] = 50_000;
+        model_pose[1].elements[11] = -50_000;
+
+        restore_pose_with(&animation, |index, matrix| {
+            model_pose[index as usize] = *matrix;
+            Ok(())
+        })
+        .expect("pose restores");
+        assert_eq!(model_pose, animation.bind_pose);
     }
 }
