@@ -38,10 +38,6 @@ pub(crate) fn install_nns_g3d_texture_callbacks() {
     }
 }
 
-extern "C" fn nns_g3d_texture_vram_range_callback(offset: u32, length: u32) -> i32 {
-    g3d_texture_vram_range_mapped(offset, length)
-}
-
 #[allow(unsafe_code)]
 unsafe extern "C" fn nns_g3d_texture_vram_write_callback(
     offset: u32,
@@ -50,10 +46,6 @@ unsafe extern "C" fn nns_g3d_texture_vram_write_callback(
 ) -> i32 {
     // SAFETY: forwarded unchanged to the synchronous validated VRAM writer.
     unsafe { g3d_texture_vram_write(offset, source.cast(), length) }
-}
-
-extern "C" fn nns_g3d_texture_palette_range_callback(offset: u32, length: u32) -> i32 {
-    g3d_texture_palette_vram_range_mapped(offset, length)
 }
 
 #[allow(unsafe_code)]
