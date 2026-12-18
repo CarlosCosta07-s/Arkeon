@@ -277,7 +277,7 @@ NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
         const NNSG3dResDictEntryHeader *entry_header;
         u32 dict_offset = (u32)offsetof(NNSG3dResMdlSet, dict);
         u16 size_unit;
-        u16 size_total;
+        u16 names_offset_from_entry;
         u32 record_offset;
 
         if (dict_offset > resource->mdl0_size
@@ -290,12 +290,13 @@ NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
         entry_header = (const NNSG3dResDictEntryHeader *)
             ((const u8 *)&modelSet->dict + modelSet->dict.ofsEntry);
         size_unit = read_nitro_u16((const u8 *)entry_header);
-        size_total = read_nitro_u16((const u8 *)entry_header + 2u);
+        names_offset_from_entry = read_nitro_u16((const u8 *)entry_header + 2u);
         record_offset = (u32)modelSet->dict.ofsEntry + 4u;
         if (modelSet->dict.numEntry != 1u || size_unit < sizeof(u32)
-            || size_total < 4u + size_unit
+            || names_offset_from_entry < 4u + size_unit
             || record_offset > modelSet->dict.sizeDictBlk
             || size_unit > modelSet->dict.sizeDictBlk - record_offset
+            || names_offset_from_entry > modelSet->dict.sizeDictBlk - modelSet->dict.ofsEntry
             || dict_offset + modelSet->dict.sizeDictBlk > resource->mdl0_size) {
             record_model_failure();
             return NULL;
@@ -586,7 +587,7 @@ static int nns_dict_view(
     u32 dict_size;
     u32 entry_offset;
     u32 record_size;
-    u32 entry_total;
+    u32 names_offset_from_entry;
     u32 records_size;
     u32 names_offset;
     u32 names_size;
@@ -608,25 +609,29 @@ static int nns_dict_view(
     dict_size = read_nitro_u16((const u8 *)dictionary + 2u);
     entry_offset = read_nitro_u16((const u8 *)dictionary + 6u);
     if (dict_size < 8u || dict_size > owner_size - dict_offset
+        || dictionary->revision != 0u
+        || read_nitro_u16((const u8 *)dictionary + 4u) != 8u
+        || entry_offset != 8u + ((u32)dictionary->numEntry + 1u) * 4u
         || entry_offset > dict_size - 4u) {
         return 0;
     }
 
     record_size = read_nitro_u16((const u8 *)dictionary + entry_offset);
-    entry_total = read_nitro_u16((const u8 *)dictionary + entry_offset + 2u);
+    names_offset_from_entry =
+        read_nitro_u16((const u8 *)dictionary + entry_offset + 2u);
     if (record_size < minimum_record_size
-        || entry_total < 4u
-        || entry_total < 4u + (u32)dictionary->numEntry * record_size) {
+        || names_offset_from_entry < 4u
+        || names_offset_from_entry < 4u + (u32)dictionary->numEntry * record_size) {
         return 0;
     }
 
     records_size = (u32)dictionary->numEntry * record_size;
     if (entry_offset + 4u > dict_size
         || records_size > dict_size - entry_offset - 4u
-        || entry_total > dict_size - entry_offset) {
+        || names_offset_from_entry > dict_size - entry_offset) {
         return 0;
     }
-    names_offset = entry_offset + entry_total;
+    names_offset = entry_offset + names_offset_from_entry;
     names_size = (u32)dictionary->numEntry * 16u;
     if (names_offset > dict_size || names_size > dict_size - names_offset) {
         return 0;
