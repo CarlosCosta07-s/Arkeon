@@ -404,19 +404,14 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaDestroy(handle: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::{
-        EidosMatrix4, EidosModelNode, FX32_ONE, NnsBcaAnimation, NonNull,
-        apply_frame_with, clamp_nitro_frame, make_nns_map_data, restore_pose_with,
+        EidosMatrix4, EidosModelNode, FX32_ONE, NnsBcaAnimation, NonNull, apply_frame_with,
+        clamp_nitro_frame, make_nns_map_data, restore_pose_with,
     };
     use arkeon_renderer::EidosNsbcaArchive;
 
     fn identity() -> EidosMatrix4 {
         EidosMatrix4 {
-            elements: [
-                4096, 0, 0, 0,
-                0, 4096, 0, 0,
-                0, 0, 4096, 0,
-                0, 0, 0, 4096,
-            ],
+            elements: [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096],
         }
     }
 
