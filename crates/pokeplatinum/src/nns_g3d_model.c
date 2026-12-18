@@ -32,7 +32,6 @@ typedef struct ArkeonNnsG3dResource {
     u32 mdl0_size;
     u32 model_count;
     NNSG3dResMdl *model;
-    u32 model_flags;
     struct ArkeonNnsG3dResource *next;
 } ArkeonNnsG3dResource;
 
@@ -42,6 +41,14 @@ static int nns_send_material_state(
 static int nns_send_material_state_by_index(
     ArkeonNnsG3dResource *resource,
     u32 material_index);
+static int nns_modify_model_material_flag(
+    NNSG3dResMdl *model,
+    u32 flag,
+    BOOL is_on);
+static int nns_modify_model_polygon_attr_mask(
+    NNSG3dResMdl *model,
+    u32 mask,
+    BOOL is_on);
 
 extern int Arkeon_NNS_G3dGlbGetLightingState(
     fx16 light_vectors[12],
@@ -507,16 +514,6 @@ void NNSi_G3dModifyPolygonAttrMask(NNSG3dResMdl *model, BOOL is_on, u32 mask)
         record_model_failure();
         return;
     }
-}
-
-static void set_model_flag(NNSG3dResMdl *model, u32 flag)
-{
-    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
-    if (resource == NULL) {
-        record_model_failure();
-        return;
-    }
-    resource->model_flags |= flag;
 }
 
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model)
@@ -1164,7 +1161,6 @@ static int nns_send_material_state_by_index(
     u32 color1_mask;
     u32 global_color0;
     u32 global_color1;
-    u32 global_polygon_attr;
     u32 polygon_attr;
     u32 parameters[6];
 
