@@ -593,6 +593,7 @@ const G3dModelNode *g3d_model_node(const G3dModel *m, u32 i);
 void g3d_model_set_node_local(G3dModel *m, u32 i, const G3dMtx *local);
 void g3d_model_set_node_parent(G3dModel *m, u32 i, s32 parent);
 void g3d_model_update_nodes(G3dModel *m);
+int g3d_sbc_draw_material_probe(void);
 u32                 g3d_model_draw_count(const G3dModel *m);
 const G3dModelDraw *g3d_model_draw(const G3dModel *m, u32 i);
 /* Returns a validated raw GX command span for one parsed shape. */
