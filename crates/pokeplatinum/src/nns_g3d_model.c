@@ -1272,6 +1272,39 @@ static int nns_send_material_state_by_index(
     return 1;
 }
 
+int Arkeon_NNS_G3dMaterialStateMergeProbe(void)
+{
+    NNSG3dResMatData material_data = { 0 };
+    const u16 global_colors[4] = {
+        0x0111u, 0x0222u, 0x0333u, 0x0444u
+    };
+    const u32 global_flags[2] = { 1u, 0u };
+    const s32 global_polygon[6] = { 5, 2, 1, 0x2A, 0x15, 0x0800 };
+    u32 output[3];
+
+    material_data.flag =
+        (u16)(0x0040u | 0x0100u | 0x0200u | 0x0800u);
+    material_data.diffAmb = 0x01234567u;
+    material_data.specEmi = 0x07655432u;
+    material_data.polyAttr = 0x09070000u;
+    material_data.polyAttrMask = 0x3F1F0000u;
+
+    if (!nns_compose_material_registers(
+            &material_data, global_colors, global_flags, global_polygon, output)) {
+        return 1;
+    }
+    if (output[0] != 0x02224567u) {
+        return 2;
+    }
+    if (output[1] != 0x04445432u) {
+        return 3;
+    }
+    if (output[2] != 0x09070865u) {
+        return 4;
+    }
+    return 0;
+}
+
 static int nns_send_material_state(
     ArkeonNnsG3dResource *resource,
     u32 shape_index)
