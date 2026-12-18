@@ -430,6 +430,7 @@ int Arkeon_NNS_G3dGlbGetState(
     u32 *projectionKind,
     u32 *generation
 );
+BOOL NNS_G3dResDefaultSetup(void *resourceData);
 NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header);
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index);
 void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model);
