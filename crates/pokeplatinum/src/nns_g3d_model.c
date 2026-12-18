@@ -1145,6 +1145,64 @@ BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *tex
  * The packed command words match NitroSystem's SBC MAT default handler:
  * DIF_AMB, SPE_EMI, POLYGON_ATTR, followed by TEXIMAGE_PARAM and PLTT_BASE.
  */
+/*
+ * Pure equivalent of Nitro CalcMatAnmResult's local/global material merge.
+ * output[0..2] are DIF_AMB, SPE_EMI and POLYGON_ATTR register values.
+ */
+static int nns_compose_material_registers(
+    const NNSG3dResMatData *material_data,
+    const u16 global_material_colors[4],
+    const u32 global_material_flags[2],
+    const s32 global_polygon_state[6],
+    u32 output[3])
+{
+    u32 material_flag;
+    u32 color0_mask;
+    u32 color1_mask;
+    u32 global_color0;
+    u32 global_color1;
+    u32 global_polygon_attr;
+
+    if (material_data == NULL || global_material_colors == NULL
+        || global_material_flags == NULL || global_polygon_state == NULL
+        || output == NULL) {
+        return 0;
+    }
+
+    material_flag = material_data->flag;
+    color0_mask =
+        ((material_flag & 0x0040u) != 0u ? 0x00007FFFu : 0u)
+        | ((material_flag & 0x0080u) != 0u ? 0x7FFF0000u : 0u)
+        | ((material_flag & 0x0100u) != 0u ? 0x00008000u : 0u);
+    color1_mask =
+        ((material_flag & 0x0200u) != 0u ? 0x00007FFFu : 0u)
+        | ((material_flag & 0x0400u) != 0u ? 0x7FFF0000u : 0u)
+        | ((material_flag & 0x0800u) != 0u ? 0x00008000u : 0u);
+
+    global_color0 = (u32)(global_material_colors[0] & 0x7FFFu)
+        | ((global_material_flags[0] != 0u) ? 0x00008000u : 0u)
+        | ((u32)(global_material_colors[1] & 0x7FFFu) << 16);
+    global_color1 = (u32)(global_material_colors[2] & 0x7FFFu)
+        | ((global_material_flags[1] != 0u) ? 0x00008000u : 0u)
+        | ((u32)(global_material_colors[3] & 0x7FFFu) << 16);
+
+    global_polygon_attr =
+        ((u32)global_polygon_state[0] & 0x0Fu)
+        | (((u32)global_polygon_state[1] & 0x03u) << 4)
+        | (((u32)global_polygon_state[2] & 0x03u) << 6)
+        | ((u32)global_polygon_state[5] & 0xF800u)
+        | (((u32)global_polygon_state[4] & 0x1Fu) << 16)
+        | (((u32)global_polygon_state[3] & 0x3Fu) << 24);
+
+    output[0] = (global_color0 & ~color0_mask)
+        | (material_data->diffAmb & color0_mask);
+    output[1] = (global_color1 & ~color1_mask)
+        | (material_data->specEmi & color1_mask);
+    output[2] = (global_polygon_attr & ~material_data->polyAttrMask)
+        | (material_data->polyAttr & material_data->polyAttrMask);
+    return 1;
+}
+
 static int nns_send_material_state_by_index(
     ArkeonNnsG3dResource *resource,
     u32 material_index)
@@ -1198,42 +1256,20 @@ static int nns_send_material_state_by_index(
      * G3D registers according to NNS_G3D_MATFLAG_*: set means retain the
      * material's component; clear means inherit the current global component.
      */
-    material_flag = material_data->flag;
-    color0_mask =
-        ((material_flag & 0x0040u) != 0u ? 0x00007FFFu : 0u)
-        | ((material_flag & 0x0080u) != 0u ? 0x7FFF0000u : 0u)
-        | ((material_flag & 0x0100u) != 0u ? 0x00008000u : 0u);
-    color1_mask =
-        ((material_flag & 0x0200u) != 0u ? 0x00007FFFu : 0u)
-        | ((material_flag & 0x0400u) != 0u ? 0x7FFF0000u : 0u)
-        | ((material_flag & 0x0800u) != 0u ? 0x00008000u : 0u);
-
-    global_color0 = (u32)(material_colors[0] & 0x7FFFu)
-        | ((material_flags[0] != 0u) ? 0x00008000u : 0u)
-        | ((u32)(material_colors[1] & 0x7FFFu) << 16);
-    global_color1 = (u32)(material_colors[2] & 0x7FFFu)
-        | ((material_flags[1] != 0u) ? 0x00008000u : 0u)
-        | ((u32)(material_colors[3] & 0x7FFFu) << 16);
-
-    polygon_attr =
-        ((u32)polygon_state[0] & 0x0Fu)
-        | (((u32)polygon_state[1] & 0x03u) << 4)
-        | (((u32)polygon_state[2] & 0x03u) << 6)
-        | ((u32)polygon_state[5] & 0xF800u)
-        | (((u32)polygon_state[4] & 0x1Fu) << 16)
-        | (((u32)polygon_state[3] & 0x3Fu) << 24);
-    polygon_attr = (polygon_attr & ~material_data->polyAttrMask)
-        | (material_data->polyAttr & material_data->polyAttrMask);
+    if (!nns_compose_material_registers(
+            material_data,
+            material_colors,
+            material_flags,
+            polygon_state,
+            parameters)) {
+        return 0;
+    }
+    polygon_attr = parameters[2];
 
     if ((polygon_attr & 0x001F0000u) == 0u) {
         return 2; /* Nitro's MAT handler marks alpha-zero materials hidden. */
     }
 
-    parameters[0] = (global_color0 & ~color0_mask)
-        | (material_data->diffAmb & color0_mask);
-    parameters[1] = (global_color1 & ~color1_mask)
-        | (material_data->specEmi & color1_mask);
-    parameters[2] = polygon_attr;
     parameters[3] = 0x00002B2Au;
     parameters[4] = material_data->texImageParam;
     parameters[5] = material_data->texPlttBase;
@@ -1474,6 +1510,39 @@ int Arkeon_NNS_G3dMaterialBindProbe(void)
     if ((material_data->polyAttrMask & 0x001F0000u) == 0u) {
         stage = 16;
         goto done;
+    }
+
+    {
+        const u16 global_colors[4] = { 0x0111u, 0x0222u, 0x0333u, 0x0444u };
+        const u32 global_flags[2] = { 1u, 0u };
+        const s32 global_polygon[6] = { 5, 2, 1, 0x2A, 0x15, 0x0800 };
+        u32 composed[3];
+
+        material_data->flag =
+            (u16)(0x0040u | 0x0100u | 0x0200u | 0x0800u);
+        material_data->diffAmb = 0x01234567u;
+        material_data->specEmi = 0x07655432u;
+        material_data->polyAttr = 0x09070000u;
+        material_data->polyAttrMask = 0x3F1F0000u;
+
+        if (!nns_compose_material_registers(
+                material_data, global_colors, global_flags,
+                global_polygon, composed)) {
+            stage = 17;
+            goto done;
+        }
+        if (composed[0] != 0x02224567u) {
+            stage = 18;
+            goto done;
+        }
+        if (composed[1] != 0x04445432u) {
+            stage = 19;
+            goto done;
+        }
+        if (composed[2] != 0x09070865u) {
+            stage = 20;
+            goto done;
+        }
     }
 
 done:
