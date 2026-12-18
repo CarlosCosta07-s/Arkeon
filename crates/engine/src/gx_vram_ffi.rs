@@ -1024,9 +1024,10 @@ mod tests {
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
 
         // A/B provide 256 KiB of texture space for the normal, 4x4 and
-        // remapped 4x4 index streams. E/G provide texture-palette space.
+        // remapped 4x4 index streams. E is the valid single-bank texture-
+        // palette mapping (0x010); 0x050 is not a Nitro GXVRamTexPltt enum.
         gx_set_bank_for_tex(0x003);
-        gx_set_bank_for_tex_pltt(0x050);
+        gx_set_bank_for_tex_pltt(0x010);
 
         // SAFETY: the C probe owns its synthetic TEX0 buffers on its stack.
         // It calls the NNS loader synchronously while this ARM9 VRAM binding
