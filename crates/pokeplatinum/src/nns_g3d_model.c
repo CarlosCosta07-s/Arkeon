@@ -1463,6 +1463,22 @@ int Arkeon_NNS_G3dMaterialBindProbe(void)
         stage = 12;
         goto done;
     }
+    if (!nns_modify_model_material_flag(model, 0x0040u, FALSE)) {
+        stage = 13;
+        goto done;
+    }
+    if ((material_data->flag & 0x0040u) != 0u) {
+        stage = 14;
+        goto done;
+    }
+    if (!nns_modify_model_polygon_attr_mask(model, 0x001F0000u, TRUE)) {
+        stage = 15;
+        goto done;
+    }
+    if ((material_data->polyAttrMask & 0x001F0000u) == 0u) {
+        stage = 16;
+        goto done;
+    }
 
 done:
     return stage;
