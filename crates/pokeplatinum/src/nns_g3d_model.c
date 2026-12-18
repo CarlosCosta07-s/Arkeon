@@ -52,6 +52,14 @@ static ArkeonNnsG3dTextureWriteCallback sTextureWriteCallback;
 static ArkeonNnsG3dTextureRangeCallback sPaletteRangeCallback;
 static ArkeonNnsG3dTextureWriteCallback sPaletteWriteCallback;
 
+typedef u32 (*ArkeonNnsGfdAllocCallback)(u32 size, u32 mode, u32 options);
+typedef int (*ArkeonNnsGfdFreeCallback)(u32 key);
+
+static ArkeonNnsGfdAllocCallback sGfdAllocTextureCallback;
+static ArkeonNnsGfdFreeCallback sGfdFreeTextureCallback;
+static ArkeonNnsGfdAllocCallback sGfdAllocPaletteCallback;
+static ArkeonNnsGfdFreeCallback sGfdFreePaletteCallback;
+
 /*
  * The C model adapter is also linked by the standalone pokeplatinum test
  * crate. It must not depend directly on Rust symbols owned by engine, because
@@ -68,6 +76,64 @@ void Arkeon_NNS_G3dSetTextureVramCallbacks(
     sTextureWriteCallback = textureWrite;
     sPaletteRangeCallback = paletteRange;
     sPaletteWriteCallback = paletteWrite;
+}
+
+/*
+ * The allocator callbacks are process-stable bridges. Their target allocator
+ * state lives in the active GuestMemorySession, not in these C globals.
+ */
+void Arkeon_NNS_GfdSetCallbacks(
+    ArkeonNnsGfdAllocCallback allocTexture,
+    ArkeonNnsGfdFreeCallback freeTexture,
+    ArkeonNnsGfdAllocCallback allocPalette,
+    ArkeonNnsGfdFreeCallback freePalette)
+{
+    sGfdAllocTextureCallback = allocTexture;
+    sGfdFreeTextureCallback = freeTexture;
+    sGfdAllocPaletteCallback = allocPalette;
+    sGfdFreePaletteCallback = freePalette;
+}
+
+NNSGfdTexKey NNS_GfdAllocTexVram(u32 sizeBytes, BOOL compressed4x4, u32 options)
+{
+    if (sGfdAllocTextureCallback == NULL) {
+        return NNS_GFD_ALLOC_ERROR_TEXKEY;
+    }
+    return sGfdAllocTextureCallback(sizeBytes, compressed4x4 != FALSE, options);
+}
+
+u32 NNS_GfdFreeTexVram(NNSGfdTexKey key)
+{
+    if (key == NNS_GFD_ALLOC_ERROR_TEXKEY || sGfdFreeTextureCallback == NULL) {
+        return 1u;
+    }
+    return sGfdFreeTextureCallback(key) != 0 ? 0u : 1u;
+}
+
+NNSGfdPlttKey NNS_GfdAllocPlttVram(u32 sizeBytes, BOOL fourColour, u32 options)
+{
+    if (sGfdAllocPaletteCallback == NULL) {
+        return NNS_GFD_ALLOC_ERROR_PLTTKEY;
+    }
+    return sGfdAllocPaletteCallback(sizeBytes, fourColour != FALSE, options);
+}
+
+int NNS_GfdFreePlttVram(NNSGfdPlttKey key)
+{
+    if (key == NNS_GFD_ALLOC_ERROR_PLTTKEY || sGfdFreePaletteCallback == NULL) {
+        return 1;
+    }
+    return sGfdFreePaletteCallback(key) != 0 ? 0 : 1;
+}
+
+u32 NNS_GfdGetTexKeyAddr(NNSGfdTexKey key)
+{
+    return (key << 16) >> 13;
+}
+
+u32 NNS_GfdGetPlttKeyAddr(NNSGfdPlttKey key)
+{
+    return (key & 0xFFFFu) << 3;
 }
 
 static void record_model_failure(void)
