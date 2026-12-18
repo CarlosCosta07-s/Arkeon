@@ -352,8 +352,16 @@ void GX_BeginLoadTexPltt(void);
 void GX_LoadTexPltt(const void *source, u32 destSlotAddr, u32 sizeBytes);
 void GX_EndLoadTexPltt(void);
 
+void Arkeon_NNS_GfdSetCallbacks(
+    u32 (*allocTexture)(u32 size, u32 mode, u32 options),
+    int (*freeTexture)(u32 key),
+    u32 (*allocPalette)(u32 size, u32 mode, u32 options),
+    int (*freePalette)(u32 key)
+);
 NNSGfdTexKey NNS_GfdAllocTexVram(u32 sizeBytes, BOOL is4x4Compressed, u32 options);
+u32 NNS_GfdFreeTexVram(NNSGfdTexKey key);
 NNSGfdPlttKey NNS_GfdAllocPlttVram(u32 sizeBytes, BOOL is4Palette, u32 options);
+int NNS_GfdFreePlttVram(NNSGfdPlttKey key);
 u32 NNS_GfdGetTexKeyAddr(NNSGfdTexKey key);
 u32 NNS_GfdGetPlttKeyAddr(NNSGfdPlttKey key);
 
