@@ -532,7 +532,7 @@ mod tests {
     fn bca_frame_restores_untracked_bones_before_applying_the_active_track() {
         let mut animation = bca_state();
         let bind_pose = animation.bind_pose.clone();
-        let mut model_pose = vec![identity(), identity()];
+        let mut model_pose = [identity(), identity()];
         model_pose[0].elements[3] = 9000;
         model_pose[1].elements[7] = -7000;
 
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn bca_pose_restoration_returns_every_bone_to_its_nsbmd_bind_matrix() {
         let animation = bca_state();
-        let mut model_pose = vec![identity(), identity()];
+        let mut model_pose = [identity(), identity()];
         model_pose[0].elements[3] = 50_000;
         model_pose[1].elements[11] = -50_000;
 
