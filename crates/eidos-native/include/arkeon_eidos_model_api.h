@@ -16,6 +16,9 @@ uint32_t arkeon_eidos_model_shape_count(const void *opaque);
 uint32_t arkeon_eidos_model_node_count(const void *opaque);
 uint32_t arkeon_eidos_model_draw_count(const void *opaque);
 
+/* Deterministic probe for opcode-first SBC material and node associations. */
+int32_t arkeon_eidos_sbc_draw_material_probe(void);
+
 /*
  * Returns one shape's SBC material index, material-derived texture name,
  * vertex/polygon counts and convenience node index. texture_name is a
