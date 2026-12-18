@@ -565,6 +565,6 @@ mod tests {
             Ok(())
         })
         .expect("pose restores");
-        assert_eq!(model_pose, animation.bind_pose);
+        assert_eq!(model_pose.as_slice(), animation.bind_pose.as_slice());
     }
 }
