@@ -180,3 +180,13 @@ Além disso, a análise do /demo/title/op_demo.narc do ROM fornecido confirmou c
 - A execução no PC e Android e a comparação de imagem do primeiro frame ainda não foram demonstradas por esta atualização.
 
 O estado de CI deve ser consultado no workflow do commit mais recente; uma compilação ou suíte de probes aprovada não deve ser descrita como boot jogável.
+
+## Correção do interpretador SBC (18/12/2026)
+
+O parser Eidos agora lê o fluxo SBC na ordem Nitro: byte de comando primeiro, seguido dos argumentos. A antiga heurística que procurava pares de bytes e inferia opcode no segundo byte foi removida. O novo leitor valida o comprimento de cada comando e reconhece NODE, MAT, SHP, NODEDESC, BB, BBY, NODEMIX, CALLDL, POSSCALE, ENVMAP, PRJMAP, NOP e RET no enquadramento do fluxo.
+
+Cada G3dModelDraw mantém separadamente shape, node e material ativos naquela ocorrência. O bridge Eidos exporta o material por draw; NNS_G3dDraw deixa de inferi-lo apenas do shape, evitando perda de material quando a mesma geometria é instanciada em contextos diferentes.
+
+A leitura independente dos dez modelos BMD0 de /demo/title/op_demo.narc foi refeita com a ordem correta dos comandos. Foram encontradas 199 ocorrências SHP; todos os índices de shape, node e material estavam dentro dos limites declarados pelos modelos, sem opcode desconhecido no fluxo inspecionado. O probe determinístico do CI também alterna dois materiais e dois nós, verificando que as duas ocorrências preservam o material e a hierarquia corretos.
+
+O interpretador ainda não executa todos os efeitos dos comandos SBC: em particular, cálculo de billboard BB/BBY, escala de posição POSSCALE, composição de NODEMIX/animação, callbacks CALLDL e mapeamento ambiental/projetivo ainda precisam ser executados no pipeline de renderização. A leitura e retenção dos metadados não equivalem à reprodução visual completa desses efeitos.
