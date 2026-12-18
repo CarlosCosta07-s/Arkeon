@@ -1638,9 +1638,14 @@ BOOL NNS_G3dResDefaultSetup(void *resource_data)
         return TRUE;
     }
 
+    texture_size = NNS_G3dTexGetRequiredSize(texture);
+    texture4x4_size = NNS_G3dTex4x4GetRequiredSize(texture);
+    palette_size = NNS_G3dPlttGetRequiredSize(texture);
+
     /* Already uploaded: keep the existing keys and only finish model binding. */
-    if ((texture->texInfo.flag & 1u) != 0u
-        || (texture->tex4x4Info.flag & 1u) != 0u) {
+    if ((texture_size == 0u || (texture->texInfo.flag & 1u) != 0u)
+        && (texture4x4_size == 0u || (texture->tex4x4Info.flag & 1u) != 0u)
+        && (palette_size == 0u || (texture->plttInfo.flag & 1u) != 0u)) {
         if (memcmp(header->signature, "BMD0", 4u) == 0) {
             NNSG3dResMdlSet *model_set = NNS_G3dGetMdlSet(header);
             return model_set != NULL
@@ -1649,16 +1654,20 @@ BOOL NNS_G3dResDefaultSetup(void *resource_data)
         return TRUE;
     }
 
+    /* A partial upload from outside this setup path must not allocate again. */
+    if ((texture->texInfo.flag & 1u) != 0u
+        || (texture->tex4x4Info.flag & 1u) != 0u
+        || (texture->plttInfo.flag & 1u) != 0u) {
+        record_texture_failure();
+        return FALSE;
+    }
+
     texture->texInfo.vramKey = 0u;
     texture->tex4x4Info.vramKey = 0u;
     texture->plttInfo.vramKey = 0u;
     texture->texInfo.flag = (u16)(texture->texInfo.flag & ~1u);
     texture->tex4x4Info.flag = (u16)(texture->tex4x4Info.flag & ~1u);
     texture->plttInfo.flag = (u16)(texture->plttInfo.flag & ~1u);
-
-    texture_size = NNS_G3dTexGetRequiredSize(texture);
-    texture4x4_size = NNS_G3dTex4x4GetRequiredSize(texture);
-    palette_size = NNS_G3dPlttGetRequiredSize(texture);
 
     if (texture_size != 0u) {
         texture_key = NNS_GfdAllocTexVram(texture_size, FALSE, 0u);
