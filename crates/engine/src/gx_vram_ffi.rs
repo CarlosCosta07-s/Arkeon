@@ -22,13 +22,13 @@ static NNS_G3D_TEXTURE_CALLBACKS: Once = Once::new();
 pub(crate) fn install_nns_g3d_texture_callbacks() {
     NNS_G3D_TEXTURE_CALLBACKS.call_once(|| {
         unsafe extern "C" {
-        fn Arkeon_NNS_G3dSetTextureVramCallbacks(
-            texture_range: extern "C" fn(u32, u32) -> i32,
-            texture_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
-            palette_range: extern "C" fn(u32, u32) -> i32,
-            palette_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
-        );
-    }
+            fn Arkeon_NNS_G3dSetTextureVramCallbacks(
+                texture_range: extern "C" fn(u32, u32) -> i32,
+                texture_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
+                palette_range: extern "C" fn(u32, u32) -> i32,
+                palette_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
+            );
+        }
 
         // SAFETY: the C adapter stores process-lifetime function pointers only.
         // Each callback resolves the session through the current thread's binding.
