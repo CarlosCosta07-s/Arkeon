@@ -8058,6 +8058,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/nns_g3d_global.c")
         // Eidos-backed single-model NNS resource and render-object adapter.
         .file("src/nns_g3d_model.c")
+        .file("src/nns_g3d_animation.c")
         // Original Platinum camera state and view/projection calculations.
         .file("src/camera_upstream.c")
         .file("src/title_screen_upstream.c")

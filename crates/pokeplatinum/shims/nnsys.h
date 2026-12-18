@@ -311,25 +311,35 @@ typedef struct NNSG3dAnmObj_ {
     u8 numMapData;
     u16 mapData[1];
 } NNSG3dAnmObj;
+
+typedef struct NNSFndAllocator NNSFndAllocator;
+
+typedef struct NNSG3dResAnmHeader_ {
+    u8 category0;
+    u8 revision;
+    u16 category1;
+} NNSG3dResAnmHeader;
 typedef struct NNSG2dScreenData NNSG2dScreenData;
 typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
 
 /*
  * Host-side transient adapter for the original NNS render-object callsites.
  * This is deliberately not advertised as the Nintendo DS NitroSystem wire
- * layout: the host recompiles the original C sources, and the only public
- * field currently consumed outside the NNS implementation is resMdl (for
- * Easy3D_DrawRenderObjSimple). It is not stored in SaveTable data.
+ * layout: the host recompiles the original C sources. The model pointer and
+ * three transient animation lists are the only fields used by this adapter.
+ * It is never persisted in SaveTable data.
  */
 typedef struct NNSG3dRenderObj {
     NNSG3dResMdl *resMdl;
+    NNSG3dAnmObj *anmMat;
+    NNSG3dAnmObj *anmJnt;
+    NNSG3dAnmObj *anmVis;
 } NNSG3dRenderObj;
 
 /*
- * NitroSystem function signatures referenced by title_screen.c. These
- * declarations permit compiling the original translation unit only; the
- * host implementations/link closure are still required before overlay 77
- * can be registered or executed.
+ * NitroSystem NNSG3dAnmObj lifecycle APIs used by the title screen. The host
+ * implements the BCA skeleton-animation path; BTA material evaluation remains
+ * a separate integration stage.
  */
 NNSG3dAnmObj *NNS_G3dAllocAnmObj(
     NNSFndAllocator *allocator,
@@ -355,6 +365,8 @@ void NNS_G3dAnmObjInit(
     const NNSG3dResTex *texture
 );
 void NNS_G3dRenderObjAddAnmObj(NNSG3dRenderObj *renderObject, NNSG3dAnmObj *animation);
+void NNS_G3dRenderObjRemoveAnmObj(NNSG3dRenderObj *renderObject, NNSG3dAnmObj *animation);
+void NNS_G3dAnmObjSetFrame(NNSG3dAnmObj *animation, fx32 frame);
 fx32 NNS_G3dAnmObjGetNumFrame(const NNSG3dAnmObj *animation);
 void NNS_G3dMdlUseMdlAlpha(NNSG3dResMdl *model);
 void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model);

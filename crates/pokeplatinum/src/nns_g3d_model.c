@@ -73,6 +73,12 @@ static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
 static u32 sArkeonNnsG3dTextureFailures;
 
+extern void Arkeon_NNS_G3dApplyJointAnimations(NNSG3dRenderObj *renderObject);
+extern void Arkeon_NNS_G3dRenderObjReset(NNSG3dRenderObj *renderObject);
+extern void Arkeon_NNS_G3dAnimationsResourceFreed(void *memory);
+extern void Arkeon_NNS_G3dAnimationsModelFreed(NNSG3dResMdl *model);
+extern void Arkeon_NNS_G3dAnimationsReset(void);
+
 typedef int (*ArkeonNnsG3dTextureRangeCallback)(u32 offset, u32 length);
 typedef int (*ArkeonNnsG3dTextureWriteCallback)(
     u32 offset,
@@ -215,6 +221,13 @@ static ArkeonNnsG3dResource *find_resource_by_model(const NNSG3dResMdl *model)
         }
     }
     return NULL;
+}
+
+/* Borrowed model handle used by the Rust NSBCA adapter. */
+void *Arkeon_NNS_G3dGetEidosModelHandle(NNSG3dResMdl *model)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    return resource != NULL ? resource->eidos_model : NULL;
 }
 
 static int ensure_heap_free_observer(void)
@@ -364,14 +377,23 @@ NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
  */
 void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model)
 {
-    if (renderObject == NULL || find_resource_by_model(model) == NULL) {
+    if (renderObject == NULL) {
         record_model_failure();
-        if (renderObject != NULL) {
-            renderObject->resMdl = NULL;
-        }
+        return;
+    }
+    Arkeon_NNS_G3dRenderObjReset(renderObject);
+    if (find_resource_by_model(model) == NULL) {
+        record_model_failure();
+        renderObject->resMdl = NULL;
+        renderObject->anmMat = NULL;
+        renderObject->anmJnt = NULL;
+        renderObject->anmVis = NULL;
         return;
     }
     renderObject->resMdl = model;
+    renderObject->anmMat = NULL;
+    renderObject->anmJnt = NULL;
+    renderObject->anmVis = NULL;
 }
 
 
@@ -735,6 +757,8 @@ void NNS_G3dDraw(NNSG3dRenderObj *renderObject)
         return;
     }
 
+    Arkeon_NNS_G3dApplyJointAnimations(renderObject);
+
     draw_count = arkeon_eidos_model_draw_count(resource->eidos_model);
     if (draw_count == 0u) {
         draw_count = arkeon_eidos_model_shape_count(resource->eidos_model);
@@ -856,10 +880,12 @@ void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model)
 void Arkeon_NNS_G3dResourceFreed(void *memory)
 {
     ArkeonNnsG3dResource **link = &sArkeonNnsG3dResources;
+    Arkeon_NNS_G3dAnimationsResourceFreed(memory);
     while (*link != NULL) {
         ArkeonNnsG3dResource *resource = *link;
         if ((void *)resource->resource == memory) {
             *link = resource->next;
+            Arkeon_NNS_G3dAnimationsModelFreed(resource->model);
             arkeon_eidos_model_close(resource->eidos_model);
             free(resource);
             return;
@@ -871,6 +897,7 @@ void Arkeon_NNS_G3dResourceFreed(void *memory)
 void Arkeon_NNS_G3dModelReset(void)
 {
     ArkeonNnsG3dResource *resource = sArkeonNnsG3dResources;
+    Arkeon_NNS_G3dAnimationsReset();
     while (resource != NULL) {
         ArkeonNnsG3dResource *next = resource->next;
         arkeon_eidos_model_close(resource->eidos_model);

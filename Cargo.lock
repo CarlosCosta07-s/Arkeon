@@ -140,6 +140,7 @@ dependencies = [
  "arkeon-ds-sdk-compat",
  "arkeon-eidos-native",
  "arkeon-heap-observer",
+ "arkeon-renderer",
  "cc",
  "getrandom",
 ]

@@ -9,6 +9,7 @@ arkeon-cartridge = { path = "../nds-format" }
 arkeon-ds-sdk-compat = { path = "../ds-sdk-compat" }
 arkeon-heap-observer = { path = "../heap-observer" }
 arkeon-eidos-native = { path = "../eidos-native" }
+arkeon-renderer = { path = "../renderer" }
 getrandom = "=0.4.4"
 
 [build-dependencies]
