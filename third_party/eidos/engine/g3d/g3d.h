@@ -526,6 +526,8 @@ typedef struct G3dModelDraw {
     u32 shape;
     u32 node;
     u32 material; /* active SBC material, or 0xFFFFFFFF when not bound */
+    u32 billboard_mode; /* 0: none, 1: BB, 2: BBY */
+    u32 pos_scale_mode; /* 0: none, 1: posScale, 2: inverse posScale */
 } G3dModelDraw;
 
 /*
