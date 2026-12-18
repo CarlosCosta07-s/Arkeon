@@ -21,19 +21,15 @@
 #define ARKEON_NNS_MODEL_FLAG_MODEL_ALPHA (1u << 5)
 #define ARKEON_NNS_MODEL_FLAG_MODEL_POLYGON_ID (1u << 6)
 
-struct NNSG3dResMdl {
-    u32 magic;
-    struct ArkeonNnsG3dResource *owner;
-    u32 flags;
-};
-
 typedef struct ArkeonNnsG3dResource {
     const NNSG3dResFileHeader *resource;
     const NNSG3dResMdlSet *model_set;
+    const u8 *mdl0;
     void *eidos_model;
     u32 mdl0_size;
     u32 model_count;
-    NNSG3dResMdl model;
+    NNSG3dResMdl *model;
+    u32 model_flags;
     struct ArkeonNnsG3dResource *next;
 } ArkeonNnsG3dResource;
 
@@ -178,7 +174,7 @@ static ArkeonNnsG3dResource *find_resource_by_model(const NNSG3dResMdl *model)
     ArkeonNnsG3dResource *resource;
     for (resource = sArkeonNnsG3dResources; resource != NULL;
          resource = resource->next) {
-        if (&resource->model == model) {
+        if (resource->model == model) {
             return resource;
         }
     }
@@ -246,12 +242,10 @@ NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header)
     }
 
     resource->resource = header;
-    resource->model_set =
-        (const NNSG3dResMdlSet *)((const u8 *)header + mdl0_offset);
+    resource->mdl0 = (const u8 *)header + mdl0_offset;
+    resource->model_set = (const NNSG3dResMdlSet *)resource->mdl0;
     resource->mdl0_size = mdl0_size;
     resource->model_count = model_count;
-    resource->model.magic = ARKEON_NNS_MODEL_MAGIC;
-    resource->model.owner = resource;
     resource->next = sArkeonNnsG3dResources;
     sArkeonNnsG3dResources = resource;
     return (NNSG3dResMdlSet *)resource->model_set;
@@ -264,11 +258,60 @@ NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header)
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
 {
     ArkeonNnsG3dResource *resource = find_resource_by_model_set(modelSet);
+    const u8 *record;
+    u32 model_offset;
+
+    /* The Eidos adapter parses model zero only. Keep unsupported indices closed. */
     if (resource == NULL || resource->model_count != 1u || index != 0u) {
         record_model_failure();
         return NULL;
     }
-    return &resource->model;
+    record = (const u8 *)modelSet->dict.node;
+    {
+        const NNSG3dResDictEntryHeader *entry_header;
+        u32 dict_offset = (u32)offsetof(NNSG3dResMdlSet, dict);
+        u16 size_unit;
+        u16 size_total;
+        u32 record_offset;
+
+        if (dict_offset > resource->mdl0_size
+            || sizeof(NNSG3dResDict) > resource->mdl0_size - dict_offset
+            || modelSet->dict.sizeDictBlk < 8u
+            || modelSet->dict.ofsEntry > modelSet->dict.sizeDictBlk - 4u) {
+            record_model_failure();
+            return NULL;
+        }
+        entry_header = (const NNSG3dResDictEntryHeader *)
+            ((const u8 *)&modelSet->dict + modelSet->dict.ofsEntry);
+        size_unit = read_nitro_u16((const u8 *)entry_header);
+        size_total = read_nitro_u16((const u8 *)entry_header + 2u);
+        record_offset = (u32)modelSet->dict.ofsEntry + 4u;
+        if (modelSet->dict.numEntry != 1u || size_unit < sizeof(u32)
+            || size_total < 4u + size_unit
+            || record_offset > modelSet->dict.sizeDictBlk
+            || size_unit > modelSet->dict.sizeDictBlk - record_offset
+            || dict_offset + modelSet->dict.sizeDictBlk > resource->mdl0_size) {
+            record_model_failure();
+            return NULL;
+        }
+        record = (const u8 *)&modelSet->dict + record_offset;
+    }
+    model_offset = read_nitro_u32(record);
+    if (model_offset > resource->mdl0_size
+        || sizeof(NNSG3dResMdl) > resource->mdl0_size - model_offset) {
+        record_model_failure();
+        return NULL;
+    }
+    resource->model = (NNSG3dResMdl *)(resource->mdl0 + model_offset);
+    if (resource->model->size < sizeof(NNSG3dResMdl)
+        || resource->model->size > resource->mdl0_size - model_offset
+        || resource->model->ofsMat >= resource->model->size
+        || resource->model->info.numMat == 0u) {
+        resource->model = NULL;
+        record_model_failure();
+        return NULL;
+    }
+    return resource->model;
 }
 
 /*
@@ -397,7 +440,7 @@ static void set_model_flag(NNSG3dResMdl *model, u32 flag)
         record_model_failure();
         return;
     }
-    resource->model.flags |= flag;
+    resource->model_flags |= flag;
 }
 
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model)
@@ -447,8 +490,6 @@ void Arkeon_NNS_G3dResourceFreed(void *memory)
         if ((void *)resource->resource == memory) {
             *link = resource->next;
             arkeon_eidos_model_close(resource->eidos_model);
-            resource->model.magic = 0;
-            resource->model.owner = NULL;
             free(resource);
             return;
         }
@@ -462,8 +503,6 @@ void Arkeon_NNS_G3dModelReset(void)
     while (resource != NULL) {
         ArkeonNnsG3dResource *next = resource->next;
         arkeon_eidos_model_close(resource->eidos_model);
-        resource->model.magic = 0;
-        resource->model.owner = NULL;
         free(resource);
         resource = next;
     }
