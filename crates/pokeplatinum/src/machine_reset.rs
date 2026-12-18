@@ -73,6 +73,28 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sArkeonNnsG3dModelFailures",
         UnitGlobalReset::ClearedByMachineReset,
     ),
+    (
+        "sArkeonNnsG3dTextureFailures",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    // Callbacks NNS VRAM são bridges stateless para o binding TLS do engine;
+    // permanecem instalados no processo, mas não retêm sessão guest.
+    (
+        "sTextureRangeCallback",
+        UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
+    ),
+    (
+        "sTextureWriteCallback",
+        UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
+    ),
+    (
+        "sPaletteRangeCallback",
+        UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
+    ),
+    (
+        "sPaletteWriteCallback",
+        UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
+    ),
     // Buffers usados somente pelos probes de SendDL; ambos são BSS de teste.
     ("sNnsG3dCaptured", UnitGlobalReset::ClearedByMachineReset),
     (
