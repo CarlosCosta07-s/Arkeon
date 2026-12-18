@@ -140,3 +140,43 @@ O transporte dos bytes agora existe, mas isto **não** completa `NNS_G3dResDefau
 4. validação com os BMD0/BTX0 reais de `/demo/title/op_demo.narc` e só então registro/execução do overlay 77.
 
 Os offsets e a remapagem TEX4x4 foram confrontados com os callsites e corpos NitroSystem reconstruídos em Aletheia e com as estruturas NNS usadas por Platinum. A transferência host permanece síncrona; não representa o pipeline GX completo nem prova primeiro boot.
+
+
+## Integração de materiais, GFD e setup de recursos (17/12/2026)
+
+Esta atualização substitui os limites de material/VRAM descritos nas seções anteriores. O adaptador agora implementa a sequência usada pelo Easy3D de Platinum para recursos BMD0/BTX0:
+
+1. NNS_G3dGetTex localiza o bloco TEX0 pela tabela de offsets do contêiner Nitro, sem procurar tags arbitrariamente no payload.
+2. NNS_G3dResDefaultSetup obtém os tamanhos normal, TEX4x4 e paleta, aloca chaves GFD na VRAM mapeada da sessão, grava as chaves nos campos NNS, executa os uploads e associa os dicionários do modelo aos dicionários de textura/paleta.
+3. Em caso de falha de alocação, upload ou binding, as chaves obtidas nessa chamada são liberadas e os campos de recurso carregado são limpos. Chamadas repetidas reaproveitam recursos totalmente carregados em vez de alocar novamente.
+
+A alocação GFD foi movida para GfdVramAllocator, propriedade de cada GuestMemorySession. As chaves mantêm o packing Nitro; o caminho comprimido reserva também a região de índices TEX4x4 no endereço remapeado. As rotinas de liberação rejeitam chaves desconhecidas e a verificação de mapeamento exige que toda a extensão esteja conectada a bancos VRAM ativos. Isto implementa o subconjunto de alocação necessário ao caminho de abertura; não é ainda a implementação integral de todos os modos e heaps do gerenciador GFD original.
+
+### Binding de material e estado GX
+
+NNS_G3dBindMdlTex, NNS_G3dBindMdlPltt e NNS_G3dBindMdlSet agora percorrem as listas de vínculo do material e resolvem os nomes nos dicionários TEX0 e de paleta. Os campos texImageParam, escala S/T e texPlttBase são atualizados nos NNSG3dResMatData originais. Os cabeçalhos e offsets dos dicionários são validados antes de qualquer registro ser alterado.
+
+As chamadas NNS_G3dMdlUseGlbDiff/Amb/Spec/Emi, NNS_G3dMdlUseGlbLightEnableFlag, NNS_G3dMdlUseMdlAlpha e NNS_G3dMdlUseMdlPolygonID também alteram os flags/máscaras dos materiais reais. Antes da display list de cada shape, o adaptador combina os valores de material locais com os registradores globais de iluminação e POLYGON_ATTR, seguindo as máscaras Nitro. Materiais cujo alpha efetivo é zero são tratados como ocultos.
+
+NNS_G3dDraw1Mat1Shp agora interpreta shapeIndex como índice direto de shape e materialIndex como índice de material. sendMaterial controla a emissão do pacote de estado; o helper não confunde o índice de shape com a lista de draws do parser.
+
+### Verificações e dados de abertura
+
+Foram acrescentados probes para:
+- chaves GFD normais, comprimidas e de paleta, com liberação e rejeição de double-free;
+- binding sintético de textura/paleta e atualização dos campos de material;
+- flags globais/local de material e máscara de atributos;
+- NNS_G3dResDefaultSetup sobre um BTX0/TEX0 sintético, verificando os bytes no snapshot da VRAM da sessão;
+- transferência normal, TEX4x4, índices auxiliares e paleta com cobertura de regiões mapeadas/não mapeadas.
+
+Além disso, a análise do /demo/title/op_demo.narc do ROM fornecido confirmou correspondência por nome entre as listas TexToMat/PlttToMat de todos os modelos de abertura e os respectivos conjuntos de textura: modelos 100–101 com BTX0 102; modelos 103–108 com BTX0 109; modelos 110–111 com BTX0 112. Isso confirma a compatibilidade dos nomes nos recursos examinados, mas ainda não prova um frame visual do jogo.
+
+### O que permanece antes do primeiro boot visual
+
+- A execução completa do SBC ainda não está fechada: callbacks, comandos de material, hierarquia de nós, seleção de shape e display lists estão conectados, mas faltam a paridade de todos os comandos SBC, animações e estados especiais.
+- As flags globais de material/atributo já são aplicadas, mas a composição completa de iluminação, toon/highlight, fog, transparência, culling e modos especiais precisa ser confrontada com cenas reais.
+- O pipeline GX host ainda usa transporte síncrono. Não reproduz DMA assíncrono do hardware nem sobreposição CPU/GX.
+- A closure de serviços e símbolos transitivos do overlay 77 (game_opening), incluindo a inicialização da aplicação, deve ser concluída antes do registro/execução do overlay.
+- A execução no PC e Android e a comparação de imagem do primeiro frame ainda não foram demonstradas por esta atualização.
+
+O estado de CI deve ser consultado no workflow do commit mais recente; uma compilação ou suíte de probes aprovada não deve ser descrita como boot jogável.
