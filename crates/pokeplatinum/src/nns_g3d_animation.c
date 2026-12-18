@@ -505,7 +505,7 @@ void NNS_G3dRenderObjAddAnmObj(
     ArkeonNnsAnimationSidecar *sidecar;
     NNSG3dAnmObj **list;
     NNSG3dAnmObj *cursor;
-    const u8 category;
+    u8 category;
     if (render_object == NULL || animation == NULL || animation->resAnm == NULL) {
         record_animation_failure();
         return;

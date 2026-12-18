@@ -19,9 +19,9 @@ pub mod machine_reset;
 pub mod nitro_overlay;
 #[cfg(test)]
 mod nitro_overlay_tests;
-pub mod nns_g3d_global;
 #[allow(unsafe_code)]
 pub mod nns_g3d_animation;
+pub mod nns_g3d_global;
 #[allow(unsafe_code)]
 pub mod nns_g3d_model;
 pub mod overlay_catalog;

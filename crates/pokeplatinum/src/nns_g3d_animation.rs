@@ -5,7 +5,7 @@
 //! NNSG3dAnmObj continua sendo a fonte do relógio, como no NitroSystem.
 
 use std::ffi::{c_char, c_void};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::NonNull;
 use std::slice;
 
@@ -116,27 +116,16 @@ fn read_model_node(model: NonNull<c_void>, index: u32) -> Result<EidosModelNode,
     })
 }
 
-fn set_node_local(
-    model: NonNull<c_void>,
-    index: u32,
-    matrix: &EidosMatrix4,
-) -> Result<(), ()> {
+fn set_node_local(model: NonNull<c_void>, index: u32, matrix: &EidosMatrix4) -> Result<(), ()> {
     // SAFETY: the matrix has exactly sixteen fx32 elements and is borrowed only
     // for this call. The model handle is owned by the C sidecar.
     let status = unsafe {
-        arkeon_eidos_model_set_node_local(
-            model.as_ptr(),
-            index,
-            matrix.elements.as_ptr(),
-        )
+        arkeon_eidos_model_set_node_local(model.as_ptr(), index, matrix.elements.as_ptr())
     };
     if status == 0 { Ok(()) } else { Err(()) }
 }
 
-fn make_nns_map_data(
-    targets: impl Iterator<Item = u8>,
-    node_count: usize,
-) -> Result<Vec<u16>, ()> {
+fn make_nns_map_data(targets: impl Iterator<Item = u8>, node_count: usize) -> Result<Vec<u16>, ()> {
     let mut map = Vec::new();
     map.try_reserve_exact(node_count).map_err(|_| ())?;
     map.resize(node_count, 0);
@@ -156,9 +145,7 @@ fn clamp_nitro_frame(frame_fx32: i32, frame_count: u16) -> Result<u32, ()> {
     if frame_count == 0 {
         return Err(());
     }
-    let duration = u32::from(frame_count)
-        .checked_mul(FX32_ONE)
-        .ok_or(())?;
+    let duration = u32::from(frame_count).checked_mul(FX32_ONE).ok_or(())?;
     let max_frame = duration.checked_sub(1).ok_or(())?;
     Ok(u32::try_from(frame_fx32.max(0))
         .map_err(|_| ())?
@@ -230,10 +217,7 @@ fn apply_frame(animation: &mut NnsBcaAnimation, frame_fx32: i32) -> Result<usize
         )?;
     }
 
-    let sample_frame = clamp_nitro_frame(
-        frame_fx32,
-        animation.animation.frame_count,
-    )?;
+    let sample_frame = clamp_nitro_frame(frame_fx32, animation.animation.frame_count)?;
 
     animation.updates.clear();
     for target in animation.animation.target_indices() {
@@ -311,10 +295,7 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaCopyMapData(
     // SAFETY: the handle is created by Arkeon_NNS_G3dBcaCreate and remains
     // owned by the C NNS animation sidecar until its matching free callback.
     let animation = unsafe { handle.cast::<NnsBcaAnimation>().as_ref() };
-    let map = match make_nns_map_data(
-        animation.animation.target_indices(),
-        animation.nodes.len(),
-    ) {
+    let map = match make_nns_map_data(animation.animation.target_indices(), animation.nodes.len()) {
         Ok(map) if map.len() <= usize::try_from(capacity).unwrap_or(0) => map,
         _ => return -1,
     };
@@ -337,10 +318,7 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaGetNumFrame(handle: *const c_void) -> 
 
 /// Aplica o frame e atualiza a hierarquia local/world no modelo Eidos.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn Arkeon_NNS_G3dBcaApplyFrame(
-    handle: *mut c_void,
-    frame_fx32: i32,
-) -> i32 {
+pub unsafe extern "C" fn Arkeon_NNS_G3dBcaApplyFrame(handle: *mut c_void, frame_fx32: i32) -> i32 {
     let Some(mut handle) = NonNull::new(handle) else {
         return -1;
     };
@@ -378,7 +356,7 @@ pub unsafe extern "C" fn Arkeon_NNS_G3dBcaDestroy(handle: *mut c_void) {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_nitro_frame, make_nns_map_data, FX32_ONE};
+    use super::{FX32_ONE, clamp_nitro_frame, make_nns_map_data};
 
     #[test]
     fn nns_map_data_stores_track_to_node_mappings() {
@@ -395,7 +373,10 @@ mod tests {
     #[test]
     fn nns_frame_clock_clamps_to_last_subframe() {
         assert_eq!(clamp_nitro_frame(-1, 10), Ok(0));
-        assert_eq!(clamp_nitro_frame(10 * FX32_ONE as i32, 10), Ok(10 * FX32_ONE - 1));
+        assert_eq!(
+            clamp_nitro_frame(10 * FX32_ONE as i32, 10),
+            Ok(10 * FX32_ONE - 1)
+        );
         assert_eq!(clamp_nitro_frame(9 * FX32_ONE as i32, 10), Ok(9 * FX32_ONE));
         assert!(clamp_nitro_frame(0, 0).is_err());
     }
