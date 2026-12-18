@@ -521,10 +521,11 @@ typedef struct G3dModelNode {
     G3dMtx world;           /* local composed with the ancestors'       */
 } G3dModelNode;
 
-/* One draw of a shape under a node, in render-command order. */
+/* One shape occurrence under a node and material, in SBC render order. */
 typedef struct G3dModelDraw {
     u32 shape;
     u32 node;
+    u32 material; /* active SBC material, or 0xFFFFFFFF when not bound */
 } G3dModelDraw;
 
 /*
