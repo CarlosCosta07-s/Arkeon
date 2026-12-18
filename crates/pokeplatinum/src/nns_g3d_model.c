@@ -556,6 +556,422 @@ static u32 read_nitro_u32(const u8 *bytes)
         | ((u32)bytes[3] << 24);
 }
 
+typedef struct ArkeonNnsDictView {
+    const u8 *records;
+    const u8 *names;
+    u32 count;
+    u32 record_size;
+    u32 block_size;
+} ArkeonNnsDictView;
+
+/* Validate the complete NNS resource dictionary before exposing any entry. */
+static int nns_dict_view(
+    const u8 *owner,
+    u32 owner_size,
+    const NNSG3dResDict *dictionary,
+    u32 minimum_record_size,
+    ArkeonNnsDictView *view)
+{
+    uintptr_t owner_address;
+    uintptr_t dict_address;
+    u32 dict_offset;
+    u32 dict_size;
+    u32 entry_offset;
+    u32 record_size;
+    u32 entry_total;
+    u32 records_size;
+    u32 names_offset;
+    u32 names_size;
+
+    if (owner == NULL || dictionary == NULL || view == NULL) {
+        return 0;
+    }
+    owner_address = (uintptr_t)owner;
+    dict_address = (uintptr_t)dictionary;
+    if (dict_address < owner_address
+        || dict_address - owner_address > owner_size) {
+        return 0;
+    }
+    dict_offset = (u32)(dict_address - owner_address);
+    if (dict_offset > owner_size || 8u > owner_size - dict_offset) {
+        return 0;
+    }
+
+    dict_size = read_nitro_u16((const u8 *)dictionary + 2u);
+    entry_offset = read_nitro_u16((const u8 *)dictionary + 6u);
+    if (dict_size < 8u || dict_size > owner_size - dict_offset
+        || entry_offset > dict_size - 4u) {
+        return 0;
+    }
+
+    record_size = read_nitro_u16((const u8 *)dictionary + entry_offset);
+    entry_total = read_nitro_u16((const u8 *)dictionary + entry_offset + 2u);
+    if (record_size < minimum_record_size
+        || entry_total < 4u
+        || entry_total < 4u + (u32)dictionary->numEntry * record_size) {
+        return 0;
+    }
+
+    records_size = (u32)dictionary->numEntry * record_size;
+    if (entry_offset + 4u > dict_size
+        || records_size > dict_size - entry_offset - 4u
+        || entry_total > dict_size - entry_offset) {
+        return 0;
+    }
+    names_offset = entry_offset + entry_total;
+    names_size = (u32)dictionary->numEntry * 16u;
+    if (names_offset > dict_size || names_size > dict_size - names_offset) {
+        return 0;
+    }
+
+    view->records = (const u8 *)dictionary + entry_offset + 4u;
+    view->names = (const u8 *)dictionary + names_offset;
+    view->count = dictionary->numEntry;
+    view->record_size = record_size;
+    view->block_size = dict_size;
+    return 1;
+}
+
+static const u8 *nns_dict_record(const ArkeonNnsDictView *view, u32 index)
+{
+    if (view == NULL || index >= view->count) {
+        return NULL;
+    }
+    return view->records + index * view->record_size;
+}
+
+static const u8 *nns_dict_name(const ArkeonNnsDictView *view, u32 index)
+{
+    if (view == NULL || index >= view->count) {
+        return NULL;
+    }
+    return view->names + index * 16u;
+}
+
+static int nns_name_equals(const u8 *resource_name, const NNSG3dResName *name)
+{
+    u32 index;
+    if (resource_name == NULL || name == NULL) {
+        return 0;
+    }
+    for (index = 0; index < 16u; index++) {
+        u8 expected = (u8)name->name[index];
+        if (resource_name[index] != expected) {
+            return 0;
+        }
+        if (expected == 0u) {
+            return 1;
+        }
+    }
+    return 1;
+}
+
+static int nns_dict_find_name(
+    const ArkeonNnsDictView *view,
+    const NNSG3dResName *name,
+    u32 *index_out)
+{
+    u32 index;
+    if (view == NULL || name == NULL || index_out == NULL) {
+        return 0;
+    }
+    for (index = 0; index < view->count; index++) {
+        if (nns_name_equals(nns_dict_name(view, index), name)) {
+            *index_out = index;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static NNSG3dResMat *nns_model_material_block(
+    const NNSG3dResMdl *model,
+    u32 *material_block_size)
+{
+    u32 end_offset;
+    if (model == NULL || material_block_size == NULL
+        || model->size < sizeof(NNSG3dResMdl)
+        || model->ofsMat == 0u
+        || model->ofsMat > model->size - sizeof(NNSG3dResMat)) {
+        return NULL;
+    }
+    end_offset = model->ofsShp;
+    if (end_offset == 0u || end_offset > model->size || end_offset <= model->ofsMat) {
+        end_offset = model->size;
+    }
+    *material_block_size = end_offset - model->ofsMat;
+    if (*material_block_size < sizeof(NNSG3dResMat)) {
+        return NULL;
+    }
+    return (NNSG3dResMat *)((u8 *)model + model->ofsMat);
+}
+
+static NNSG3dResMatData *nns_material_data_by_index(
+    NNSG3dResMat *material,
+    u32 material_size,
+    const ArkeonNnsDictView *material_dictionary,
+    u32 index)
+{
+    const u8 *record = nns_dict_record(material_dictionary, index);
+    u32 material_offset;
+    u16 item_size;
+    if (record == NULL || material_dictionary->record_size < sizeof(u32)) {
+        return NULL;
+    }
+    material_offset = read_nitro_u32(record);
+    if (material_offset > material_size
+        || offsetof(NNSG3dResMatData, effectData) > material_size - material_offset) {
+        return NULL;
+    }
+    item_size = read_nitro_u16((const u8 *)material + material_offset + 2u);
+    if (item_size < offsetof(NNSG3dResMatData, effectData)
+        || item_size > material_size - material_offset) {
+        return NULL;
+    }
+    return (NNSG3dResMatData *)((u8 *)material + material_offset);
+}
+
+static int nns_bind_texture_material(
+    NNSG3dResMat *material,
+    u32 material_size,
+    const ArkeonNnsDictView *material_dictionary,
+    const NNSG3dResTexToMatIdx *bind_data,
+    const NNSG3dResDictTexData *texture_data,
+    const NNSG3dResTex *texture)
+{
+    const u8 *material_indices;
+    u32 texture_key;
+    u32 texture_address;
+    u32 width;
+    u32 height;
+    u32 item_index;
+
+    if (material == NULL || material_dictionary == NULL || bind_data == NULL
+        || texture_data == NULL || texture == NULL
+        || bind_data->offset > material_size
+        || bind_data->numIdx > material_size - bind_data->offset) {
+        return 0;
+    }
+
+    if ((texture_data->texImageParam & 0x1C000000u) == 0x14000000u) {
+        texture_key = texture->tex4x4Info.vramKey;
+    } else {
+        texture_key = texture->texInfo.vramKey;
+    }
+    if (texture_key == 0u) {
+        return 0;
+    }
+    texture_address = NNS_GfdGetTexKeyAddr(texture_key) >> 3;
+    width = texture_data->extraParam & 0x7FFu;
+    height = (texture_data->extraParam >> 11) & 0x7FFu;
+    if (width == 0u || height == 0u) {
+        return 0;
+    }
+
+    material_indices = (const u8 *)material + bind_data->offset;
+    for (item_index = 0; item_index < bind_data->numIdx; item_index++) {
+        NNSG3dResMatData *material_data = nns_material_data_by_index(
+            material, material_size, material_dictionary, material_indices[item_index]);
+        if (material_data == NULL
+            || material_data->origWidth == 0u
+            || material_data->origHeight == 0u) {
+            return 0;
+        }
+        material_data->texImageParam |= texture_data->texImageParam + texture_address;
+        material_data->magW = (fx32)(((u64)width << 12) / material_data->origWidth);
+        material_data->magH = (fx32)(((u64)height << 12) / material_data->origHeight);
+    }
+    return 1;
+}
+
+static int nns_bind_palette_material(
+    NNSG3dResMat *material,
+    u32 material_size,
+    const ArkeonNnsDictView *material_dictionary,
+    const NNSG3dResPlttToMatIdx *bind_data,
+    const NNSG3dResDictPlttData *palette_data,
+    const NNSG3dResTex *texture)
+{
+    const u8 *material_indices;
+    u16 palette_base;
+    u16 vram_offset;
+    u32 item_index;
+
+    if (material == NULL || material_dictionary == NULL || bind_data == NULL
+        || palette_data == NULL || texture == NULL
+        || bind_data->offset > material_size
+        || bind_data->numIdx > material_size - bind_data->offset
+        || texture->plttInfo.vramKey == 0u) {
+        return 0;
+    }
+
+    palette_base = palette_data->offset;
+    vram_offset = (u16)(NNS_GfdGetPlttKeyAddr(texture->plttInfo.vramKey) >> 3);
+    if ((palette_data->flag & 1u) == 0u) {
+        palette_base >>= 1;
+        vram_offset >>= 1;
+    }
+    material_indices = (const u8 *)material + bind_data->offset;
+    for (item_index = 0; item_index < bind_data->numIdx; item_index++) {
+        NNSG3dResMatData *material_data = nns_material_data_by_index(
+            material, material_size, material_dictionary, material_indices[item_index]);
+        if (material_data == NULL) {
+            return 0;
+        }
+        material_data->texPlttBase = (u16)(palette_base + vram_offset);
+    }
+    return 1;
+}
+
+static int nns_bind_model_texture_list(
+    NNSG3dResMdl *model,
+    const NNSG3dResTex *texture,
+    int palette_list)
+{
+    NNSG3dResMat *material;
+    u32 material_size;
+    ArkeonNnsDictView material_dictionary;
+    ArkeonNnsDictView bind_dictionary;
+    ArkeonNnsDictView resource_dictionary;
+    const NNSG3dResDict *resource_dict;
+    u32 bind_offset;
+    u32 index;
+    int result = 1;
+
+    if (model == NULL || texture == NULL) {
+        return 0;
+    }
+    material = nns_model_material_block(model, &material_size);
+    if (material == NULL
+        || !nns_dict_view((const u8 *)material, material_size,
+                          &material->dict, sizeof(u32), &material_dictionary)) {
+        return 0;
+    }
+
+    bind_offset = palette_list
+        ? read_nitro_u16((const u8 *)material + 2u)
+        : read_nitro_u16((const u8 *)material);
+    if (bind_offset == 0u) {
+        return 1;
+    }
+    if (bind_offset > material_size
+        || sizeof(NNSG3dResDict) > material_size - bind_offset) {
+        return 0;
+    }
+    if (!nns_dict_view((const u8 *)material, material_size,
+                       (const NNSG3dResDict *)((const u8 *)material + bind_offset),
+                       sizeof(NNSG3dResTexToMatIdx), &bind_dictionary)) {
+        return 0;
+    }
+
+    if (palette_list) {
+        if (texture->plttInfo.ofsDict == 0u
+            || texture->plttInfo.ofsDict > texture->header.size
+            || sizeof(NNSG3dResDict) > texture->header.size - texture->plttInfo.ofsDict) {
+            return 0;
+        }
+        resource_dict = (const NNSG3dResDict *)
+            ((const u8 *)texture + texture->plttInfo.ofsDict);
+        if (!nns_dict_view((const u8 *)texture, texture->header.size,
+                           resource_dict, sizeof(NNSG3dResDictPlttData),
+                           &resource_dictionary)) {
+            return 0;
+        }
+    } else {
+        if (texture->texInfo.ofsDict == 0u
+            || texture->texInfo.ofsDict > texture->header.size
+            || sizeof(NNSG3dResDict) > texture->header.size - texture->texInfo.ofsDict) {
+            return 0;
+        }
+        resource_dict = (const NNSG3dResDict *)
+            ((const u8 *)texture + texture->texInfo.ofsDict);
+        if (!nns_dict_view((const u8 *)texture, texture->header.size,
+                           resource_dict, sizeof(NNSG3dResDictTexData),
+                           &resource_dictionary)) {
+            return 0;
+        }
+    }
+
+    for (index = 0; index < bind_dictionary.count; index++) {
+        const u8 *bind_record = nns_dict_record(&bind_dictionary, index);
+        const u8 *name_bytes = nns_dict_name(&bind_dictionary, index);
+        const u8 *resource_record;
+        u32 resource_index;
+        u32 bind_flag;
+        NNSG3dResName name;
+
+        if (bind_record == NULL || name_bytes == NULL
+            || bind_dictionary.record_size < sizeof(NNSG3dResTexToMatIdx)) {
+            return 0;
+        }
+        memcpy(name.name, name_bytes, sizeof(name.name));
+        if (!nns_dict_find_name(&resource_dictionary, &name, &resource_index)) {
+            result = 0;
+            continue;
+        }
+        resource_record = nns_dict_record(&resource_dictionary, resource_index);
+        if (resource_record == NULL) {
+            return 0;
+        }
+        bind_flag = bind_record[3];
+        if ((bind_flag & 1u) != 0u) {
+            continue;
+        }
+        if (palette_list) {
+            if (!nns_bind_palette_material(
+                    material,
+                    material_size,
+                    &material_dictionary,
+                    (const NNSG3dResPlttToMatIdx *)bind_record,
+                    (const NNSG3dResDictPlttData *)resource_record,
+                    texture)) {
+                return 0;
+            }
+        } else if (!nns_bind_texture_material(
+                       material,
+                       material_size,
+                       &material_dictionary,
+                       (const NNSG3dResTexToMatIdx *)bind_record,
+                       (const NNSG3dResDictTexData *)resource_record,
+                       texture)) {
+            return 0;
+        }
+        ((NNSG3dResTexToMatIdx *)(uintptr_t)bind_record)->flag =
+            (u8)(bind_flag | 1u);
+    }
+    return result;
+}
+
+/* NNS G3D binds each texture/palette dictionary entry to its named materials. */
+BOOL NNS_G3dBindMdlTex(NNSG3dResMdl *model, const NNSG3dResTex *texture)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    if (resource == NULL || !nns_bind_model_texture_list(model, texture, 0)) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL NNS_G3dBindMdlPltt(NNSG3dResMdl *model, const NNSG3dResTex *texture)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    if (resource == NULL || !nns_bind_model_texture_list(model, texture, 1)) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *texture)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model_set(model_set);
+    if (resource == NULL || resource->model == NULL) {
+        record_model_failure();
+        return FALSE;
+    }
+    return NNS_G3dBindMdlTex(resource->model, texture)
+        && NNS_G3dBindMdlPltt(resource->model, texture);
+}
+
 NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header)
 {
     const u8 *bytes = (const u8 *)header;
