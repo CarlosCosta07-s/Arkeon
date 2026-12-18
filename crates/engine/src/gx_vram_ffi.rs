@@ -962,6 +962,61 @@ mod tests {
     }
 
     #[test]
+    fn nns_g3d_uploads_normal_compressed_and_palette_bytes_to_the_bound_vram_views() {
+        use super::{
+            gx_set_bank_for_tex, gx_set_bank_for_tex_pltt,
+        };
+        use arkeon_ds_services::DsVramView;
+
+        unsafe extern "C" {
+            fn Arkeon_Pokeplatinum_NnsG3dTextureUploadProbe() -> i32;
+        }
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        // A/B provide 256 KiB of texture space for the normal, 4x4 and
+        // remapped 4x4 index streams. E/G provide texture-palette space.
+        gx_set_bank_for_tex(0x003);
+        gx_set_bank_for_tex_pltt(0x050);
+
+        // SAFETY: the C probe owns its synthetic TEX0 buffers on its stack.
+        // It calls the NNS loader synchronously while this ARM9 VRAM binding
+        // remains active, and does not retain any pointer after returning.
+        let status = unsafe { Arkeon_Pokeplatinum_NnsG3dTextureUploadProbe() };
+        assert_eq!(status, 0, "NNS texture upload probe failed at stage {status}");
+
+        let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
+            .expect("session remains bound");
+
+        let normal: [u8; 16] = core::array::from_fn(|index| 0x10 + index as u8);
+        let compressed: [u8; 16] = core::array::from_fn(|index| 0x30 + index as u8);
+        let compressed_indices: [u8; 8] = core::array::from_fn(|index| 0x50 + index as u8);
+        let palette: [u8; 8] = core::array::from_fn(|index| 0x70 + index as u8);
+
+        let mut observed_normal = [0_u8; 16];
+        let mut observed_compressed = [0_u8; 16];
+        let mut observed_indices = [0_u8; 8];
+        let mut observed_palette = [0_u8; 8];
+        let mut invalid_texture_target = [0xFF_u8; 16];
+        let mut invalid_palette_target = [0xFF_u8; 8];
+
+        assert!(snapshot.read_view(DsVramView::TextureData, 0x10, &mut observed_normal));
+        assert!(snapshot.read_view(DsVramView::TextureData, 0x100, &mut observed_compressed));
+        assert!(snapshot.read_view(DsVramView::TextureData, 0x20080, &mut observed_indices));
+        assert!(snapshot.read_view(DsVramView::TexturePalette, 0x20, &mut observed_palette));
+        assert!(snapshot.read_view(DsVramView::TextureData, 0x40, &mut invalid_texture_target));
+        assert!(snapshot.read_view(DsVramView::TexturePalette, 0x60, &mut invalid_palette_target));
+
+        assert_eq!(observed_normal, normal);
+        assert_eq!(observed_compressed, compressed);
+        assert_eq!(observed_indices, compressed_indices);
+        assert_eq!(observed_palette, palette);
+        assert_eq!(invalid_texture_target, [0; 16]);
+        assert_eq!(invalid_palette_target, [0; 8]);
+    }
+
+    #[test]
     fn unsupported_bg_bank_enum_fails_without_changing_vramcnt() {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
