@@ -115,3 +115,28 @@ Esta etapa ainda não equivale à renderização completa de game_opening. Perma
 6. validação no Windows/Android depois que o C NNS adapter estiver compilado em todos os alvos.
 
 O probe novo usa apenas um cabeçalho NSBMD deliberadamente inválido para verificar rejeição segura, `RenderObj` nulo e ausência de sidecars órfãos. Ele **não** é um teste de renderização real de modelo. Até validar os membros reais 100–101, 103–108 e 110–111 e fechar as texturas 102, 109 e 112 de `/demo/title/op_demo.narc`, o overlay 77 permanece sem registro/execução e não há primeiro boot visual.
+
+
+## Transporte de textura e paleta NNS (18/12/2026)
+
+A camada host agora expõe as chamadas síncronas `GX_BeginLoadTex`, `GX_LoadTex`, `GX_EndLoadTex` e seus equivalentes de paleta. Como a sessão mantém backing físico compartilhado entre bancos e vistas de motor, o host copia diretamente para a vista 3D já mapeada; não simula DMA nem remapeia bancos para LCDC durante a transferência.
+
+Foram implementados em `crates/pokeplatinum/src/nns_g3d_model.c`:
+
+- `NNS_G3dTexLoad`: carrega a região de textura normal e, para TEX4x4, também a região auxiliar de índices no segundo destino calculado pela regra Nitro;
+- `NNS_G3dPlttLoad`: carrega a região de paleta no endereço obtido da chave GFD;
+- ambas validam o tamanho do bloco TEX0, offsets/tamanhos de origem e o mapeamento integral da região de destino antes da cópia;
+- as flags de recurso carregado só são marcadas após a validação da transferência.
+
+O teste integrado em `crates/engine/src/gx_vram_ffi.rs` vincula uma sessão ARM9, mapeia A/B como textura e E/G como paleta, chama os entry points C NNS e verifica os bytes gravados nos offsets normal, TEX4x4, índice auxiliar e paleta. Também cobre offsets de origem inválidos e confirma que não há gravação nem flag de carregamento nesses casos.
+
+### Limite desta entrega
+
+O transporte dos bytes agora existe, mas isto **não** completa `NNS_G3dResDefaultSetup` nem a associação visual do modelo. Continuam pendentes:
+
+1. alocação/liberação GFD real por sessão para produzir `NNSGfdTexKey` e `NNSGfdPlttKey` sem colisões;
+2. `NNS_G3dBindMdlTex` / `NNS_G3dBindMdlPltt`, vínculo SBC material/shape, chaves de textura/paleta e magnificação UV;
+3. emissão de estado de material, iluminação, alpha e polygon ID antes de cada shape;
+4. validação com os BMD0/BTX0 reais de `/demo/title/op_demo.narc` e só então registro/execução do overlay 77.
+
+Os offsets e a remapagem TEX4x4 foram confrontados com os callsites e corpos NitroSystem reconstruídos em Aletheia e com as estruturas NNS usadas por Platinum. A transferência host permanece síncrona; não representa o pipeline GX completo nem prova primeiro boot.
