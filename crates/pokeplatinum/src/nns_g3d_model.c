@@ -1214,11 +1214,6 @@ static int nns_send_material_state_by_index(
     u32 material_flags[2];
     s32 polygon_state[6];
     u32 material_size;
-    u32 material_flag;
-    u32 color0_mask;
-    u32 color1_mask;
-    u32 global_color0;
-    u32 global_color1;
     u32 polygon_attr;
     u32 parameters[6];
 
