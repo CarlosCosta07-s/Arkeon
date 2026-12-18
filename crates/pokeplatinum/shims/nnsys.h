@@ -137,7 +137,7 @@ typedef struct NNSG3dResTex_ {
 /* NitroSystem resource dictionary entry header and fixed-width name. */
 typedef struct NNSG3dResDictEntryHeader_ {
     u16 sizeUnit;
-    u16 sizeTotal;
+    u16 ofsName;
     u8 data[4];
 } NNSG3dResDictEntryHeader;
 
