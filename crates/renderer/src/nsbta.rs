@@ -47,14 +47,15 @@ impl Display for EidosNsbtaError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Truncated { offset, length } => {
-                write!(formatter, "BTA0 truncado em {offset:#x} ao ler {length} bytes")
+                write!(
+                    formatter,
+                    "BTA0 truncado em {offset:#x} ao ler {length} bytes"
+                )
             }
             Self::InvalidStructure(reason) => {
                 write!(formatter, "estrutura BTA0 inválida: {reason}")
             }
-            Self::MissingTextureSrtSection => {
-                formatter.write_str("BTA0 não contém seção SRT0")
-            }
+            Self::MissingTextureSrtSection => formatter.write_str("BTA0 não contém seção SRT0"),
             Self::InvalidName { index } => {
                 write!(formatter, "nome Nitro inválido no índice {index}")
             }
@@ -65,12 +66,8 @@ impl Display for EidosNsbtaError {
                 formatter.write_str("BTA0 excede os limites de recursos aceitos")
             }
             Self::InvalidCurve => formatter.write_str("curva BTA0 inválida"),
-            Self::SampleOverflow => {
-                formatter.write_str("amostra BTA0 excedeu o intervalo FX32")
-            }
-            Self::AllocationFailed => {
-                formatter.write_str("não foi possível reservar memória BTA0")
-            }
+            Self::SampleOverflow => formatter.write_str("amostra BTA0 excedeu o intervalo FX32"),
+            Self::AllocationFailed => formatter.write_str("não foi possível reservar memória BTA0"),
         }
     }
 }
@@ -189,8 +186,7 @@ impl EidosNsbtaArchive {
 
         let mut animations = Vec::new();
         for index in 0..section_count {
-            let section_start =
-                read_u32(bytes, header_size + index * 4, file_size)? as usize;
+            let section_start = read_u32(bytes, header_size + index * 4, file_size)? as usize;
             checked_range(bytes, section_start, 8, file_size)?;
             if checked_range(bytes, section_start, 4, file_size)? != b"SRT0" {
                 continue;
@@ -201,11 +197,12 @@ impl EidosNsbtaArchive {
                     "SRT0 menor que cabeçalho e dicionário",
                 ));
             }
-            let section_end = section_start
-                .checked_add(section_size)
-                .ok_or(EidosNsbtaError::InvalidOffset {
-                    offset: section_start,
-                })?;
+            let section_end =
+                section_start
+                    .checked_add(section_size)
+                    .ok_or(EidosNsbtaError::InvalidOffset {
+                        offset: section_start,
+                    })?;
             checked_range(bytes, section_start, section_size, file_size)?;
             let mut parsed = parse_srt_section(bytes, section_start, section_end)?;
             if animations.len() + parsed.len() > MAX_ANIMATIONS {
@@ -268,7 +265,9 @@ impl EidosNsbtaAnimation {
         let Some(material) = self.materials.get(material_index) else {
             return Ok(None);
         };
-        material.sample(frame.min(self.frame_count.saturating_sub(1))).map(Some)
+        material
+            .sample(frame.min(self.frame_count.saturating_sub(1)))
+            .map(Some)
     }
 
     /// Localiza um material pelo nome e amostra suas curvas SRT.
@@ -277,7 +276,11 @@ impl EidosNsbtaAnimation {
         material_name: &str,
         frame: u16,
     ) -> Result<Option<EidosNsbtaTexSrtSample>, EidosNsbtaError> {
-        let Some(index) = self.materials.iter().position(|item| item.name == material_name) else {
+        let Some(index) = self
+            .materials
+            .iter()
+            .position(|item| item.name == material_name)
+        else {
             return Ok(None);
         };
         self.sample_material(index, frame)
@@ -313,9 +316,7 @@ impl VectorCurve {
     fn sample(&self, frame: u16) -> Result<i32, EidosNsbtaError> {
         match self {
             Self::Constant(value) => Ok(*value),
-            Self::Samples { info, values } => {
-                sample_vector_curve(*info, values, u32::from(frame))
-            }
+            Self::Samples { info, values } => sample_vector_curve(*info, values, u32::from(frame)),
         }
     }
 }
@@ -345,15 +346,19 @@ fn parse_srt_section(
         .try_reserve_exact(set_dictionary.names.len())
         .map_err(|_| EidosNsbtaError::AllocationFailed)?;
     for (index, name) in set_dictionary.names.iter().enumerate() {
-        let record = set_dictionary.records.get(index).ok_or(
-            EidosNsbtaError::InvalidStructure("registro de animação ausente"),
-        )?;
+        let record = set_dictionary
+            .records
+            .get(index)
+            .ok_or(EidosNsbtaError::InvalidStructure(
+                "registro de animação ausente",
+            ))?;
         let relative_offset = read_u32(record, 0, record.len())? as usize;
-        let animation_start = section_start
-            .checked_add(relative_offset)
-            .ok_or(EidosNsbtaError::InvalidOffset {
-                offset: relative_offset,
-            })?;
+        let animation_start =
+            section_start
+                .checked_add(relative_offset)
+                .ok_or(EidosNsbtaError::InvalidOffset {
+                    offset: relative_offset,
+                })?;
         animations.push(parse_srt_animation(
             bytes,
             section_end,
@@ -400,9 +405,12 @@ fn parse_srt_animation(
         .try_reserve_exact(dictionary.names.len())
         .map_err(|_| EidosNsbtaError::AllocationFailed)?;
     for (index, material_name) in dictionary.names.iter().enumerate() {
-        let record = dictionary.records.get(index).ok_or(
-            EidosNsbtaError::InvalidStructure("registro SRT de material ausente"),
-        )?;
+        let record = dictionary
+            .records
+            .get(index)
+            .ok_or(EidosNsbtaError::InvalidStructure(
+                "registro SRT de material ausente",
+            ))?;
         materials.push(parse_material_track(
             bytes,
             section_end,
@@ -444,11 +452,51 @@ fn parse_material_track(
 
     Ok(MaterialTrack {
         name,
-        scale_s: parse_vector_curve(bytes, section_end, animation_start, minimum_data_offset, value[0], value[1], frame_count)?,
-        scale_t: parse_vector_curve(bytes, section_end, animation_start, minimum_data_offset, value[2], value[3], frame_count)?,
-        rotation: parse_rotation_curve(bytes, section_end, animation_start, minimum_data_offset, value[4], value[5], frame_count)?,
-        trans_s: parse_vector_curve(bytes, section_end, animation_start, minimum_data_offset, value[6], value[7], frame_count)?,
-        trans_t: parse_vector_curve(bytes, section_end, animation_start, minimum_data_offset, value[8], value[9], frame_count)?,
+        scale_s: parse_vector_curve(
+            bytes,
+            section_end,
+            animation_start,
+            minimum_data_offset,
+            value[0],
+            value[1],
+            frame_count,
+        )?,
+        scale_t: parse_vector_curve(
+            bytes,
+            section_end,
+            animation_start,
+            minimum_data_offset,
+            value[2],
+            value[3],
+            frame_count,
+        )?,
+        rotation: parse_rotation_curve(
+            bytes,
+            section_end,
+            animation_start,
+            minimum_data_offset,
+            value[4],
+            value[5],
+            frame_count,
+        )?,
+        trans_s: parse_vector_curve(
+            bytes,
+            section_end,
+            animation_start,
+            minimum_data_offset,
+            value[6],
+            value[7],
+            frame_count,
+        )?,
+        trans_t: parse_vector_curve(
+            bytes,
+            section_end,
+            animation_start,
+            minimum_data_offset,
+            value[8],
+            value[9],
+            frame_count,
+        )?,
     })
 }
 
@@ -467,11 +515,15 @@ fn parse_vector_curve(
     let count = required_sample_count(info, frame_count)?;
     let width = if info & FX16 != 0 { 2 } else { 4 };
     let offset = curve_data_offset(animation_start, minimum_data_offset, data)?;
-    let length = count.checked_mul(width).ok_or(EidosNsbtaError::ResourceLimit)?;
+    let length = count
+        .checked_mul(width)
+        .ok_or(EidosNsbtaError::ResourceLimit)?;
     checked_range(bytes, offset, length, section_end)?;
 
     let mut values = Vec::new();
-    values.try_reserve_exact(count).map_err(|_| EidosNsbtaError::AllocationFailed)?;
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| EidosNsbtaError::AllocationFailed)?;
     for index in 0..count {
         let sample_offset = offset + index * width;
         let value = if width == 2 {
@@ -560,7 +612,9 @@ fn required_sample_count(info: u32, frame_count: u16) -> Result<usize, EidosNsbt
         };
         largest = largest.max(index);
     }
-    let count = largest.checked_add(1).ok_or(EidosNsbtaError::ResourceLimit)?;
+    let count = largest
+        .checked_add(1)
+        .ok_or(EidosNsbtaError::ResourceLimit)?;
     if count == 0 || count > MAX_SAMPLES {
         return Err(EidosNsbtaError::ResourceLimit);
     }
@@ -590,9 +644,15 @@ fn sample_vector_curve(info: u32, values: &[i32], frame: u32) -> Result<i32, Eid
                 } else if frame & 1 != 0 {
                     let index = (frame >> 2) as usize;
                     if frame & 2 != 0 {
-                        weighted_three_to_one(sample_at(values, index + 1)?, sample_at(values, index)?)
+                        weighted_three_to_one(
+                            sample_at(values, index + 1)?,
+                            sample_at(values, index)?,
+                        )
                     } else {
-                        weighted_three_to_one(sample_at(values, index)?, sample_at(values, index + 1)?)
+                        weighted_three_to_one(
+                            sample_at(values, index)?,
+                            sample_at(values, index + 1)?,
+                        )
                     }
                 } else {
                     let index = (frame >> 2) as usize;
@@ -615,7 +675,12 @@ fn sample_rotation_curve(
         return Err(EidosNsbtaError::InvalidCurve);
     }
     let last = info & LAST_INTERP_MASK;
-    let sample = |index: usize| values.get(index).copied().ok_or(EidosNsbtaError::InvalidCurve);
+    let sample = |index: usize| {
+        values
+            .get(index)
+            .copied()
+            .ok_or(EidosNsbtaError::InvalidCurve)
+    };
     match info & STEP_MASK {
         0 => sample(frame as usize),
         STEP_2 => {
@@ -642,7 +707,10 @@ fn sample_rotation_curve(
                         weighted_three_to_one_rotation(sample(index)?, sample(index + 1)?)
                     }
                 } else {
-                    average_rotation(sample((frame >> 2) as usize)?, sample((frame >> 2) as usize + 1)?)
+                    average_rotation(
+                        sample((frame >> 2) as usize)?,
+                        sample((frame >> 2) as usize + 1)?,
+                    )
                 }
             } else {
                 sample((frame >> 2) as usize)
@@ -653,7 +721,10 @@ fn sample_rotation_curve(
 }
 
 fn sample_at(values: &[i32], index: usize) -> Result<i32, EidosNsbtaError> {
-    values.get(index).copied().ok_or(EidosNsbtaError::InvalidCurve)
+    values
+        .get(index)
+        .copied()
+        .ok_or(EidosNsbtaError::InvalidCurve)
 }
 
 fn average(left: i32, right: i32) -> Result<i32, EidosNsbtaError> {
@@ -666,10 +737,7 @@ fn weighted_three_to_one(left: i32, right: i32) -> Result<i32, EidosNsbtaError> 
         .map_err(|_| EidosNsbtaError::SampleOverflow)
 }
 
-fn average_rotation(
-    left: (i16, i16),
-    right: (i16, i16),
-) -> Result<(i16, i16), EidosNsbtaError> {
+fn average_rotation(left: (i16, i16), right: (i16, i16)) -> Result<(i16, i16), EidosNsbtaError> {
     let sine = (i32::from(left.0) + i32::from(right.0)) >> 1;
     let cosine = (i32::from(left.1) + i32::from(right.1)) >> 1;
     Ok((
@@ -716,9 +784,15 @@ fn parse_dictionary(
         .ok_or(EidosNsbtaError::ResourceLimit)?;
     checked_range(bytes, dictionary_start, dictionary_size, owner_end)?;
     let expected_entries_offset = 8_usize
-        .checked_add((count + 1).checked_mul(4).ok_or(EidosNsbtaError::ResourceLimit)?)
+        .checked_add(
+            (count + 1)
+                .checked_mul(4)
+                .ok_or(EidosNsbtaError::ResourceLimit)?,
+        )
         .ok_or(EidosNsbtaError::ResourceLimit)?;
-    if entries_offset != expected_entries_offset || entries_offset > dictionary_size.saturating_sub(4) {
+    if entries_offset != expected_entries_offset
+        || entries_offset > dictionary_size.saturating_sub(4)
+    {
         return Err(EidosNsbtaError::InvalidStructure(
             "offset do dicionário inválido",
         ));
@@ -745,7 +819,9 @@ fn parse_dictionary(
     checked_range(
         bytes,
         names_start,
-        count.checked_mul(16).ok_or(EidosNsbtaError::ResourceLimit)?,
+        count
+            .checked_mul(16)
+            .ok_or(EidosNsbtaError::ResourceLimit)?,
         dictionary_end,
     )?;
 
@@ -777,12 +853,14 @@ fn dictionary_size(
 }
 
 fn decode_name(bytes: &[u8], index: usize) -> Result<String, EidosNsbtaError> {
-    let length = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let length = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     if bytes[..length].iter().any(|byte| !byte.is_ascii()) {
         return Err(EidosNsbtaError::InvalidName { index });
     }
-    String::from_utf8(bytes[..length].to_vec())
-        .map_err(|_| EidosNsbtaError::InvalidName { index })
+    String::from_utf8(bytes[..length].to_vec()).map_err(|_| EidosNsbtaError::InvalidName { index })
 }
 
 fn read_u8(bytes: &[u8], offset: usize, limit: usize) -> Result<u8, EidosNsbtaError> {
@@ -833,7 +911,7 @@ fn checked_range(
 #[cfg(test)]
 mod tests {
     use super::{
-        EidosNsbtaArchive, EidosNsbtaError, FX32_ONE, CONST, FX16, STEP_2, STEP_4,
+        CONST, EidosNsbtaArchive, EidosNsbtaError, FX16, FX32_ONE, STEP_2, STEP_4,
         sample_rotation_curve, sample_vector_curve,
     };
 
@@ -890,8 +968,7 @@ mod tests {
             let start = MATERIAL_DICT_START + 20 + index * 4;
             bytes[start..start + 4].copy_from_slice(&value.to_le_bytes());
         }
-        bytes[MATERIAL_DICT_START + 60..MATERIAL_DICT_START + 65]
-            .copy_from_slice(b"Layer");
+        bytes[MATERIAL_DICT_START + 60..MATERIAL_DICT_START + 65].copy_from_slice(b"Layer");
 
         if !curve_data.is_empty() {
             let relative_offset = (CURVE_DATA_START - ANIMATION_START) as u32;
@@ -929,7 +1006,10 @@ mod tests {
         assert_eq!(animation.texture_matrix_mode, 0);
         assert_eq!(animation.material_count(), 1);
         assert_eq!(animation.material_names().next(), Some("Layer"));
-        let sample = animation.sample_material_named("Layer", 3).unwrap().unwrap();
+        let sample = animation
+            .sample_material_named("Layer", 3)
+            .unwrap()
+            .unwrap();
         assert!(sample.scale_one);
         assert!(sample.rotation_zero);
         assert!(sample.translation_zero);
@@ -947,7 +1027,10 @@ mod tests {
         let archive = EidosNsbtaArchive::parse(&bytes).expect("valid dynamic BTA");
         let animation = archive.animation_named("Intro").expect("named SRT");
 
-        let middle = animation.sample_material_named("Layer", 1).unwrap().unwrap();
+        let middle = animation
+            .sample_material_named("Layer", 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(middle.scale_s, Some(500));
         assert_eq!(middle.scale_t, Some(FX32_ONE));
         assert!(!middle.scale_one);
@@ -961,8 +1044,14 @@ mod tests {
 
     #[test]
     fn samples_step_two_and_step_four_with_nitro_weighting() {
-        assert_eq!(sample_vector_curve(STEP_2 | 2, &[0, 1000, 2000], 1).unwrap(), 500);
-        assert_eq!(sample_vector_curve(STEP_2 | 2, &[0, 1000, 2000], 3).unwrap(), 2000);
+        assert_eq!(
+            sample_vector_curve(STEP_2 | 2, &[0, 1000, 2000], 1).unwrap(),
+            500
+        );
+        assert_eq!(
+            sample_vector_curve(STEP_2 | 2, &[0, 1000, 2000], 3).unwrap(),
+            2000
+        );
         assert_eq!(sample_vector_curve(STEP_4 | 4, &[0, 400], 1).unwrap(), 100);
         assert_eq!(sample_vector_curve(STEP_4 | 4, &[0, 400], 2).unwrap(), 200);
         assert_eq!(sample_vector_curve(STEP_4 | 4, &[0, 400], 3).unwrap(), 300);
@@ -972,8 +1061,14 @@ mod tests {
     #[test]
     fn samples_rotation_pairs_at_step_four() {
         let curve = [(0_i16, 4096_i16), (400, 3696)];
-        assert_eq!(sample_rotation_curve(STEP_4 | 4, &curve, 1).unwrap(), (100, 3996));
-        assert_eq!(sample_rotation_curve(STEP_4 | 4, &curve, 3).unwrap(), (300, 3796));
+        assert_eq!(
+            sample_rotation_curve(STEP_4 | 4, &curve, 1).unwrap(),
+            (100, 3996)
+        );
+        assert_eq!(
+            sample_rotation_curve(STEP_4 | 4, &curve, 3).unwrap(),
+            (300, 3796)
+        );
     }
 
     #[test]
