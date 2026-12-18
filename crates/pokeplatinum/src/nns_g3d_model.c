@@ -1155,7 +1155,17 @@ static int nns_send_material_state_by_index(
     NNSG3dResMat *material;
     NNSG3dResMatData *material_data;
     ArkeonNnsDictView material_dictionary;
+    u16 material_colors[4];
+    u32 material_flags[2];
+    s32 polygon_state[6];
     u32 material_size;
+    u32 material_flag;
+    u32 color0_mask;
+    u32 color1_mask;
+    u32 global_color0;
+    u32 global_color1;
+    u32 global_polygon_attr;
+    u32 polygon_attr;
     u32 parameters[6];
 
     if (resource == NULL || resource->model == NULL) {
@@ -1176,16 +1186,58 @@ static int nns_send_material_state_by_index(
         material_size,
         &material_dictionary,
         material_index);
-    if (material_data == NULL) {
+    if (material_data == NULL
+        || Arkeon_NNS_G3dGlbGetLightingState(
+            NULL,
+            NULL,
+            material_colors,
+            material_flags,
+            polygon_state,
+            NULL) != 0) {
         return 0;
     }
-    if ((material_data->polyAttr & 0x001F0000u) == 0u) {
+
+    /*
+     * Nitro CalcMatAnmResult merges local material colours with global
+     * G3D registers according to NNS_G3D_MATFLAG_*: set means retain the
+     * material's component; clear means inherit the current global component.
+     */
+    material_flag = material_data->flag;
+    color0_mask =
+        ((material_flag & 0x0040u) != 0u ? 0x00007FFFu : 0u)
+        | ((material_flag & 0x0080u) != 0u ? 0x7FFF0000u : 0u)
+        | ((material_flag & 0x0100u) != 0u ? 0x00008000u : 0u);
+    color1_mask =
+        ((material_flag & 0x0200u) != 0u ? 0x00007FFFu : 0u)
+        | ((material_flag & 0x0400u) != 0u ? 0x7FFF0000u : 0u)
+        | ((material_flag & 0x0800u) != 0u ? 0x00008000u : 0u);
+
+    global_color0 = (u32)(material_colors[0] & 0x7FFFu)
+        | ((material_flags[0] != 0u) ? 0x00008000u : 0u)
+        | ((u32)(material_colors[1] & 0x7FFFu) << 16);
+    global_color1 = (u32)(material_colors[2] & 0x7FFFu)
+        | ((material_flags[1] != 0u) ? 0x00008000u : 0u)
+        | ((u32)(material_colors[3] & 0x7FFFu) << 16);
+
+    polygon_attr =
+        ((u32)polygon_state[0] & 0x0Fu)
+        | (((u32)polygon_state[1] & 0x03u) << 4)
+        | (((u32)polygon_state[2] & 0x03u) << 6)
+        | ((u32)polygon_state[5] & 0xF800u)
+        | (((u32)polygon_state[4] & 0x1Fu) << 16)
+        | (((u32)polygon_state[3] & 0x3Fu) << 24);
+    polygon_attr = (polygon_attr & ~material_data->polyAttrMask)
+        | (material_data->polyAttr & material_data->polyAttrMask);
+
+    if ((polygon_attr & 0x001F0000u) == 0u) {
         return 2; /* Nitro's MAT handler marks alpha-zero materials hidden. */
     }
 
-    parameters[0] = material_data->diffAmb;
-    parameters[1] = material_data->specEmi;
-    parameters[2] = material_data->polyAttr;
+    parameters[0] = (global_color0 & ~color0_mask)
+        | (material_data->diffAmb & color0_mask);
+    parameters[1] = (global_color1 & ~color1_mask)
+        | (material_data->specEmi & color1_mask);
+    parameters[2] = polygon_attr;
     parameters[3] = 0x00002B2Au;
     parameters[4] = material_data->texImageParam;
     parameters[5] = material_data->texPlttBase;
