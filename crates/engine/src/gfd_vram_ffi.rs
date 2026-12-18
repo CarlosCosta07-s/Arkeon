@@ -145,7 +145,6 @@ mod tests {
 
     #[test]
     fn nns_default_setup_uploads_a_btx0_resource_into_session_vram() {
-        use super::{};
         use crate::gx_vram_ffi::{gx_set_bank_for_tex, gx_set_bank_for_tex_pltt};
         use arkeon_ds_services::DsVramView;
 
