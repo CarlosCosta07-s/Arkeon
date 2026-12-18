@@ -370,8 +370,11 @@ static void draw_model_shape(
     u32 shape = 0;
     u32 node = UINT32_MAX;
     u32 material = UINT32_MAX;
+    u32 billboard_mode = 0u;
+    u32 pos_scale_mode = 0u;
     s32 world[16];
     u32 parameters[12];
+    u32 scale_parameters[3];
     u32 row;
     u32 column;
     u32 mode = 2u;
@@ -380,6 +383,11 @@ static void draw_model_shape(
             resource->eidos_model, draw_index, &shape, &node, world) != 0
         || arkeon_eidos_model_draw_material_info(
             resource->eidos_model, draw_index, &material) != 0
+        || arkeon_eidos_model_draw_sbc_state(
+            resource->eidos_model,
+            draw_index,
+            &billboard_mode,
+            &pos_scale_mode) != 0
         || arkeon_eidos_model_shape_display_list(
             resource->eidos_model, shape,
             &display_list, &display_list_size) != 0
@@ -411,6 +419,25 @@ static void draw_model_shape(
         /* MTX_MULT_4x3: node world is composed ahead of global SRT/view. */
         NNS_G3dGeBufferOP_N(0x19, parameters, 12);
     }
+    if (pos_scale_mode != 0u) {
+        fx32 position_scale;
+        if (pos_scale_mode == 1u) {
+            position_scale = resource->model->info.posScale;
+        } else {
+            position_scale = resource->model->info.invPosScale;
+        }
+        scale_parameters[0] = (u32)position_scale;
+        scale_parameters[1] = (u32)position_scale;
+        scale_parameters[2] = (u32)position_scale;
+        /* POSSCALE applies the model's position scale to the active matrix. */
+        NNS_G3dGeBufferOP_N(0x1B, scale_parameters, 3u);
+    }
+    /*
+     * Billboard state is preserved per draw by Eidos. The camera-derived
+     * matrix replacement is handled in the next rendering increment; for now
+     * keep the ordinary node matrix rather than applying an unverified basis.
+     */
+    (void)billboard_mode;
     NNS_G3dGeSendDL(display_list, display_list_size);
     NNS_G3dGePopMtx(1);
 }
