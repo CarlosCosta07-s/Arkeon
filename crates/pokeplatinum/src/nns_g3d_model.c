@@ -43,6 +43,14 @@ static int nns_send_material_state_by_index(
     ArkeonNnsG3dResource *resource,
     u32 material_index);
 
+extern int Arkeon_NNS_G3dGlbGetLightingState(
+    fx16 light_vectors[12],
+    u16 light_colors[4],
+    u16 material_colors[4],
+    u32 material_flags[2],
+    s32 polygon_state[6],
+    u32 *generation);
+
 static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
 static u32 sArkeonNnsG3dTextureFailures;
@@ -478,7 +486,29 @@ void NNS_G3dDraw1Mat1Shp(
     NNS_G3dGePopMtx(1);
 }
 
-/* These flags are retained per model for later material-state parity work. */
+/*
+ * These entry points mirror NitroSystem's model_inline.h: global colour use
+ * clears the local-component flag; model alpha/ID sets the corresponding
+ * polygonAttrMask bits so the material retains those two local attributes.
+ */
+void NNSi_G3dModifyMatFlag(NNSG3dResMdl *model, BOOL is_on, u32 flag)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    if (resource == NULL || !nns_modify_model_material_flag(model, flag, is_on)) {
+        record_model_failure();
+        return;
+    }
+}
+
+void NNSi_G3dModifyPolygonAttrMask(NNSG3dResMdl *model, BOOL is_on, u32 mask)
+{
+    ArkeonNnsG3dResource *resource = find_resource_by_model(model);
+    if (resource == NULL || !nns_modify_model_polygon_attr_mask(model, mask, is_on)) {
+        record_model_failure();
+        return;
+    }
+}
+
 static void set_model_flag(NNSG3dResMdl *model, u32 flag)
 {
     ArkeonNnsG3dResource *resource = find_resource_by_model(model);
@@ -491,37 +521,37 @@ static void set_model_flag(NNSG3dResMdl *model, u32 flag)
 
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_DIFFUSE);
+    NNSi_G3dModifyMatFlag(model, FALSE, 0x0040u);
 }
 
 void NNS_G3dMdlUseGlbAmb(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_AMBIENT);
+    NNSi_G3dModifyMatFlag(model, FALSE, 0x0080u);
 }
 
 void NNS_G3dMdlUseGlbSpec(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_SPECULAR);
+    NNSi_G3dModifyMatFlag(model, FALSE, 0x0200u);
 }
 
 void NNS_G3dMdlUseGlbEmi(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_EMISSION);
+    NNSi_G3dModifyMatFlag(model, FALSE, 0x0400u);
 }
 
 void NNS_G3dMdlUseGlbLightEnableFlag(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_GLOBAL_LIGHT_ENABLE);
+    NNSi_G3dModifyPolygonAttrMask(model, FALSE, 0x0000000Fu);
 }
 
 void NNS_G3dMdlUseMdlAlpha(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_MODEL_ALPHA);
+    NNSi_G3dModifyPolygonAttrMask(model, TRUE, 0x001F0000u);
 }
 
 void NNS_G3dMdlUseMdlPolygonID(NNSG3dResMdl *model)
 {
-    set_model_flag(model, ARKEON_NNS_MODEL_FLAG_MODEL_POLYGON_ID);
+    NNSi_G3dModifyPolygonAttrMask(model, TRUE, 0x3F000000u);
 }
 
 /*
@@ -777,6 +807,87 @@ static NNSG3dResMatData *nns_material_data_by_index(
         return NULL;
     }
     return (NNSG3dResMatData *)((u8 *)material + material_offset);
+}
+
+
+/* Apply Nitro NNSi_G3dModifyMatFlag to each material in a model. */
+static int nns_modify_model_material_flag(
+    NNSG3dResMdl *model,
+    u32 flag,
+    BOOL is_on)
+{
+    NNSG3dResMat *material;
+    ArkeonNnsDictView material_dictionary;
+    u32 material_size;
+    u32 index;
+
+    if (model == NULL) {
+        return 0;
+    }
+    material = nns_model_material_block(model, &material_size);
+    if (material == NULL
+        || !nns_dict_view(
+            (const u8 *)material,
+            material_size,
+            &material->dict,
+            sizeof(u32),
+            &material_dictionary)
+        || material_dictionary.count < model->info.numMat) {
+        return 0;
+    }
+    for (index = 0; index < model->info.numMat; index++) {
+        NNSG3dResMatData *material_data = nns_material_data_by_index(
+            material, material_size, &material_dictionary, index);
+        if (material_data == NULL) {
+            return 0;
+        }
+        if (is_on != FALSE) {
+            material_data->flag = (u16)(material_data->flag | flag);
+        } else {
+            material_data->flag = (u16)(material_data->flag & ~flag);
+        }
+    }
+    return 1;
+}
+
+/* Apply Nitro NNSi_G3dModifyPolygonAttrMask to every material. */
+static int nns_modify_model_polygon_attr_mask(
+    NNSG3dResMdl *model,
+    u32 mask,
+    BOOL is_on)
+{
+    NNSG3dResMat *material;
+    ArkeonNnsDictView material_dictionary;
+    u32 material_size;
+    u32 index;
+
+    if (model == NULL) {
+        return 0;
+    }
+    material = nns_model_material_block(model, &material_size);
+    if (material == NULL
+        || !nns_dict_view(
+            (const u8 *)material,
+            material_size,
+            &material->dict,
+            sizeof(u32),
+            &material_dictionary)
+        || material_dictionary.count < model->info.numMat) {
+        return 0;
+    }
+    for (index = 0; index < model->info.numMat; index++) {
+        NNSG3dResMatData *material_data = nns_material_data_by_index(
+            material, material_size, &material_dictionary, index);
+        if (material_data == NULL) {
+            return 0;
+        }
+        if (is_on != FALSE) {
+            material_data->polyAttrMask |= mask;
+        } else {
+            material_data->polyAttrMask &= ~mask;
+        }
+    }
+    return 1;
 }
 
 static int nns_bind_texture_material(
