@@ -1107,6 +1107,7 @@ static int initialize_probe_dictionary(
     dictionary->revision = 0u;
     dictionary->numEntry = 1u;
     dictionary->sizeDictBlk = (u16)dictionary_size;
+    dictionary->dummy_ = 8u;
     dictionary->ofsEntry = (u16)entry_offset;
     write_nitro_u16(owner + dict_offset + entry_offset, record_size);
     write_nitro_u16(owner + dict_offset + entry_offset + 2u, (u16)total);
