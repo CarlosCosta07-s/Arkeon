@@ -133,6 +133,11 @@ int32_t arkeon_eidos_hw2d_render(
     return result;
 }
 
+int32_t arkeon_eidos_sbc_draw_material_probe(void)
+{
+    return g3d_sbc_draw_material_probe();
+}
+
 void arkeon_eidos_matrix_identity(int32_t output[16])
 {
     G3dMtx matrix;
