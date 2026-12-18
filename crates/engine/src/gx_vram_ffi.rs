@@ -3,6 +3,7 @@
 //! Os símbolos usam o mesmo binding TLS de Arkeon_DsPtr: não existe sessão
 //! global, e operações feitas pelo C são aplicadas à GuestMemorySession ativa.
 
+use std::sync::Once;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ds_address_ffi::with_active_session_mut;
@@ -13,11 +14,14 @@ const GX_VRAM_LCDC_HOST_ERROR: u32 = u32::MAX;
 
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 
+static NNS_G3D_TEXTURE_CALLBACKS: Once = Once::new();
+
 /// Instala callbacks estáveis para que o adaptador C NNS possa acessar a sessão
 /// ARM9 atual sem criar dependência de link estática de pokeplatinum -> engine.
 #[allow(unsafe_code)]
 pub(crate) fn install_nns_g3d_texture_callbacks() {
-    unsafe extern "C" {
+    NNS_G3D_TEXTURE_CALLBACKS.call_once(|| {
+        unsafe extern "C" {
         fn Arkeon_NNS_G3dSetTextureVramCallbacks(
             texture_range: extern "C" fn(u32, u32) -> i32,
             texture_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
@@ -26,16 +30,17 @@ pub(crate) fn install_nns_g3d_texture_callbacks() {
         );
     }
 
-    // SAFETY: the C adapter stores process-lifetime function pointers only.
-    // Each callback resolves the session through the current thread's binding.
-    unsafe {
-        Arkeon_NNS_G3dSetTextureVramCallbacks(
-            g3d_texture_vram_range_mapped,
-            nns_g3d_texture_vram_write_callback,
-            g3d_texture_palette_vram_range_mapped,
-            nns_g3d_texture_palette_vram_write_callback,
-        );
-    }
+        // SAFETY: the C adapter stores process-lifetime function pointers only.
+        // Each callback resolves the session through the current thread's binding.
+        unsafe {
+            Arkeon_NNS_G3dSetTextureVramCallbacks(
+                g3d_texture_vram_range_mapped,
+                nns_g3d_texture_vram_write_callback,
+                g3d_texture_palette_vram_range_mapped,
+                nns_g3d_texture_palette_vram_write_callback,
+            );
+        }
+    });
 }
 
 #[allow(unsafe_code)]
