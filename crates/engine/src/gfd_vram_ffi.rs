@@ -113,6 +113,23 @@ mod tests {
     }
 
     #[test]
+    fn platinum_c_gfd_symbols_allocate_and_release_session_vram_keys() {
+        unsafe extern "C" {
+            fn Arkeon_Pokeplatinum_NnsGfdAllocatorProbe() -> i32;
+        }
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        gx_set_bank_for_tex(0x003); // A/B texture slots.
+        gx_set_bank_for_tex_pltt(0x010); // E texture-palette slot.
+
+        // SAFETY: the C probe makes synchronous calls through the callbacks
+        // installed by the live ARM9 binding and does not retain session pointers.
+        let status = unsafe { Arkeon_Pokeplatinum_NnsGfdAllocatorProbe() };
+        assert_eq!(status, 0, "Platinum NNS GFD probe failed at stage {status}");
+    }
+
+    #[test]
     fn gfd_callbacks_fail_closed_without_an_arm9_binding() {
         assert_eq!(nns_gfd_alloc_texture(32, 0, 0), 0);
         assert_eq!(nns_gfd_alloc_palette(8, 0, 0), 0);
