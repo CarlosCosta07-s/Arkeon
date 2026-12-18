@@ -62,6 +62,14 @@ int32_t arkeon_eidos_model_draw_material_info(
     uint32_t *material
 );
 
+/* Returns parsed per-occurrence SBC rendering state. */
+int32_t arkeon_eidos_model_draw_sbc_state(
+    const void *opaque,
+    uint32_t index,
+    uint32_t *billboard_mode,
+    uint32_t *pos_scale_mode
+);
+
 /* Returns the exact parsed GX stream, borrowed from the opaque handle. */
 int32_t arkeon_eidos_model_shape_display_list(
     const void *opaque,
