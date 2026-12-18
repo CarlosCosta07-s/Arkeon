@@ -677,10 +677,11 @@ static int shape_dict_at(const u8 *buf, u32 size, u32 off, G3dResDict *out)
 }
 
 /*
- * The render-command bytecode: the longest run of (id, opcode) byte pairs
- * in which every opcode is 4 (bind material id) or 5 (draw shape id with
- * the material last bound).  Fills `shape_to_mat` (indexed by shape id,
- * 0xFF meaning "not named by the bytecode").
+ * The render-command bytecode: the longest run of (id, opcode) byte pairs.
+ * Opcodes 0x04, 0x24 and 0x44 bind a material; opcode 0x05 draws a shape
+ * with the most recently bound material. Fills shape_to_mat for consumers
+ * that need a per-shape fallback; model_load_render retains the per-draw
+ * material because an instanced shape may appear in more than one context.
  */
 static u32 find_render_commands(const u8 *buf, u32 size, u8 *shape_to_mat,
                                 u32 max_shapes)
@@ -690,7 +691,9 @@ static u32 find_render_commands(const u8 *buf, u32 size, u8 *shape_to_mat,
     while (i + 1u < size) {
         u32 j = i, pairs = 0;
 
-        while (j + 1u < size && (buf[j + 1] == 4u || buf[j + 1] == 5u)) {
+        while (j + 1u < size
+               && (buf[j + 1] == 4u || buf[j + 1] == 0x24u
+                   || buf[j + 1] == 0x44u || buf[j + 1] == 5u)) {
             pairs++;
             j += 2u;
         }
@@ -709,7 +712,7 @@ static u32 find_render_commands(const u8 *buf, u32 size, u8 *shape_to_mat,
 
         for (k = 0; k < best_pairs; k++) {
             u8 v = buf[j], op = buf[j + 1];
-            if (op == 4u) {
+            if (op == 4u || op == 0x24u || op == 0x44u) {
                 cur = v;
             } else if (v < max_shapes) {
                 shape_to_mat[v] = (u8)cur;
@@ -1068,6 +1071,7 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
 {
     u32 i, cap = 0;
     s32 cur = -1;
+    u32 cur_material = 0xFFFFFFFFu;
 
     if (end > tail_size) {
         end = tail_size;
@@ -1085,8 +1089,12 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
             i += 1u;
             continue;
         }
-        if ((nb == 0x04u || nb == 0x24u || nb == 0x44u) ||
-            (nb == 0x2bu)) {
+        if (nb == 0x04u || nb == 0x24u || nb == 0x44u) {
+            cur_material = b;
+            i += 2u;
+            continue;
+        }
+        if (nb == 0x2Bu) {
             i += 2u;
             continue;
         }
@@ -1103,9 +1111,13 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
             }
             m->draws[m->n_draws].shape = b;
             m->draws[m->n_draws].node = (u32)cur;
+            m->draws[m->n_draws].material = cur_material;
             m->n_draws++;
             if (m->shapes[b].node == 0xFFFFFFFFu) {
                 m->shapes[b].node = (u32)cur;
+            }
+            if (cur_material != 0xFFFFFFFFu) {
+                m->shapes[b].material = cur_material;
             }
             i += 2u;
             continue;
