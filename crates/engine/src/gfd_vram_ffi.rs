@@ -1,0 +1,122 @@
+//! NNS GFD allocation callbacks bound to the active ARM9 guest session.
+//!
+//! The C-facing Nitro entry points live with the Platinum adapters. These
+//! callbacks route allocation state to GuestMemorySession so separate emulator
+//! instances cannot share free lists or receive colliding keys.
+
+use std::sync::Once;
+
+use crate::ds_address_ffi::with_active_session_mut;
+use crate::guest_memory::GuestMemoryDomain;
+
+static NNS_GFD_CALLBACKS: Once = Once::new();
+
+/// Installs process-stable C callbacks; allocations themselves remain per session.
+#[allow(unsafe_code)]
+pub(crate) fn install_nns_gfd_callbacks() {
+    NNS_GFD_CALLBACKS.call_once(|| {
+        unsafe extern "C" {
+            fn Arkeon_NNS_GfdSetCallbacks(
+                alloc_texture: extern "C" fn(u32, u32, u32) -> u32,
+                free_texture: extern "C" fn(u32) -> i32,
+                alloc_palette: extern "C" fn(u32, u32, u32) -> u32,
+                free_palette: extern "C" fn(u32) -> i32,
+            );
+        }
+
+        // SAFETY: C retains only process-lifetime function pointers. Each
+        // callback consults the current thread binding and no session pointer
+        // is captured or stored by the C adapter.
+        unsafe {
+            Arkeon_NNS_GfdSetCallbacks(
+                nns_gfd_alloc_texture,
+                nns_gfd_free_texture,
+                nns_gfd_alloc_palette,
+                nns_gfd_free_palette,
+            );
+        }
+    });
+}
+
+extern "C" fn nns_gfd_alloc_texture(size: u32, compressed_4x4: u32, _options: u32) -> u32 {
+    with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return 0;
+        }
+        session
+            .gfd_alloc_texture_vram(size, compressed_4x4 != 0)
+            .unwrap_or(0)
+    })
+    .unwrap_or(0)
+}
+
+extern "C" fn nns_gfd_free_texture(key: u32) -> i32 {
+    let freed = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9 && session.gfd_free_texture_vram(key)
+    });
+    i32::from(freed == Some(true))
+}
+
+extern "C" fn nns_gfd_alloc_palette(size: u32, four_colour: u32, _options: u32) -> u32 {
+    with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return 0;
+        }
+        session
+            .gfd_alloc_palette_vram(size, four_colour != 0)
+            .unwrap_or(0)
+    })
+    .unwrap_or(0)
+}
+
+extern "C" fn nns_gfd_free_palette(key: u32) -> i32 {
+    let freed = with_active_session_mut(|session, domain| {
+        domain == GuestMemoryDomain::Arm9 && session.gfd_free_palette_vram(key)
+    });
+    i32::from(freed == Some(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        nns_gfd_alloc_palette, nns_gfd_alloc_texture, nns_gfd_free_palette,
+        nns_gfd_free_texture,
+    };
+    use crate::ds_address_ffi::bind_ds_address_api;
+    use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+    use crate::gx_vram_ffi::{gx_set_bank_for_tex, gx_set_bank_for_tex_pltt};
+
+    #[test]
+    fn gfd_callbacks_allocate_and_free_against_the_bound_session() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        gx_set_bank_for_tex(0x003); // A/B texture slots.
+        gx_set_bank_for_tex_pltt(0x010); // E texture-palette slot.
+
+        let normal = nns_gfd_alloc_texture(32, 0, 0);
+        let compressed = nns_gfd_alloc_texture(32, 1, 0);
+        let palette = nns_gfd_alloc_palette(8, 1, 0);
+
+        assert_ne!(normal, 0);
+        assert_ne!(compressed, 0);
+        assert_ne!(palette, 0);
+        assert_ne!(normal, compressed);
+        assert_eq!(normal >> 31, 0);
+        assert_eq!(compressed >> 31, 1);
+        assert_eq!((palette & 0xffff) << 3, 0);
+
+        assert_eq!(nns_gfd_free_texture(normal), 1);
+        assert_eq!(nns_gfd_free_texture(normal), 0);
+        assert_eq!(nns_gfd_free_texture(compressed), 1);
+        assert_eq!(nns_gfd_free_palette(palette), 1);
+        assert_eq!(nns_gfd_free_palette(palette), 0);
+    }
+
+    #[test]
+    fn gfd_callbacks_fail_closed_without_an_arm9_binding() {
+        assert_eq!(nns_gfd_alloc_texture(32, 0, 0), 0);
+        assert_eq!(nns_gfd_alloc_palette(8, 0, 0), 0);
+        assert_eq!(nns_gfd_free_texture(0x0001_0000), 0);
+        assert_eq!(nns_gfd_free_palette(0x0001_0000), 0);
+    }
+}
