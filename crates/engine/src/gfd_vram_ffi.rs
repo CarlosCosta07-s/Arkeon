@@ -195,6 +195,21 @@ mod tests {
     }
 
     #[test]
+    fn eidos_sbc_parser_preserves_material_per_draw_occurrence() {
+        unsafe extern "C" {
+            fn arkeon_eidos_sbc_draw_material_probe() -> i32;
+        }
+
+        // SAFETY: the Eidos probe builds a bounded in-memory SBC stream and
+        // frees its temporary draw list before returning.
+        let status = unsafe { arkeon_eidos_sbc_draw_material_probe() };
+        assert_eq!(
+            status, 0,
+            "Eidos SBC material/draw probe failed at stage {status}"
+        );
+    }
+
+    #[test]
     fn gfd_callbacks_fail_closed_without_an_arm9_binding() {
         assert_eq!(nns_gfd_alloc_texture(32, 0, 0), 0);
         assert_eq!(nns_gfd_alloc_palette(8, 0, 0), 0);
