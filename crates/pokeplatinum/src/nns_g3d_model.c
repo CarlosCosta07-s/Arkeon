@@ -35,9 +35,6 @@ typedef struct ArkeonNnsG3dResource {
     struct ArkeonNnsG3dResource *next;
 } ArkeonNnsG3dResource;
 
-static int nns_send_material_state(
-    ArkeonNnsG3dResource *resource,
-    u32 shape_index);
 static int nns_send_material_state_by_index(
     ArkeonNnsG3dResource *resource,
     u32 material_index);
@@ -372,6 +369,7 @@ static void draw_model_shape(
     u32 display_list_size = 0;
     u32 shape = 0;
     u32 node = UINT32_MAX;
+    u32 material = UINT32_MAX;
     s32 world[16];
     u32 parameters[12];
     u32 row;
@@ -380,6 +378,8 @@ static void draw_model_shape(
 
     if (arkeon_eidos_model_draw_item_info(
             resource->eidos_model, draw_index, &shape, &node, world) != 0
+        || arkeon_eidos_model_draw_material_info(
+            resource->eidos_model, draw_index, &material) != 0
         || arkeon_eidos_model_shape_display_list(
             resource->eidos_model, shape,
             &display_list, &display_list_size) != 0
@@ -388,7 +388,8 @@ static void draw_model_shape(
         return;
     }
     {
-        int material_state = nns_send_material_state(resource, shape);
+        int material_state =
+            nns_send_material_state_by_index(resource, material);
         if (material_state == 0) {
             record_model_failure();
             return;
@@ -1303,34 +1304,6 @@ int Arkeon_NNS_G3dMaterialStateMergeProbe(void)
         return 4;
     }
     return 0;
-}
-
-static int nns_send_material_state(
-    ArkeonNnsG3dResource *resource,
-    u32 shape_index)
-{
-    char texture_name[17];
-    u32 material_index = UINT32_MAX;
-    u32 vertex_count;
-    u32 polygon_count;
-    u32 node_index;
-
-    if (resource == NULL
-        || arkeon_eidos_model_shape_info(
-            resource->eidos_model,
-            shape_index,
-            texture_name,
-            &material_index,
-            &vertex_count,
-            &polygon_count,
-            &node_index) != 0
-        || material_index == UINT32_MAX) {
-        return 0;
-    }
-    (void)vertex_count;
-    (void)polygon_count;
-    (void)node_index;
-    return nns_send_material_state_by_index(resource, material_index);
 }
 
 static void write_nitro_u16(u8 *bytes, u16 value)
