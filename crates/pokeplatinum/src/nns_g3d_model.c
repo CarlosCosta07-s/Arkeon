@@ -1149,6 +1149,7 @@ int Arkeon_NNS_G3dMaterialBindProbe(void)
     NNSG3dResTexToMatIdx texture_bind;
     NNSG3dResPlttToMatIdx palette_bind;
     u32 material_offset = 0x50u;
+    u8 material_offset_bytes[4];
     int stage = 0;
 
     model->size = 0x400u;
@@ -1158,12 +1159,13 @@ int Arkeon_NNS_G3dMaterialBindProbe(void)
 
     material->ofsDictTexToMatList = 0x100u;
     material->ofsDictPlttToMatList = 0x180u;
+    write_nitro_u32(material_offset_bytes, material_offset);
     if (!initialize_probe_dictionary(
             (u8 *)material,
             0x280u,
             (u32)offsetof(NNSG3dResMat, dict),
-            sizeof(u32),
-            &material_offset,
+            sizeof(material_offset_bytes),
+            material_offset_bytes,
             "probe_mat")) {
         return 1;
     }
@@ -1195,8 +1197,8 @@ int Arkeon_NNS_G3dMaterialBindProbe(void)
     material_data->size = (u16)offsetof(NNSG3dResMatData, effectData);
     material_data->origWidth = 16u;
     material_data->origHeight = 64u;
-    material_storage.bytes[0x80u + 0x140u] = 0u;
-    material_storage.bytes[0x80u + 0x1C0u] = 0u;
+    model_storage.bytes[0x80u + 0x140u] = 0u;
+    model_storage.bytes[0x80u + 0x1C0u] = 0u;
 
     texture->header.size = sizeof(texture_storage.bytes);
     texture->texInfo.vramKey = 0x00020008u;
