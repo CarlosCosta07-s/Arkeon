@@ -55,6 +55,20 @@ extern int Arkeon_NNS_G3dGlbGetLightingState(
     s32 polygon_state[6],
     u32 *generation);
 
+extern int Arkeon_NNS_G3dGlbGetBaseState(
+    fx32 base_rotation[9],
+    fx32 base_translation[3],
+    fx32 base_scale[3]);
+
+extern int Arkeon_NNS_G3dGlbGetState(
+    fx32 view_matrix[16],
+    fx32 projection_matrix[16],
+    fx32 camera_position[3],
+    fx32 camera_up[3],
+    fx32 camera_target[3],
+    u32 *projection_kind,
+    u32 *generation);
+
 static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
 static u32 sArkeonNnsG3dTextureFailures;
@@ -360,6 +374,262 @@ void NNS_G3dRenderObjInit(NNSG3dRenderObj *renderObject, NNSG3dResMdl *model)
     renderObject->resMdl = model;
 }
 
+
+/*
+ * Billboard transforms are built in model-local coordinates. The active NNS
+ * position matrix later applies global base S*R*T and view, so camera axes are
+ * converted through the inverse base transform here. All math remains fx32.
+ */
+static uint64_t nns_model_isqrt_u64(uint64_t value)
+{
+    uint64_t remainder = value;
+    uint64_t root = 0;
+    uint64_t bit = UINT64_C(1) << 62;
+    while (bit > remainder) bit >>= 2;
+    while (bit != 0u) {
+        if (remainder >= root + bit) {
+            remainder -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
+static fx32 nns_model_clamp_i64(int64_t value)
+{
+    if (value > INT32_MAX) return INT32_MAX;
+    if (value < INT32_MIN) return INT32_MIN;
+    return (fx32)value;
+}
+
+static fx32 nns_model_fx_mul(fx32 left, fx32 right)
+{
+    return nns_model_clamp_i64(
+        ((int64_t)left * (int64_t)right) >> FX32_SHIFT);
+}
+
+static int nns_model_normalize3(const fx32 input[3], fx32 output[3])
+{
+    const uint64_t x2 = (uint64_t)((int64_t)input[0] * input[0]);
+    const uint64_t y2 = (uint64_t)((int64_t)input[1] * input[1]);
+    const uint64_t z2 = (uint64_t)((int64_t)input[2] * input[2]);
+    const uint64_t length = nns_model_isqrt_u64(x2 + y2 + z2);
+    u32 index;
+    if (length == 0u) return 0;
+    for (index = 0; index < 3u; index++) {
+        output[index] = nns_model_clamp_i64(
+            ((int64_t)input[index] * FX32_ONE) / (int64_t)length);
+    }
+    return 1;
+}
+
+static void nns_model_cross3(
+    const fx32 left[3], const fx32 right[3], fx32 output[3])
+{
+    output[0] = nns_model_clamp_i64(
+        (int64_t)nns_model_fx_mul(left[1], right[2])
+        - nns_model_fx_mul(left[2], right[1]));
+    output[1] = nns_model_clamp_i64(
+        (int64_t)nns_model_fx_mul(left[2], right[0])
+        - nns_model_fx_mul(left[0], right[2]));
+    output[2] = nns_model_clamp_i64(
+        (int64_t)nns_model_fx_mul(left[0], right[1])
+        - nns_model_fx_mul(left[1], right[0]));
+}
+
+static fx32 nns_model_row_length(const fx32 matrix[16], u32 row)
+{
+    const u32 offset = row * 4u;
+    const uint64_t x2 = (uint64_t)((int64_t)matrix[offset] * matrix[offset]);
+    const uint64_t y2 = (uint64_t)((int64_t)matrix[offset + 1u] * matrix[offset + 1u]);
+    const uint64_t z2 = (uint64_t)((int64_t)matrix[offset + 2u] * matrix[offset + 2u]);
+    const uint64_t length = nns_model_isqrt_u64(x2 + y2 + z2);
+    return length > INT32_MAX ? INT32_MAX : (fx32)length;
+}
+
+/* Inverse of the global base S*R*T linear part for a direction vector. */
+static int nns_model_inverse_base_direction(
+    const fx32 world[3], const fx32 rotation[9],
+    const fx32 scale[3], fx32 local[3])
+{
+    u32 column;
+    for (column = 0; column < 3u; column++) {
+        const int64_t accumulator =
+            (int64_t)world[0] * rotation[column * 3u]
+            + (int64_t)world[1] * rotation[column * 3u + 1u]
+            + (int64_t)world[2] * rotation[column * 3u + 2u];
+        if (scale[column] == 0) return 0;
+        local[column] = nns_model_clamp_i64(
+            ((accumulator >> FX32_SHIFT) * FX32_ONE) / scale[column]);
+    }
+    return 1;
+}
+
+static void nns_model_transform_base_position(
+    const fx32 local[3], const fx32 rotation[9],
+    const fx32 translation[3], const fx32 scale[3], fx32 world[3])
+{
+    fx32 scaled[3];
+    u32 row;
+    u32 column;
+    for (row = 0; row < 3u; row++) {
+        scaled[row] = nns_model_fx_mul(local[row], scale[row]);
+    }
+    for (column = 0; column < 3u; column++) {
+        const int64_t accumulator =
+            (int64_t)scaled[0] * rotation[column]
+            + (int64_t)scaled[1] * rotation[3u + column]
+            + (int64_t)scaled[2] * rotation[6u + column];
+        world[column] = nns_model_clamp_i64(
+            (accumulator >> FX32_SHIFT) + translation[column]);
+    }
+}
+
+static void nns_model_transform_base_direction(
+    const fx32 local[3], const fx32 rotation[9],
+    const fx32 scale[3], fx32 world[3])
+{
+    fx32 scaled[3];
+    u32 row;
+    u32 column;
+    for (row = 0; row < 3u; row++) {
+        scaled[row] = nns_model_fx_mul(local[row], scale[row]);
+    }
+    for (column = 0; column < 3u; column++) {
+        const int64_t accumulator =
+            (int64_t)scaled[0] * rotation[column]
+            + (int64_t)scaled[1] * rotation[3u + column]
+            + (int64_t)scaled[2] * rotation[6u + column];
+        world[column] = nns_model_clamp_i64(accumulator >> FX32_SHIFT);
+    }
+}
+
+static int nns_model_build_billboard_matrix(
+    const fx32 node_world[16], u32 billboard_mode,
+    const fx32 view[16], const fx32 camera_position[3],
+    const fx32 base_rotation[9], const fx32 base_translation[3],
+    const fx32 base_scale[3], fx32 output[16])
+{
+    fx32 world_axes[3][3];
+    fx32 local_axes[3][3];
+    fx32 row_directions[3][3];
+    fx32 normalized_rows[3][3];
+    fx32 row_lengths[3];
+    fx32 node_position[3];
+    fx32 object_position[3];
+    fx32 back[3];
+    fx32 up[3] = {0, FX32_ONE, 0};
+    fx32 right[3];
+    fx32 cross[3];
+    int64_t determinant;
+    u32 row;
+    u32 column;
+
+    if ((billboard_mode != 1u && billboard_mode != 2u)
+        || base_scale[0] == 0 || base_scale[1] == 0 || base_scale[2] == 0) {
+        return 0;
+    }
+
+    if (billboard_mode == 1u) {
+        /* The columns of the row-vector view matrix are camera world axes. */
+        world_axes[0][0] = view[0]; world_axes[0][1] = view[4]; world_axes[0][2] = view[8];
+        world_axes[1][0] = view[1]; world_axes[1][1] = view[5]; world_axes[1][2] = view[9];
+        world_axes[2][0] = view[2]; world_axes[2][1] = view[6]; world_axes[2][2] = view[10];
+    } else {
+        node_position[0] = node_world[12];
+        node_position[1] = node_world[13];
+        node_position[2] = node_world[14];
+        nns_model_transform_base_position(
+            node_position, base_rotation, base_translation,
+            base_scale, object_position);
+        back[0] = nns_model_clamp_i64(
+            (int64_t)camera_position[0] - object_position[0]);
+        back[1] = 0;
+        back[2] = nns_model_clamp_i64(
+            (int64_t)camera_position[2] - object_position[2]);
+        if (!nns_model_normalize3(back, back)) {
+            /* A vertical camera ray has no horizontal heading: use camera back. */
+            back[0] = view[2];
+            back[1] = 0;
+            back[2] = view[10];
+            if (!nns_model_normalize3(back, back)) {
+                back[0] = 0; back[1] = 0; back[2] = FX32_ONE;
+            }
+        }
+        nns_model_cross3(up, back, right);
+        if (!nns_model_normalize3(right, right)) return 0;
+        memcpy(world_axes[0], right, sizeof(right));
+        memcpy(world_axes[1], up, sizeof(up));
+        memcpy(world_axes[2], back, sizeof(back));
+    }
+
+    for (row = 0; row < 3u; row++) {
+        if (!nns_model_inverse_base_direction(
+                world_axes[row], base_rotation, base_scale, local_axes[row])) {
+            return 0;
+        }
+    }
+
+    for (row = 0; row < 3u; row++) {
+        row_directions[row][0] = node_world[row * 4u];
+        row_directions[row][1] = node_world[row * 4u + 1u];
+        row_directions[row][2] = node_world[row * 4u + 2u];
+        row_lengths[row] = nns_model_row_length(node_world, row);
+    }
+    if (row_lengths[0] != 0 && row_lengths[1] != 0 && row_lengths[2] != 0
+        && nns_model_normalize3(row_directions[0], normalized_rows[0])
+        && nns_model_normalize3(row_directions[1], normalized_rows[1])
+        && nns_model_normalize3(row_directions[2], normalized_rows[2])) {
+        nns_model_cross3(normalized_rows[0], normalized_rows[1], cross);
+        determinant =
+            (int64_t)cross[0] * normalized_rows[2][0]
+            + (int64_t)cross[1] * normalized_rows[2][1]
+            + (int64_t)cross[2] * normalized_rows[2][2];
+        if (determinant < 0) row_lengths[2] = -row_lengths[2];
+    }
+
+    memcpy(output, node_world, sizeof(fx32) * 16u);
+    for (row = 0; row < 3u; row++) {
+        for (column = 0; column < 3u; column++) {
+            output[row * 4u + column] =
+                nns_model_fx_mul(local_axes[row][column], row_lengths[row]);
+        }
+        output[row * 4u + 3u] = 0;
+    }
+    return 1;
+}
+
+static int nns_model_apply_current_billboard(fx32 node_world[16], u32 billboard_mode)
+{
+    fx32 view[16];
+    fx32 projection[16];
+    fx32 camera_position[3];
+    fx32 camera_up[3];
+    fx32 camera_target[3];
+    fx32 base_rotation[9];
+    fx32 base_translation[3];
+    fx32 base_scale[3];
+    fx32 output[16];
+    u32 projection_kind = 0;
+    u32 generation = 0;
+
+    if (Arkeon_NNS_G3dGlbGetState(
+            view, projection, camera_position, camera_up, camera_target,
+            &projection_kind, &generation) != 0
+        || Arkeon_NNS_G3dGlbGetBaseState(
+            base_rotation, base_translation, base_scale) != 0
+        || !nns_model_build_billboard_matrix(
+            node_world, billboard_mode, view, camera_position,
+            base_rotation, base_translation, base_scale, output)) {
+        return 0;
+    }
+    memcpy(node_world, output, sizeof(output));
+    return 1;
+}
+
 static void draw_model_shape(
     ArkeonNnsG3dResource *resource,
     u32 draw_index,
@@ -410,6 +680,12 @@ static void draw_model_shape(
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
     NNS_G3dGePushMtx();
     if (apply_node_matrix != 0 && node != UINT32_MAX) {
+        if (billboard_mode != 0u
+            && !nns_model_apply_current_billboard(world, billboard_mode)) {
+            record_model_failure();
+            NNS_G3dGePopMtx(1);
+            return;
+        }
         for (row = 0; row < 4; row++) {
             for (column = 0; column < 3; column++) {
                 parameters[row * 3u + column] =
@@ -432,12 +708,6 @@ static void draw_model_shape(
         /* POSSCALE applies the model's position scale to the active matrix. */
         NNS_G3dGeBufferOP_N(0x1B, scale_parameters, 3u);
     }
-    /*
-     * Billboard state is preserved per draw by Eidos. The camera-derived
-     * matrix replacement is handled in the next rendering increment; for now
-     * keep the ordinary node matrix rather than applying an unverified basis.
-     */
-    (void)billboard_mode;
     NNS_G3dGeSendDL(display_list, display_list_size);
     NNS_G3dGePopMtx(1);
 }
@@ -2028,4 +2298,115 @@ BOOL NNS_G3dResDefaultSetup(void *resource_data)
         }
     }
     return TRUE;
+}
+
+
+/* Deterministic fixed-point probes for camera-facing NNS billboards. */
+static int nns_model_probe_near(fx32 actual, fx32 expected, fx32 tolerance)
+{
+    int64_t difference = (int64_t)actual - expected;
+    if (difference < 0) difference = -difference;
+    return difference <= tolerance;
+}
+
+static int nns_model_probe_transformed_row(
+    const fx32 matrix[16], u32 row,
+    const fx32 rotation[9], const fx32 scale[3],
+    const fx32 expected[3])
+{
+    fx32 local[3] = {
+        matrix[row * 4u], matrix[row * 4u + 1u], matrix[row * 4u + 2u]
+    };
+    fx32 transformed[3];
+    u32 axis;
+    nns_model_transform_base_direction(local, rotation, scale, transformed);
+    for (axis = 0; axis < 3u; axis++) {
+        if (!nns_model_probe_near(transformed[axis], expected[axis], 4)) return 0;
+    }
+    return 1;
+}
+
+int Arkeon_Pokeplatinum_NnsG3dBillboardProbe(void)
+{
+    fx32 view[16] = {
+        FX32_ONE, 0, 0, 0, 0, FX32_ONE, 0, 0,
+        0, 0, FX32_ONE, 0, 0, 0, 0, FX32_ONE
+    };
+    fx32 camera[3] = {0, 0, 10 * FX32_ONE};
+    fx32 rotation[9] = {
+        FX32_ONE, 0, 0, 0, FX32_ONE, 0, 0, 0, FX32_ONE
+    };
+    fx32 translation[3] = {0, 0, 0};
+    fx32 scale[3] = {FX32_ONE, FX32_ONE, FX32_ONE};
+    fx32 node[16] = {
+        0, 0, -2 * FX32_ONE, 0,
+        0, 3 * FX32_ONE, 0, 0,
+        4 * FX32_ONE, 0, 0, 0,
+        5 * FX32_ONE, 6 * FX32_ONE, 7 * FX32_ONE, FX32_ONE
+    };
+    fx32 output[16];
+    fx32 expected[3];
+    u32 index;
+
+    if (!nns_model_build_billboard_matrix(
+            node, 1u, view, camera, rotation, translation, scale, output)) return 1;
+    if (output[0] != 2 * FX32_ONE || output[1] != 0 || output[2] != 0
+        || output[4] != 0 || output[5] != 3 * FX32_ONE || output[6] != 0
+        || output[8] != 0 || output[9] != 0 || output[10] != 4 * FX32_ONE
+        || output[12] != 5 * FX32_ONE
+        || output[13] != 6 * FX32_ONE
+        || output[14] != 7 * FX32_ONE) return 2;
+
+    /* BBY faces the camera on XZ while keeping the world-up axis vertical. */
+    node[12] = 0; node[13] = 0; node[14] = 0;
+    camera[0] = 3 * FX32_ONE; camera[1] = 5 * FX32_ONE; camera[2] = 4 * FX32_ONE;
+    if (!nns_model_build_billboard_matrix(
+            node, 2u, view, camera, rotation, translation, scale, output)) return 3;
+    expected[0] = 2 * 3276; expected[1] = 0; expected[2] = -2 * 2457;
+    if (!nns_model_probe_near(output[0], expected[0], 2)
+        || !nns_model_probe_near(output[1], expected[1], 2)
+        || !nns_model_probe_near(output[2], expected[2], 2)
+        || output[5] != 3 * FX32_ONE
+        || !nns_model_probe_near(output[8], 4 * 2457, 2)
+        || !nns_model_probe_near(output[9], 0, 2)
+        || !nns_model_probe_near(output[10], 4 * 3276, 2)) return 4;
+
+    /* A rotated, non-uniform global base SRT must preserve camera axes. */
+    rotation[0] = 0; rotation[1] = 0; rotation[2] = -FX32_ONE;
+    rotation[3] = 0; rotation[4] = FX32_ONE; rotation[5] = 0;
+    rotation[6] = FX32_ONE; rotation[7] = 0; rotation[8] = 0;
+    translation[0] = 10 * FX32_ONE;
+    translation[1] = 20 * FX32_ONE;
+    translation[2] = 30 * FX32_ONE;
+    scale[0] = 2 * FX32_ONE; scale[1] = FX32_ONE; scale[2] = FX32_ONE / 2;
+    camera[0] = 13 * FX32_ONE; camera[1] = 25 * FX32_ONE; camera[2] = 34 * FX32_ONE;
+    node[0] = 2 * FX32_ONE; node[1] = 0; node[2] = 0;
+    node[4] = 0; node[5] = 3 * FX32_ONE; node[6] = 0;
+    node[8] = 0; node[9] = 0; node[10] = 4 * FX32_ONE;
+    if (!nns_model_build_billboard_matrix(
+            node, 1u, view, camera, rotation, translation, scale, output)) return 5;
+    expected[0] = 2 * FX32_ONE; expected[1] = 0; expected[2] = 0;
+    if (!nns_model_probe_transformed_row(output, 0u, rotation, scale, expected)) return 6;
+    expected[0] = 0; expected[1] = 3 * FX32_ONE; expected[2] = 0;
+    if (!nns_model_probe_transformed_row(output, 1u, rotation, scale, expected)) return 7;
+    expected[0] = 0; expected[1] = 0; expected[2] = 4 * FX32_ONE;
+    if (!nns_model_probe_transformed_row(output, 2u, rotation, scale, expected)) return 8;
+
+    if (!nns_model_build_billboard_matrix(
+            node, 2u, view, camera, rotation, translation, scale, output)) return 9;
+    expected[0] = 2 * 3276; expected[1] = 0; expected[2] = -2 * 2457;
+    if (!nns_model_probe_transformed_row(output, 0u, rotation, scale, expected)) return 10;
+    expected[0] = 0; expected[1] = 3 * FX32_ONE; expected[2] = 0;
+    if (!nns_model_probe_transformed_row(output, 1u, rotation, scale, expected)) return 11;
+    expected[0] = 4 * 2457; expected[1] = 0; expected[2] = 4 * 3276;
+    if (!nns_model_probe_transformed_row(output, 2u, rotation, scale, expected)) return 12;
+
+    for (index = 0; index < 16u; index++) output[index] = INT32_MIN;
+    scale[1] = 0;
+    if (nns_model_build_billboard_matrix(
+            node, 1u, view, camera, rotation, translation, scale, output)) return 13;
+    for (index = 0; index < 16u; index++) {
+        if (output[index] != INT32_MIN) return 14;
+    }
+    return 0;
 }

@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_NnsG3dModelRejectProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe() -> i32;
+    fn Arkeon_Pokeplatinum_NnsG3dBillboardProbe() -> i32;
 }
 
 #[test]
@@ -138,4 +139,15 @@ fn nns_g3d_get_tex_accepts_standalone_btx0_resources() {
         status, 0,
         "NNS standalone BTX0 texture probe failed at stage {status}"
     );
+}
+
+
+#[test]
+fn nns_g3d_billboards_follow_camera_and_global_base_transform() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: this probe uses only synthetic stack matrices and fixed-point math.
+    let status = unsafe { Arkeon_Pokeplatinum_NnsG3dBillboardProbe() };
+    assert_eq!(status, 0, "NNS G3D billboard probe failed at stage {status}");
 }

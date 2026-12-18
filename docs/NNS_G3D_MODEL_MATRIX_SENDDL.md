@@ -190,3 +190,15 @@ Cada G3dModelDraw mantém separadamente shape, node e material ativos naquela oc
 A leitura independente dos dez modelos BMD0 de /demo/title/op_demo.narc foi refeita com a ordem correta dos comandos. Foram encontradas 199 ocorrências SHP; todos os índices de shape, node e material estavam dentro dos limites declarados pelos modelos, sem opcode desconhecido no fluxo inspecionado. O probe determinístico do CI também alterna dois materiais e dois nós, verificando que as duas ocorrências preservam o material e a hierarquia corretos.
 
 O interpretador ainda não executa todos os efeitos dos comandos SBC: em particular, cálculo de billboard BB/BBY, escala de posição POSSCALE, composição de NODEMIX/animação, callbacks CALLDL e mapeamento ambiental/projetivo ainda precisam ser executados no pipeline de renderização. A leitura e retenção dos metadados não equivalem à reprodução visual completa desses efeitos.
+
+
+## Billboards BB e BBY no caminho de desenho (18/12/2026)
+
+O adaptador de Platinum agora aplica os estados BB e BBY preservados por ocorrência SBC antes de enviar a matriz do nó à Geometry Engine:
+
+- BB substitui a orientação do nó pelos eixos da câmera, mantendo posição e magnitudes de escala da hierarquia.
+- BBY calcula a direção horizontal entre objeto e câmera, mantém o eixo vertical do mundo e usa o eixo traseiro da câmera como fallback quando a direção horizontal fica degenerada.
+- Os eixos da câmera são convertidos pelo inverso da transformação base global S*R*T. A orientação final continua correta quando a cena usa rotação, escala não uniforme e translação globais.
+- Matrizes e vetores permanecem em fx32 20.12; não há ponto flutuante. Hierarquias espelhadas preservam o sinal do determinante e uma transformação base singular é rejeitada sem emitir a display list.
+
+O probe C/Rust cobre BB, BBY, preservação de escala/translação, base SRT rotacionada/não uniforme e rejeição de base singular. Isso fecha a aplicação dos dois efeitos SBC no adaptador de modelo, mas **não comprova uma captura visual real do overlay 77**. NODEMIX, animações, callbacks CALLDL, ENVMAP/PRJMAP e a validação do primeiro frame continuam pendentes.
