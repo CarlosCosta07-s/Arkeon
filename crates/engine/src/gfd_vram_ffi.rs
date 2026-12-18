@@ -137,7 +137,10 @@ mod tests {
         // SAFETY: the C probe builds all model/TEX0 data on its own stack and
         // invokes the bounded material-dictionary binding helpers synchronously.
         let status = unsafe { Arkeon_NNS_G3dMaterialBindProbe() };
-        assert_eq!(status, 0, "NNS material bind probe failed at stage {status}");
+        assert_eq!(
+            status, 0,
+            "NNS material bind probe failed at stage {status}"
+        );
     }
 
     #[test]
