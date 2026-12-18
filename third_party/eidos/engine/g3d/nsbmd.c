@@ -1452,12 +1452,18 @@ int g3d_sbc_draw_material_probe(void)
     static const u8 sbc[] = {
         0x26, 0x00, 0xFF, 0x00, 0x00, /* NODEDESC node 0, extended slot */
         0x02, 0x00, 0x01,             /* NODE node 0 visible */
+        0x07, 0x00,                   /* BB node 0 */
+        0x0B,                         /* POSSCALE */
         0x04, 0x01,                   /* MAT material 1 */
         0x05, 0x01,                   /* SHP shape 1 */
+        0x2B,                         /* inverse POSSCALE restores matrix */
         0x06, 0x01, 0x00, 0x00,       /* NODEDESC node 1 parent 0 */
         0x02, 0x01, 0x01,             /* NODE node 1 visible */
+        0x08, 0x01,                   /* BBY node 1 */
+        0x0B,                         /* POSSCALE */
         0x24, 0x00,                   /* MAT material 0, with options */
         0x05, 0x00,                   /* SHP shape 0 */
+        0x2B,                         /* inverse POSSCALE restores matrix */
         0x01                          /* RET */
     };
     G3dModel model;
@@ -1501,7 +1507,9 @@ int g3d_sbc_draw_material_probe(void)
     second = g3d_model_draw(&model, 1u);
     if (first == NULL || second == NULL
         || first->shape != 1u || first->node != 0u || first->material != 1u
-        || second->shape != 0u || second->node != 1u || second->material != 0u) {
+        || first->billboard_mode != 1u || first->pos_scale_mode != 1u
+        || second->shape != 0u || second->node != 1u || second->material != 0u
+        || second->billboard_mode != 2u || second->pos_scale_mode != 1u) {
         free(model.draws);
         return 4;
     }
