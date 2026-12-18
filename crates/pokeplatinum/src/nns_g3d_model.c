@@ -23,6 +23,9 @@
 
 static u16 read_nitro_u16(const u8 *bytes);
 static u32 read_nitro_u32(const u8 *bytes);
+static int nns_send_material_state(
+    ArkeonNnsG3dResource *resource,
+    u32 shape_index);
 
 typedef struct ArkeonNnsG3dResource {
     const NNSG3dResFileHeader *resource;
@@ -353,6 +356,10 @@ static void draw_model_shape(
             resource->eidos_model, shape,
             &display_list, &display_list_size) != 0
         || display_list == NULL || display_list_size == 0u) {
+        record_model_failure();
+        return;
+    }
+    if (nns_send_material_state(resource, shape) == 0) {
         record_model_failure();
         return;
     }
@@ -979,6 +986,72 @@ BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *tex
     }
     return NNS_G3dBindMdlTex(model, texture)
         && NNS_G3dBindMdlPltt(model, texture);
+}
+
+/*
+ * Send the resolved material's hardware state before its shape display list.
+ * The packed command words match NitroSystem's SBC MAT default handler:
+ * DIF_AMB, SPE_EMI, POLYGON_ATTR, followed by TEXIMAGE_PARAM and PLTT_BASE.
+ */
+static int nns_send_material_state(
+    ArkeonNnsG3dResource *resource,
+    u32 shape_index)
+{
+    char texture_name[17];
+    u32 material_index = UINT32_MAX;
+    u32 vertex_count;
+    u32 polygon_count;
+    u32 node_index;
+    NNSG3dResMat *material;
+    NNSG3dResMatData *material_data;
+    ArkeonNnsDictView material_dictionary;
+    u32 material_size;
+    u32 parameters[6];
+
+    if (resource == NULL || resource->model == NULL
+        || arkeon_eidos_model_shape_info(
+            resource->eidos_model,
+            shape_index,
+            texture_name,
+            &material_index,
+            &vertex_count,
+            &polygon_count,
+            &node_index) != 0) {
+        return 0;
+    }
+    if (material_index == UINT32_MAX) {
+        return 0;
+    }
+    material = nns_model_material_block(resource->model, &material_size);
+    if (material == NULL
+        || !nns_dict_view(
+            (const u8 *)material,
+            material_size,
+            &material->dict,
+            sizeof(u32),
+            &material_dictionary)) {
+        return 0;
+    }
+    material_data = nns_material_data_by_index(
+        material,
+        material_size,
+        &material_dictionary,
+        material_index);
+    if (material_data == NULL) {
+        return 0;
+    }
+
+    (void)vertex_count;
+    (void)polygon_count;
+    (void)node_index;
+    parameters[0] = material_data->diffAmb;
+    parameters[1] = material_data->specEmi;
+    parameters[2] = material_data->polyAttr;
+    parameters[3] = 0x00002B2Au;
+    parameters[4] = material_data->texImageParam;
+    parameters[5] = material_data->texPlttBase;
+    NNS_G3dGeBufferOP_N(0x00293130u, parameters, 6u);
+    return 1;
 }
 
 static void write_nitro_u16(u8 *bytes, u16 value)
