@@ -13,6 +13,59 @@ const GX_VRAM_LCDC_HOST_ERROR: u32 = u32::MAX;
 
 static API_FAILURES: AtomicU64 = AtomicU64::new(0);
 
+/// Instala callbacks estáveis para que o adaptador C NNS possa acessar a sessão
+/// ARM9 atual sem criar dependência de link estática de pokeplatinum -> engine.
+#[allow(unsafe_code)]
+pub(crate) fn install_nns_g3d_texture_callbacks() {
+    unsafe extern "C" {
+        fn Arkeon_NNS_G3dSetTextureVramCallbacks(
+            texture_range: extern "C" fn(u32, u32) -> i32,
+            texture_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
+            palette_range: extern "C" fn(u32, u32) -> i32,
+            palette_write: unsafe extern "C" fn(u32, *const core::ffi::c_void, u32) -> i32,
+        );
+    }
+
+    // SAFETY: the C adapter stores process-lifetime function pointers only.
+    // Each callback resolves the session through the current thread's binding.
+    unsafe {
+        Arkeon_NNS_G3dSetTextureVramCallbacks(
+            g3d_texture_vram_range_mapped,
+            nns_g3d_texture_vram_write_callback,
+            g3d_texture_palette_vram_range_mapped,
+            nns_g3d_texture_palette_vram_write_callback,
+        );
+    }
+}
+
+extern "C" fn nns_g3d_texture_vram_range_callback(offset: u32, length: u32) -> i32 {
+    g3d_texture_vram_range_mapped(offset, length)
+}
+
+#[allow(unsafe_code)]
+unsafe extern "C" fn nns_g3d_texture_vram_write_callback(
+    offset: u32,
+    source: *const core::ffi::c_void,
+    length: u32,
+) -> i32 {
+    // SAFETY: forwarded unchanged to the synchronous validated VRAM writer.
+    unsafe { g3d_texture_vram_write(offset, source.cast(), length) }
+}
+
+extern "C" fn nns_g3d_texture_palette_range_callback(offset: u32, length: u32) -> i32 {
+    g3d_texture_palette_vram_range_mapped(offset, length)
+}
+
+#[allow(unsafe_code)]
+unsafe extern "C" fn nns_g3d_texture_palette_vram_write_callback(
+    offset: u32,
+    source: *const core::ffi::c_void,
+    length: u32,
+) -> i32 {
+    // SAFETY: forwarded unchanged to the synchronous validated VRAM writer.
+    unsafe { g3d_texture_palette_vram_write(offset, source.cast(), length) }
+}
+
 /// Número acumulado de chamadas GX LCDC sem binding ARM9 ou com máscara inválida.
 #[must_use]
 pub fn gx_vram_lcdc_api_failure_count() -> u64 {
