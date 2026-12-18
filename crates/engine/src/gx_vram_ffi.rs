@@ -1073,6 +1073,25 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_texture_palette_bank_enum_does_not_create_a_mapping() {
+        use super::{
+            gx_set_bank_for_tex_pltt, gx_vram_lcdc_api_failure_count,
+            g3d_texture_palette_vram_range_mapped,
+        };
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+
+        let before = gx_vram_lcdc_api_failure_count();
+        gx_set_bank_for_tex_pltt(0x050); // Not a Nitro GXVRamTexPltt enum.
+        assert_eq!(gx_vram_lcdc_api_failure_count(), before + 1);
+        assert_eq!(g3d_texture_palette_vram_range_mapped(0, 16), 0);
+
+        gx_set_bank_for_tex_pltt(0x010); // VRAM E, a valid palette mapping.
+        assert_eq!(g3d_texture_palette_vram_range_mapped(0, 16), 1);
+    }
+
+    #[test]
     fn unsupported_bg_bank_enum_fails_without_changing_vramcnt() {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
