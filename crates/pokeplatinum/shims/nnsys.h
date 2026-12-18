@@ -133,7 +133,100 @@ typedef struct NNSG3dResTex_ {
     NNSG3dResDict dict;
 } NNSG3dResTex;
 
-typedef struct NNSG3dResMdl NNSG3dResMdl;
+/* NitroSystem resource dictionary entry header and fixed-width name. */
+typedef struct NNSG3dResDictEntryHeader_ {
+    u16 sizeUnit;
+    u16 sizeTotal;
+    u8 data[4];
+} NNSG3dResDictEntryHeader;
+
+typedef struct NNSG3dResName_ {
+    char name[16];
+} NNSG3dResName;
+
+/* Texture and palette dictionary records used by NNS_G3dBindMdlTex/Pltt. */
+typedef struct NNSG3dResDictTexData_ {
+    u32 texImageParam;
+    u32 extraParam;
+} NNSG3dResDictTexData;
+
+typedef struct NNSG3dResDictPlttData_ {
+    u16 offset;
+    u16 flag;
+} NNSG3dResDictPlttData;
+
+typedef struct NNSG3dResTexToMatIdx_ {
+    u16 offset;
+    u8 numIdx;
+    u8 flag;
+} NNSG3dResTexToMatIdx;
+
+typedef struct NNSG3dResPlttToMatIdx_ {
+    u16 offset;
+    u8 numIdx;
+    u8 flag;
+} NNSG3dResPlttToMatIdx;
+
+/* NitroSystem material block and its per-material hardware state. */
+typedef struct NNSG3dResMat_ {
+    u16 ofsDictTexToMatList;
+    u16 ofsDictPlttToMatList;
+    NNSG3dResDict dict;
+} NNSG3dResMat;
+
+typedef struct NNSG3dResMatData_ {
+    u16 itemTag;
+    u16 size;
+    u32 diffAmb;
+    u32 specEmi;
+    u32 polyAttr;
+    u32 polyAttrMask;
+    u32 texImageParam;
+    u32 texImageParamMask;
+    u16 texPlttBase;
+    u16 flag;
+    u16 origWidth;
+    u16 origHeight;
+    fx32 magW;
+    fx32 magH;
+    u32 effectData[1];
+} NNSG3dResMatData;
+
+/* NitroSystem model header. ofsMat/ofsShp are relative to this model block. */
+typedef struct NNSG3dResMdlInfo_ {
+    u8 sbcType;
+    u8 scalingRule;
+    u8 texMtxMode;
+    u8 numNode;
+    u8 numMat;
+    u8 numShp;
+    u8 firstUnusedMtxStackId;
+    u8 dummy_;
+    fx32 posScale;
+    fx32 invPosScale;
+    u16 numVertex;
+    u16 numPolygon;
+    u16 numTriangle;
+    u16 numQuad;
+    fx16 boxX;
+    fx16 boxY;
+    fx16 boxZ;
+    fx16 boxW;
+    fx16 boxH;
+    fx16 boxD;
+    fx32 boxPosScale;
+    fx32 boxInvPosScale;
+} NNSG3dResMdlInfo;
+
+typedef struct NNSG3dResMdl_ {
+    u32 size;
+    u32 ofsSbc;
+    u32 ofsMat;
+    u32 ofsShp;
+    u32 ofsEvpMtx;
+    NNSG3dResMdlInfo info;
+    NNSG3dResDict nodeInfo;
+} NNSG3dResMdl;
 
 typedef struct NNSG3dResMdlSet_ {
     NNSG3dResDataBlockHeader header;
@@ -144,6 +237,13 @@ _Static_assert(sizeof(NNSG3dResFileHeader) == 16, "NNS G3D file header layout");
 _Static_assert(sizeof(NNSG3dResDataBlockHeader) == 8, "NNS G3D block header layout");
 _Static_assert(sizeof(NNSG3dResTex) == 72, "NNS G3D texture block layout");
 _Static_assert(sizeof(NNSG3dResMdlSet) == 20, "NNS G3D model set layout");
+_Static_assert(offsetof(NNSG3dResMdl, info) == 0x14, "NNS G3D model info offset");
+_Static_assert(offsetof(NNSG3dResMdlInfo, numMat) == 0x04, "NNS G3D model numMat offset");
+_Static_assert(offsetof(NNSG3dResMdlInfo, numShp) == 0x05, "NNS G3D model numShp offset");
+_Static_assert(offsetof(NNSG3dResMdl, nodeInfo) == 0x40, "NNS G3D model node dictionary offset");
+_Static_assert(offsetof(NNSG3dResMat, dict) == 0x04, "NNS G3D material dictionary offset");
+_Static_assert(offsetof(NNSG3dResMatData, texImageParam) == 0x18, "NNS G3D material texture parameter offset");
+_Static_assert(offsetof(NNSG3dResMatData, texPlttBase) == 0x20, "NNS G3D material palette base offset");
 
 /* NitroSystem frame-based VRAM manager state records. */
 typedef struct NNSGfdFrmTexVramState { u32 address[10]; } NNSGfdFrmTexVramState;
