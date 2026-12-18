@@ -739,3 +739,56 @@ int Arkeon_Pokeplatinum_NnsG3dTextureUploadProbe(void)
 
     return 0;
 }
+
+/* Verify the original GFD key ABI through the engine's session callbacks. */
+int Arkeon_Pokeplatinum_NnsGfdAllocatorProbe(void)
+{
+    NNSGfdTexKey normal;
+    NNSGfdTexKey compressed;
+    NNSGfdPlttKey palette;
+    u32 normal_address;
+    u32 compressed_address;
+    u32 palette_address;
+
+    normal = NNS_GfdAllocTexVram(32u, FALSE, 0u);
+    compressed = NNS_GfdAllocTexVram(32u, TRUE, 0u);
+    palette = NNS_GfdAllocPlttVram(8u, TRUE, 0u);
+    if (normal == NNS_GFD_ALLOC_ERROR_TEXKEY) {
+        return 1;
+    }
+    if (compressed == NNS_GFD_ALLOC_ERROR_TEXKEY) {
+        return 2;
+    }
+    if (palette == NNS_GFD_ALLOC_ERROR_PLTTKEY) {
+        return 3;
+    }
+
+    normal_address = NNS_GfdGetTexKeyAddr(normal);
+    compressed_address = NNS_GfdGetTexKeyAddr(compressed);
+    palette_address = NNS_GfdGetPlttKeyAddr(palette);
+    if ((normal & 0x80000000u) != 0u
+        || (compressed & 0x80000000u) == 0u
+        || normal_address == compressed_address
+        || (normal_address & 15u) != 0u
+        || (compressed_address & 15u) != 0u
+        || (palette_address & 7u) != 0u) {
+        return 4;
+    }
+
+    if (NNS_GfdFreeTexVram(normal) != 0u) {
+        return 5;
+    }
+    if (NNS_GfdFreeTexVram(normal) == 0u) {
+        return 6;
+    }
+    if (NNS_GfdFreeTexVram(compressed) != 0u) {
+        return 7;
+    }
+    if (NNS_GfdFreePlttVram(palette) != 0) {
+        return 8;
+    }
+    if (NNS_GfdFreePlttVram(palette) == 0) {
+        return 9;
+    }
+    return 0;
+}
