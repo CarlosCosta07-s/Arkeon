@@ -925,6 +925,34 @@ int32_t arkeon_eidos_model_draw_info(
     return 0;
 }
 
+int32_t arkeon_eidos_model_draw_sbc_state(
+    const void *opaque,
+    uint32_t index,
+    uint32_t *billboard_mode,
+    uint32_t *pos_scale_mode)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+
+    if (handle == NULL || billboard_mode == NULL || pos_scale_mode == NULL) {
+        return -1;
+    }
+    if (handle->model.n_draws != 0u) {
+        const G3dModelDraw *draw = g3d_model_draw(&handle->model, index);
+        if (draw == NULL) {
+            return -1;
+        }
+        *billboard_mode = draw->billboard_mode;
+        *pos_scale_mode = draw->pos_scale_mode;
+        return 0;
+    }
+    if (index >= handle->model.n_shapes) {
+        return -1;
+    }
+    *billboard_mode = 0u;
+    *pos_scale_mode = 0u;
+    return 0;
+}
+
 int32_t arkeon_eidos_model_draw_material_info(
     const void *opaque,
     uint32_t index,
