@@ -279,11 +279,18 @@ NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
         u16 size_unit;
         u16 names_offset_from_entry;
         u32 record_offset;
+        u32 names_offset;
 
         if (dict_offset > resource->mdl0_size
             || sizeof(NNSG3dResDict) > resource->mdl0_size - dict_offset
+            || modelSet->dict.revision != 0u
+            || read_nitro_u16((const u8 *)&modelSet->dict + 4u) != 8u
             || modelSet->dict.sizeDictBlk < 8u
-            || modelSet->dict.ofsEntry > modelSet->dict.sizeDictBlk - 4u) {
+            || modelSet->dict.numEntry != 1u
+            || modelSet->dict.ofsEntry
+                != 8u + ((u32)modelSet->dict.numEntry + 1u) * 4u
+            || modelSet->dict.ofsEntry > modelSet->dict.sizeDictBlk - 4u
+            || dict_offset + modelSet->dict.sizeDictBlk > resource->mdl0_size) {
             record_model_failure();
             return NULL;
         }
@@ -292,12 +299,13 @@ NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
         size_unit = read_nitro_u16((const u8 *)entry_header);
         names_offset_from_entry = read_nitro_u16((const u8 *)entry_header + 2u);
         record_offset = (u32)modelSet->dict.ofsEntry + 4u;
-        if (modelSet->dict.numEntry != 1u || size_unit < sizeof(u32)
+        names_offset = (u32)modelSet->dict.ofsEntry + names_offset_from_entry;
+        if (size_unit < sizeof(u32)
             || names_offset_from_entry < 4u + size_unit
             || record_offset > modelSet->dict.sizeDictBlk
             || size_unit > modelSet->dict.sizeDictBlk - record_offset
-            || names_offset_from_entry > modelSet->dict.sizeDictBlk - modelSet->dict.ofsEntry
-            || dict_offset + modelSet->dict.sizeDictBlk > resource->mdl0_size) {
+            || names_offset > modelSet->dict.sizeDictBlk
+            || 16u > modelSet->dict.sizeDictBlk - names_offset) {
             record_model_failure();
             return NULL;
         }
