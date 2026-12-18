@@ -893,7 +893,7 @@ static int nns_bind_model_texture_list(
     }
 
     for (index = 0; index < bind_dictionary.count; index++) {
-        const u8 *bind_record = nns_dict_record(&bind_dictionary, index);
+        u8 *bind_record = (u8 *)nns_dict_record(&bind_dictionary, index);
         const u8 *name_bytes = nns_dict_name(&bind_dictionary, index);
         const u8 *resource_record;
         u32 resource_index;
@@ -936,8 +936,7 @@ static int nns_bind_model_texture_list(
                        texture)) {
             return 0;
         }
-        ((NNSG3dResTexToMatIdx *)(uintptr_t)bind_record)->flag =
-            (u8)(bind_flag | 1u);
+        bind_record[3] = (u8)(bind_flag | 1u);
     }
     return result;
 }
@@ -964,12 +963,22 @@ BOOL NNS_G3dBindMdlPltt(NNSG3dResMdl *model, const NNSG3dResTex *texture)
 BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *texture)
 {
     ArkeonNnsG3dResource *resource = find_resource_by_model_set(model_set);
-    if (resource == NULL || resource->model == NULL) {
+    NNSG3dResMdl *model;
+
+    if (resource == NULL || texture == NULL) {
         record_model_failure();
         return FALSE;
     }
-    return NNS_G3dBindMdlTex(resource->model, texture)
-        && NNS_G3dBindMdlPltt(resource->model, texture);
+    model = resource->model;
+    if (model == NULL) {
+        model = NNS_G3dGetMdlByIdx(model_set, 0u);
+    }
+    if (model == NULL) {
+        record_model_failure();
+        return FALSE;
+    }
+    return NNS_G3dBindMdlTex(model, texture)
+        && NNS_G3dBindMdlPltt(model, texture);
 }
 
 static void write_nitro_u16(u8 *bytes, u16 value)
