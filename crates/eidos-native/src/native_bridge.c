@@ -920,6 +920,36 @@ int32_t arkeon_eidos_model_draw_info(
     return 0;
 }
 
+int32_t arkeon_eidos_model_draw_material_info(
+    const void *opaque,
+    uint32_t index,
+    uint32_t *material)
+{
+    const ArkeonEidosModel *handle = (const ArkeonEidosModel *)opaque;
+    uint32_t material_index;
+
+    if (handle == NULL || material == NULL) {
+        return -1;
+    }
+    if (handle->model.n_draws != 0u) {
+        const G3dModelDraw *draw = g3d_model_draw(&handle->model, index);
+        if (draw == NULL) {
+            return -1;
+        }
+        material_index = draw->material;
+    } else {
+        if (index >= handle->model.n_shapes) {
+            return -1;
+        }
+        material_index = handle->model.shapes[index].material;
+    }
+    if (material_index == UINT32_MAX) {
+        return -1;
+    }
+    *material = material_index;
+    return 0;
+}
+
 int32_t arkeon_eidos_model_node_info(
     const void *opaque,
     uint32_t index,
