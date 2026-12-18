@@ -1139,6 +1139,8 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
     u32 i, cap = 0;
     s32 current_node = -1;
     u32 current_material = 0xFFFFFFFFu;
+    u32 current_billboard_mode = 0u;
+    u32 current_pos_scale_mode = 0u;
 
     if (end > tail_size || start > end) {
         return -1;
@@ -1159,8 +1161,16 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
                 return -1;
             }
             current_node = (s32)args[0];
+            current_billboard_mode = 0u;
+            current_pos_scale_mode = 0u;
         } else if (command == 0x04u && length >= 2u) { /* MAT */
             current_material = args[0];
+        } else if (command == 0x07u && length >= 2u) { /* BB */
+            current_billboard_mode = 1u;
+        } else if (command == 0x08u && length >= 2u) { /* BBY */
+            current_billboard_mode = 2u;
+        } else if (command == 0x0Bu) { /* POSSCALE */
+            current_pos_scale_mode = (tail[i] & 0x20u) != 0u ? 2u : 1u;
         } else if (command == 0x05u && length >= 2u) { /* SHP */
             u32 shape = args[0];
 
@@ -1181,7 +1191,11 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
             m->draws[m->n_draws].shape = shape;
             m->draws[m->n_draws].node = (u32)current_node;
             m->draws[m->n_draws].material = current_material;
+            m->draws[m->n_draws].billboard_mode = current_billboard_mode;
+            m->draws[m->n_draws].pos_scale_mode = current_pos_scale_mode;
             m->n_draws++;
+            current_billboard_mode = 0u;
+            current_pos_scale_mode = 0u;
             if (m->shapes[shape].node == 0xFFFFFFFFu) {
                 m->shapes[shape].node = (u32)current_node;
             }
@@ -1198,6 +1212,8 @@ static int model_load_render(G3dModel *m, const u8 *tail, u32 tail_size,
             if (current_node < 0) {
                 current_node = (s32)node;
             }
+            current_billboard_mode = 0u;
+            current_pos_scale_mode = 0u;
         } else if (command == 0x01u) { /* RET */
             break;
         }
