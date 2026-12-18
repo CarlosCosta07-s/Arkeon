@@ -661,3 +661,75 @@ int Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe(void)
 
     return 0;
 }
+
+
+/*
+ * Exercise NNS texture/palette upload against the real GX host ABI.
+ * The Rust integration test binds VRAM A/B and E/G before calling this probe.
+ */
+int Arkeon_Pokeplatinum_NnsG3dTextureUploadProbe(void)
+{
+    union {
+        NNSG3dResTex texture;
+        u8 bytes[160];
+    } resource = { 0 };
+    union {
+        NNSG3dResTex texture;
+        u8 bytes[80];
+    } invalid = { 0 };
+    NNSG3dResTex *texture = &resource.texture;
+    u32 index;
+    u32 failures_before;
+
+    texture->header.size = (u32)sizeof(resource.bytes);
+    texture->texInfo.sizeTex = 2u; /* 16 bytes */
+    texture->texInfo.ofsTex = 72u;
+    texture->texInfo.vramKey = 0x00010002u; /* 16-byte allocation at 0x10 */
+
+    texture->tex4x4Info.sizeTex = 2u; /* 16 bytes + 8 auxiliary bytes */
+    texture->tex4x4Info.ofsTex = 88u;
+    texture->tex4x4Info.ofsTexPlttIdx = 104u;
+    texture->tex4x4Info.vramKey = 0x80010020u; /* compressed allocation at 0x100 */
+
+    texture->plttInfo.sizePltt = 1u; /* 8 bytes */
+    texture->plttInfo.ofsPlttData = 112u;
+    texture->plttInfo.vramKey = 0x00010004u; /* palette allocation at 0x20 */
+
+    for (index = 0; index < 16u; index++) {
+        resource.bytes[72u + index] = (u8)(0x10u + index);
+        resource.bytes[88u + index] = (u8)(0x30u + index);
+    }
+    for (index = 0; index < 8u; index++) {
+        resource.bytes[104u + index] = (u8)(0x50u + index);
+        resource.bytes[112u + index] = (u8)(0x70u + index);
+    }
+
+    failures_before = Arkeon_NNS_G3dTextureFailureCount();
+    NNS_G3dTexLoad(texture, TRUE);
+    NNS_G3dPlttLoad(texture, TRUE);
+    if ((texture->texInfo.flag & 1u) == 0u
+        || (texture->tex4x4Info.flag & 1u) == 0u
+        || (texture->plttInfo.flag & 1u) == 0u
+        || Arkeon_NNS_G3dTextureFailureCount() != failures_before) {
+        return 1;
+    }
+
+    invalid.texture.header.size = (u32)sizeof(invalid.bytes);
+    invalid.texture.texInfo.sizeTex = 2u;
+    invalid.texture.texInfo.ofsTex = 76u; /* 76 + 16 > 80 */
+    invalid.texture.texInfo.vramKey = 0x00010008u;
+    invalid.texture.plttInfo.sizePltt = 1u;
+    invalid.texture.plttInfo.ofsPlttData = 76u; /* 76 + 8 > 80 */
+    invalid.texture.plttInfo.vramKey = 0x0001000Cu;
+
+    failures_before = Arkeon_NNS_G3dTextureFailureCount();
+    NNS_G3dTexLoad(&invalid.texture, TRUE);
+    NNS_G3dPlttLoad(&invalid.texture, TRUE);
+    if ((invalid.texture.texInfo.flag & 1u) != 0u
+        || (invalid.texture.plttInfo.flag & 1u) != 0u
+        || Arkeon_NNS_G3dTextureFailureCount() != failures_before + 2u) {
+        return 2;
+    }
+
+    return 0;
+}
