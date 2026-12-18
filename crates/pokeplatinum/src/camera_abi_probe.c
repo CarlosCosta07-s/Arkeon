@@ -792,3 +792,55 @@ int Arkeon_Pokeplatinum_NnsGfdAllocatorProbe(void)
     }
     return 0;
 }
+
+
+/*
+ * Run the Easy3D-style default setup path against a compact BTX0/TEX0 file.
+ * The caller binds texture and palette VRAM banks before entering this probe.
+ */
+int Arkeon_Pokeplatinum_NnsG3dDefaultSetupProbe(void)
+{
+    union {
+        u32 alignment[32];
+        u8 bytes[128];
+    } resource = { { 0 } };
+    NNSG3dResFileHeader *header = (NNSG3dResFileHeader *)resource.bytes;
+    NNSG3dResTex *texture = (NNSG3dResTex *)(resource.bytes + 20u);
+    u32 index;
+
+    memcpy(resource.bytes, "BTX0", 4u);
+    write_nitro_probe_u32(resource.bytes + 8u, 116u);
+    header->byteOrder = 0xFFFEu;
+    header->version = 0x0100u;
+    header->headerSize = 16u;
+    header->dataBlocks = 1u;
+    write_nitro_probe_u32(resource.bytes + 16u, 20u);
+
+    memcpy(resource.bytes + 20u, "TEX0", 4u);
+    write_nitro_probe_u32(resource.bytes + 24u, 96u);
+    texture->texInfo.sizeTex = 2u;
+    texture->texInfo.ofsTex = 72u;
+    texture->plttInfo.sizePltt = 1u;
+    texture->plttInfo.ofsPlttData = 88u;
+
+    for (index = 0; index < 16u; index++) {
+        resource.bytes[20u + 72u + index] = (u8)(0x21u + index);
+    }
+    for (index = 0; index < 8u; index++) {
+        resource.bytes[20u + 88u + index] = (u8)(0x61u + index);
+    }
+
+    if (!NNS_G3dResDefaultSetup(header)) {
+        return 1;
+    }
+    if ((texture->texInfo.flag & 1u) == 0u) {
+        return 2;
+    }
+    if ((texture->plttInfo.flag & 1u) == 0u) {
+        return 3;
+    }
+    if (texture->texInfo.vramKey == 0u || texture->plttInfo.vramKey == 0u) {
+        return 4;
+    }
+    return 0;
+}
