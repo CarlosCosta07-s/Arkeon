@@ -24,15 +24,26 @@ const LAST_INTERP_MASK: u32 = 0x0000_FFFF;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EidosNsbtaError {
     /// O recurso ou a seção solicitada foi truncada.
-    Truncated { offset: usize, length: usize },
+    Truncated {
+        /// Offset do primeiro byte que não pôde ser lido.
+        offset: usize,
+        /// Número de bytes solicitados.
+        length: usize,
+    },
     /// O cabeçalho Nitro, bloco SRT0 ou dicionário é inválido.
     InvalidStructure(&'static str),
     /// O contêiner não contém um bloco SRT0.
     MissingTextureSrtSection,
     /// Um nome Nitro não é ASCII válido.
-    InvalidName { index: usize },
+    InvalidName {
+        /// Índice da entrada no dicionário Nitro.
+        index: usize,
+    },
     /// Um offset ou intervalo de dados está fora do bloco.
-    InvalidOffset { offset: usize },
+    InvalidOffset {
+        /// Offset relativo ou absoluto rejeitado.
+        offset: usize,
+    },
     /// A quantidade de entradas ou amostras excede os limites aceitos.
     ResourceLimit,
     /// Os bits de uma curva ou seu intervalo são inválidos.
