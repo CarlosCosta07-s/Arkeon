@@ -167,10 +167,8 @@ mod tests {
 
         let snapshot = with_active_session_mut(|active, _| active.vram_memory_snapshot())
             .expect("session remains bound");
-        let expected_texture: [u8; 16] =
-            core::array::from_fn(|index| 0x21 + index as u8);
-        let expected_palette: [u8; 8] =
-            core::array::from_fn(|index| 0x61 + index as u8);
+        let expected_texture: [u8; 16] = core::array::from_fn(|index| 0x21 + index as u8);
+        let expected_palette: [u8; 8] = core::array::from_fn(|index| 0x61 + index as u8);
         let mut texture = [0_u8; 16];
         let mut palette = [0_u8; 8];
 
