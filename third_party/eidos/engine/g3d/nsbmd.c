@@ -1428,3 +1428,71 @@ int g3d_model_load(G3dModel *out, const char *rel_path, u32 index,
     return g3d_model_parse_owned(out, raw, raw_size, ar);
 }
 
+
+
+/* Deterministic probe for opcode-first SBC material and node association. */
+int g3d_sbc_draw_material_probe(void)
+{
+    static const u8 sbc[] = {
+        0x26, 0x00, 0xFF, 0x00, 0x00, /* NODEDESC node 0, extended slot */
+        0x02, 0x00, 0x01,             /* NODE node 0 visible */
+        0x04, 0x01,                   /* MAT material 1 */
+        0x05, 0x01,                   /* SHP shape 1 */
+        0x06, 0x01, 0x00, 0x00,       /* NODEDESC node 1 parent 0 */
+        0x02, 0x01, 0x01,             /* NODE node 1 visible */
+        0x24, 0x00,                   /* MAT material 0, with options */
+        0x05, 0x00,                   /* SHP shape 0 */
+        0x01                          /* RET */
+    };
+    G3dModel model;
+    G3dModelNode nodes[2];
+    G3dShape shapes[2];
+    u8 shape_to_mat[2];
+    const G3dModelDraw *first;
+    const G3dModelDraw *second;
+    u32 found;
+
+    memset(&model, 0, sizeof(model));
+    memset(nodes, 0, sizeof(nodes));
+    memset(shapes, 0, sizeof(shapes));
+    nodes[0].parent = -1;
+    nodes[1].parent = -1;
+    shapes[0].node = 0xFFFFFFFFu;
+    shapes[1].node = 0xFFFFFFFFu;
+    shapes[0].material = 0xFFFFFFFFu;
+    shapes[1].material = 0xFFFFFFFFu;
+    model.nodes = nodes;
+    model.n_nodes = 2u;
+    model.shapes = shapes;
+    model.n_shapes = 2u;
+
+    found = find_render_commands(
+        sbc, (u32)sizeof(sbc), 0u, (u32)sizeof(sbc),
+        shape_to_mat, (u32)sizeof(shape_to_mat));
+    if (found != 2u || shape_to_mat[0] != 0u || shape_to_mat[1] != 1u) {
+        return 1;
+    }
+    if (model_load_render(
+            &model, sbc, (u32)sizeof(sbc), 0u, (u32)sizeof(sbc)) != 0) {
+        free(model.draws);
+        return 2;
+    }
+    if (model.n_draws != 2u || nodes[1].parent != 0) {
+        free(model.draws);
+        return 3;
+    }
+    first = g3d_model_draw(&model, 0u);
+    second = g3d_model_draw(&model, 1u);
+    if (first == NULL || second == NULL
+        || first->shape != 1u || first->node != 0u || first->material != 1u
+        || second->shape != 0u || second->node != 1u || second->material != 0u) {
+        free(model.draws);
+        return 4;
+    }
+    if (shapes[0].material != 0u || shapes[1].material != 1u) {
+        free(model.draws);
+        return 5;
+    }
+    free(model.draws);
+    return 0;
+}
