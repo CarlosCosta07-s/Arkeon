@@ -77,6 +77,20 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sArkeonNnsG3dTextureFailures",
         UnitGlobalReset::ClearedByMachineReset,
     ),
+    // Registry BCA0/NSBTX e sidecars dos NNSG3dAnmObj; ModelReset chama
+    // AnimationsReset para liberar os handles e apagar os três registries.
+    (
+        "sAnimationResources",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sAnimationSidecars",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sAnimationFailures",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // Callbacks NNS VRAM são bridges stateless para o binding TLS do engine;
     // permanecem instalados no processo, mas não retêm sessão guest.
     (
