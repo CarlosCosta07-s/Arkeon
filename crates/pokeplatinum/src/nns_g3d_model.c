@@ -39,6 +39,9 @@ typedef struct ArkeonNnsG3dResource {
 static int nns_send_material_state(
     ArkeonNnsG3dResource *resource,
     u32 shape_index);
+static int nns_send_material_state_by_index(
+    ArkeonNnsG3dResource *resource,
+    u32 material_index);
 
 static ArkeonNnsG3dResource *sArkeonNnsG3dResources;
 static u32 sArkeonNnsG3dModelFailures;
@@ -391,9 +394,11 @@ static void draw_model_shape(
 }
 
 /*
- * Replay the Eidos-validated shape streams in the NSBMD render-command order.
- * Material/texture VRAM binding remains a separate unfinished NNS service;
- * this path submits geometry and the state already present in each DL.
+ * Replay Eidos-validated shape streams in NSBMD render-command order.
+ * Material and palette dictionaries have been resolved into the real MDL0
+ * material records; each draw sends its material state before its DL.
+ * Remaining parity work is global model flags, full SBC execution and
+ * complete lighting/alpha/polygon-state composition.
  */
 void NNS_G3dDraw(NNSG3dRenderObj *renderObject)
 {
@@ -433,22 +438,32 @@ void NNS_G3dDraw1Mat1Shp(
     BOOL sendMaterial)
 {
     ArkeonNnsG3dResource *resource = find_resource_by_model(model);
-    (void)materialIndex;
-    if (resource == NULL || NNS_G3dGeIsImmOK() == FALSE) {
+    const u8 *display_list = NULL;
+    u32 display_list_size = 0;
+    u32 mode = 2u;
+
+    if (resource == NULL || NNS_G3dGeIsImmOK() == FALSE
+        || shapeIndex >= arkeon_eidos_model_shape_count(resource->eidos_model)
+        || arkeon_eidos_model_shape_display_list(
+            resource->eidos_model,
+            shapeIndex,
+            &display_list,
+            &display_list_size) != 0
+        || display_list == NULL || display_list_size == 0u) {
         record_model_failure();
         return;
     }
 
-    /*
-     * Nitro's fourth argument means "send material state", not "apply node
-     * matrix". Until NNS material commands are implemented, refuse this path
-     * instead of silently drawing with stale hardware material state.
-     */
-    if (sendMaterial != FALSE) {
+    if (sendMaterial != FALSE
+        && nns_send_material_state_by_index(resource, materialIndex) == 0) {
         record_model_failure();
         return;
     }
-    draw_model_shape(resource, shapeIndex, 0);
+
+    NNS_G3dGeBufferOP_N(0x10, &mode, 1u);
+    NNS_G3dGePushMtx();
+    NNS_G3dGeSendDL(display_list, display_list_size);
+    NNS_G3dGePopMtx(1);
 }
 
 /* These flags are retained per model for later material-state parity work. */
@@ -1010,33 +1025,17 @@ BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *model_set, const NNSG3dResTex *tex
  * The packed command words match NitroSystem's SBC MAT default handler:
  * DIF_AMB, SPE_EMI, POLYGON_ATTR, followed by TEXIMAGE_PARAM and PLTT_BASE.
  */
-static int nns_send_material_state(
+static int nns_send_material_state_by_index(
     ArkeonNnsG3dResource *resource,
-    u32 shape_index)
+    u32 material_index)
 {
-    char texture_name[17];
-    u32 material_index = UINT32_MAX;
-    u32 vertex_count;
-    u32 polygon_count;
-    u32 node_index;
     NNSG3dResMat *material;
     NNSG3dResMatData *material_data;
     ArkeonNnsDictView material_dictionary;
     u32 material_size;
     u32 parameters[6];
 
-    if (resource == NULL || resource->model == NULL
-        || arkeon_eidos_model_shape_info(
-            resource->eidos_model,
-            shape_index,
-            texture_name,
-            &material_index,
-            &vertex_count,
-            &polygon_count,
-            &node_index) != 0) {
-        return 0;
-    }
-    if (material_index == UINT32_MAX) {
+    if (resource == NULL || resource->model == NULL) {
         return 0;
     }
     material = nns_model_material_block(resource->model, &material_size);
@@ -1058,9 +1057,6 @@ static int nns_send_material_state(
         return 0;
     }
 
-    (void)vertex_count;
-    (void)polygon_count;
-    (void)node_index;
     parameters[0] = material_data->diffAmb;
     parameters[1] = material_data->specEmi;
     parameters[2] = material_data->polyAttr;
@@ -1069,6 +1065,34 @@ static int nns_send_material_state(
     parameters[5] = material_data->texPlttBase;
     NNS_G3dGeBufferOP_N(0x00293130u, parameters, 6u);
     return 1;
+}
+
+static int nns_send_material_state(
+    ArkeonNnsG3dResource *resource,
+    u32 shape_index)
+{
+    char texture_name[17];
+    u32 material_index = UINT32_MAX;
+    u32 vertex_count;
+    u32 polygon_count;
+    u32 node_index;
+
+    if (resource == NULL
+        || arkeon_eidos_model_shape_info(
+            resource->eidos_model,
+            shape_index,
+            texture_name,
+            &material_index,
+            &vertex_count,
+            &polygon_count,
+            &node_index) != 0
+        || material_index == UINT32_MAX) {
+        return 0;
+    }
+    (void)vertex_count;
+    (void)polygon_count;
+    (void)node_index;
+    return nns_send_material_state_by_index(resource, material_index);
 }
 
 static void write_nitro_u16(u8 *bytes, u16 value)
