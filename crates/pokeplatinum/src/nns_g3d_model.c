@@ -1398,7 +1398,7 @@ void NNS_G3dTexSetTexKey(
 
 void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey)
 {
-    if (texture != NULL) {
+    if (texture != NULL && paletteKey != 0u) {
         texture->plttInfo.vramKey = paletteKey;
     }
 }
