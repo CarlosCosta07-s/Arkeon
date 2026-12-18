@@ -52,6 +52,13 @@ int32_t arkeon_eidos_model_draw_item_info(
     int32_t world_matrix[16]
 );
 
+/* Returns the active SBC material for a draw occurrence, not just its shape. */
+int32_t arkeon_eidos_model_draw_material_info(
+    const void *opaque,
+    uint32_t index,
+    uint32_t *material
+);
+
 /* Returns the exact parsed GX stream, borrowed from the opaque handle. */
 int32_t arkeon_eidos_model_shape_display_list(
     const void *opaque,
