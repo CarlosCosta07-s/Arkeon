@@ -2357,6 +2357,21 @@ int Arkeon_Pokeplatinum_NnsG3dBillboardProbe(void)
         || output[13] != 6 * FX32_ONE
         || output[14] != 7 * FX32_ONE) return 2;
 
+    /* A quarter-turn camera yaw must rotate BB axes in world space. */
+    view[0] = 0; view[1] = 0; view[2] = -FX32_ONE;
+    view[4] = 0; view[5] = FX32_ONE; view[6] = 0;
+    view[8] = FX32_ONE; view[9] = 0; view[10] = 0;
+    if (!nns_model_build_billboard_matrix(
+            node, 1u, view, camera, rotation, translation, scale, output)) return 15;
+    if (output[0] != 0 || output[1] != 0 || output[2] != 2 * FX32_ONE
+        || output[4] != 0 || output[5] != 3 * FX32_ONE || output[6] != 0
+        || output[8] != -4 * FX32_ONE || output[9] != 0 || output[10] != 0) return 16;
+
+    /* Restore identity view before exercising the BBY world-up path. */
+    view[0] = FX32_ONE; view[1] = 0; view[2] = 0;
+    view[4] = 0; view[5] = FX32_ONE; view[6] = 0;
+    view[8] = 0; view[9] = 0; view[10] = FX32_ONE;
+
     /* BBY faces the camera on XZ while keeping the world-up axis vertical. */
     node[12] = 0; node[13] = 0; node[14] = 0;
     camera[0] = 3 * FX32_ONE; camera[1] = 5 * FX32_ONE; camera[2] = 4 * FX32_ONE;

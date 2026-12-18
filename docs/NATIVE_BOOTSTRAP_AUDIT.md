@@ -1716,3 +1716,38 @@ Esta seção supersede as afirmações de estado das seções 18.38 e anteriores
 - **Não importado:** headers do NitroSDK/NitroSystem/DWC hospedados em repositórios de terceiros (`ntrtwl/*`), por risco de licença.
 - **Verificado:** `savedata.c`, `pc_boxes.c`, `rankings.c`, `savedata_misc.c` e `wifi_list.c` passam em `cc -fsyntax-only` com a configuração acima; `cargo test -p arkeon-pokeplatinum` 149/149.
 - **Não verificado / pendente:** essas unidades ainda NÃO são linkadas nem executadas; `WiFiList_Init` depende do formato proprietário de user data do DWC (`DWC_CreateUserData`/checksum), que não será inventado; `PCBoxes_Init` exige MessageLoader via NARC do cartucho.
+
+
+## 18.65 Estado atualizado do primeiro boot, SaveData e overlay 77 (18/12/2026)
+
+Esta seção substitui como estado atual os limites históricos anotados nas seções 18.63–18.64; aquelas seções continuam úteis como registro cronológico, mas não descrevem mais o HEAD.
+
+### O que foi fechado desde os registros anteriores
+
+- O caminho original \`SaveData_Init\` agora é executado em uma fixture host de backup flash apagado de 4 Mbit. O teste valida os descritores das 38 páginas da SaveTable, a classificação do estado de save vazio, a página DWC offline de \`WiFiList\` e a inicialização original das caixas do PC com os nomes carregados por NitroFS. Isso **não** implementa autenticação DWC/WFC ou conectividade Nintendo.
+- \`WiFiList_Init\` e \`PCBoxes_Init\` não são mais bloqueios em aberto: os caminhos suportados têm bindings e probes. Não reabrir essas tarefas sem uma falha reproduzível.
+- O adaptador NNS G3D já inclui parsing de modelo/draws, vínculo de materiais/recursos, upload síncrono de textura/paleta, \`SendDL\`, matrizes base SRT e execução de \`BB\`/\`BBY\` antes de submeter a matriz do node. O probe C/Rust cobre \`BB\`, \`BBY\`, base global SRT não uniforme e rejeição de base singular.
+- O leitor de NSBCA \`arkeon-renderer::nsbca\` já decodifica \`BCA0/JNT0\`, expõe amostragem TRS fx32 e aplica quadros a uma cena NSBMD independente. A interpolação atual é linear entre amostras e está documentada como política do adaptador, não como prova de equivalência bit a bit com NitroSystem. Esse leitor ainda **não** alimenta \`NNSG3dAnmObj\` nem anima o sidecar usado por \`NNS_G3dDraw\`.
+
+### Estado medido da closure de \`game_opening\`
+
+Na auditoria Linux do CI para o commit \`4f245bc15f098b94390343ea39dff856357cf47ade93604ba125da664ef3d8dc\`:
+
+- O partial-link dos objetos C do conjunto \`title_screen.c\` + quatro unidades \`ov77\` ainda deixa 380 símbolos indefinidos depois de resolver fontes C locais. Esse número é uma contagem do partial-link, não a closure final do processo.
+- A classificação separada inspecionou 17 archives/rlibs do workspace: 213 símbolos tinham provider nominal por nome; 167 não tinham provider nominal encontrado.
+- Encontrar o mesmo nome em outro archive não prova assinatura C, layout, ownership, pré-condições de heap, binding à mesma \`GameRuntime\`, nem dependências indiretas. Os 213 candidatos precisam de validação ABI e integração antes de serem considerados resolvidos.
+- Os grupos sem provider incluem animação NNS/Easy3D, pipeline G3D adicional, sprites/transferências, partículas, helpers gráficos, áudio de jogo e serviços auxiliares do título. Não substituir esses providers por stubs de sucesso.
+
+### Próximo bloqueio e critério de saída
+
+O bloqueio imediato deixa de ser \`SaveData_Init\` e passa a ser a execução coerente da aplicação inicial:
+
+1. Implementar/validar o caminho real de animação NNS (\`NNS_G3dAllocAnmObj\`, \`NNS_G3dAnmObjInit\`, associação ao \`NNSG3dRenderObj\`, atualização de frame e aplicação de trilhas aos nodes) usando o ABI host declarado no shim e sem tratar o parser NSBCA existente como implementação Nitro pronta.
+2. Fechar os serviços gráficos usados por \`title_screen\` e \`game_opening\` apenas com implementações funcionais e contratos/fixtures por API.
+3. Provar reset, ownership e unload/reload do estado das cinco unidades do overlay 77 antes de registrá-lo no loader de produção.
+4. Integrar \`InitApplication\`/fila \`EnqueueApplication\`/\`RunApplication\`/\`ApplicationManager\` ao \`GameRuntime\` persistente. \`NitroMain\` segue compilado, mas ainda não é chamado pelo frontend.
+5. Só então buscar o primeiro frame real; a compilação Windows/Linux/Android e as fixtures sintéticas não são evidência de tela de título.
+
+### Verificação de plataforma
+
+Para o commit auditado, SDL3/OpenGL, suíte de testes, ABI C/Rust e Clippy passaram em Linux e Windows. O job Android arm64 ainda estava em execução no momento desta atualização; ele é cross-compile e montagem de APK diagnóstico, não teste em dispositivo.
