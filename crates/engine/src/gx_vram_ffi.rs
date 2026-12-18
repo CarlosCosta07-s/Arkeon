@@ -106,19 +106,30 @@ pub unsafe extern "C" fn g3d_texture_palette_vram_write(
     }
 }
 
-/// NitroSDK GX_SetBankForLCDC: move os bancos indicados para MST=0/LCDC.
-///
-/// O parâmetro é uma máscara inteira de nove bits (A-I). Bancos ausentes na
-/// máscara conservam a atribuição anterior, como na API Nitro. A falha é
-/// registrada para o host, pois a ABI original retorna void.
 /*
  * GX texture uploads are synchronous on the host. The guest-visible texture
  * and palette slots are backed by the same physical banks, so Begin/End do not
  * need to remap banks through the LCDC window or schedule hardware DMA.
  */
+
+/// Opens the synchronous host texture-upload section.
+///
+/// No bank remapping is needed: the session writes directly to its texture
+/// VRAM view, which shares the physical backing with the guest-visible banks.
 #[unsafe(export_name = "GX_BeginLoadTex")]
 pub extern "C" fn gx_begin_load_tex() {}
 
+/// Copies texture bytes into the currently mapped 3D texture VRAM view.
+///
+/// Both destination and byte count must be four-byte aligned. The whole range
+/// must be mapped by the active ARM9 session; invalid or unmapped spans are
+/// rejected without retaining the input pointer.
+///
+/// # Safety
+///
+/// For a non-zero size_bytes, source must point to at least that many
+/// readable bytes for the duration of this synchronous call. The caller must
+/// keep the source allocation alive and must not mutate it until the call ends.
 #[allow(unsafe_code)]
 #[unsafe(export_name = "GX_LoadTex")]
 pub unsafe extern "C" fn gx_load_tex(source: *const u8, destination: u32, size_bytes: u32) {
@@ -136,12 +147,25 @@ pub unsafe extern "C" fn gx_load_tex(source: *const u8, destination: u32, size_b
     let _ = unsafe { g3d_texture_vram_write(destination, source, size_bytes) };
 }
 
+/// Closes the synchronous host texture-upload section.
 #[unsafe(export_name = "GX_EndLoadTex")]
 pub extern "C" fn gx_end_load_tex() {}
 
+/// Opens the synchronous host texture-palette upload section.
 #[unsafe(export_name = "GX_BeginLoadTexPltt")]
 pub extern "C" fn gx_begin_load_tex_pltt() {}
 
+/// Copies texture-palette bytes into the mapped 3D texture-palette VRAM view.
+///
+/// Both destination and byte count must be four-byte aligned. The entire range
+/// must be mapped by the active ARM9 session; invalid or unmapped spans are
+/// rejected without retaining the input pointer.
+///
+/// # Safety
+///
+/// For a non-zero size_bytes, source must point to at least that many
+/// readable bytes for the duration of this synchronous call. The caller must
+/// keep the source allocation alive and must not mutate it until the call ends.
 #[allow(unsafe_code)]
 #[unsafe(export_name = "GX_LoadTexPltt")]
 pub unsafe extern "C" fn gx_load_tex_pltt(source: *const u8, destination: u32, size_bytes: u32) {
@@ -156,9 +180,15 @@ pub unsafe extern "C" fn gx_load_tex_pltt(source: *const u8, destination: u32, s
     let _ = unsafe { g3d_texture_palette_vram_write(destination, source, size_bytes) };
 }
 
+/// Closes the synchronous host texture-palette upload section.
 #[unsafe(export_name = "GX_EndLoadTexPltt")]
 pub extern "C" fn gx_end_load_tex_pltt() {}
 
+/// NitroSDK GX_SetBankForLCDC: move os bancos indicados para MST=0/LCDC.
+///
+/// O parâmetro é uma máscara inteira de nove bits (A-I). Bancos ausentes na
+/// máscara conservam a atribuição anterior, como na API Nitro. A falha é
+/// registrada para o host, pois a ABI original retorna void.
 #[unsafe(export_name = "GX_SetBankForLCDC")]
 pub extern "C" fn gx_set_bank_for_lcdc(lcdc: i32) {
     if lcdc < 0 || (lcdc as u32) & !GX_VRAM_LCDC_ALL != 0 {
