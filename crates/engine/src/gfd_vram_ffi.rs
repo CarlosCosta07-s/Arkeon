@@ -180,6 +180,21 @@ mod tests {
     }
 
     #[test]
+    fn material_register_merge_matches_nitro_global_and_local_masks() {
+        unsafe extern "C" {
+            fn Arkeon_NNS_G3dMaterialStateMergeProbe() -> i32;
+        }
+
+        // SAFETY: the probe only combines stack-owned material fields and
+        // deterministic global-state arrays; it does not access guest memory.
+        let status = unsafe { Arkeon_NNS_G3dMaterialStateMergeProbe() };
+        assert_eq!(
+            status, 0,
+            "NNS material register merge probe failed at stage {status}"
+        );
+    }
+
+    #[test]
     fn gfd_callbacks_fail_closed_without_an_arm9_binding() {
         assert_eq!(nns_gfd_alloc_texture(32, 0, 0), 0);
         assert_eq!(nns_gfd_alloc_palette(8, 0, 0), 0);
