@@ -21,6 +21,9 @@
 #define ARKEON_NNS_MODEL_FLAG_MODEL_ALPHA (1u << 5)
 #define ARKEON_NNS_MODEL_FLAG_MODEL_POLYGON_ID (1u << 6)
 
+static u16 read_nitro_u16(const u8 *bytes);
+static u32 read_nitro_u32(const u8 *bytes);
+
 typedef struct ArkeonNnsG3dResource {
     const NNSG3dResFileHeader *resource;
     const NNSG3dResMdlSet *model_set;
@@ -258,7 +261,7 @@ NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header)
 NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
 {
     ArkeonNnsG3dResource *resource = find_resource_by_model_set(modelSet);
-    const u8 *record;
+    const u8 *record = NULL;
     u32 model_offset;
 
     /* The Eidos adapter parses model zero only. Keep unsupported indices closed. */
@@ -266,7 +269,6 @@ NNSG3dResMdl *NNS_G3dGetMdlByIdx(const NNSG3dResMdlSet *modelSet, u32 index)
         record_model_failure();
         return NULL;
     }
-    record = (const u8 *)modelSet->dict.node;
     {
         const NNSG3dResDictEntryHeader *entry_header;
         u32 dict_offset = (u32)offsetof(NNSG3dResMdlSet, dict);
