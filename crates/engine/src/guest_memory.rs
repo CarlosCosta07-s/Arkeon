@@ -1460,6 +1460,7 @@ pub struct GuestMemorySession {
     shared_wram: DsSharedWram,
     dma_registers: [DsDmaRegisterFile; 2],
     vram_memory: DsVramMemory,
+    gfd_vram_allocator: crate::gfd_vram_allocator::GfdVramAllocator,
     vram_exclusive_locks: DsVramExclusiveLocks,
     v_alarm_state: VAlarmInitState,
     os_thread_runtime: Option<OsThreadHostRuntime>,
@@ -1509,6 +1510,7 @@ impl GuestMemorySession {
             shared_wram: DsSharedWram::new(),
             dma_registers: [DsDmaRegisterFile::new(), DsDmaRegisterFile::new()],
             vram_memory: DsVramMemory::new(),
+            gfd_vram_allocator: crate::gfd_vram_allocator::GfdVramAllocator::default(),
             vram_exclusive_locks: DsVramExclusiveLocks::new(),
             v_alarm_state: VAlarmInitState::new(),
             os_thread_runtime: None,
@@ -1895,6 +1897,56 @@ impl GuestMemorySession {
     pub fn write_3d_texture_palette_vram(&mut self, offset: usize, source: &[u8]) -> bool {
         self.vram_memory
             .write_view_mapped(DsVramView::TexturePalette, offset, source)
+    }
+
+    /// Aloca textura 3D com chave GFD dentro da VRAM mapeada desta sessão.
+    pub(crate) fn gfd_alloc_texture_vram(
+        &mut self,
+        size_bytes: u32,
+        compressed_4x4: bool,
+    ) -> Option<u32> {
+        let memory = &self.vram_memory;
+        self.gfd_vram_allocator.allocate_texture(
+            size_bytes,
+            compressed_4x4,
+            |offset, length| {
+                memory.is_view_range_mapped(
+                    DsVramView::TextureData,
+                    offset as usize,
+                    length as usize,
+                )
+            },
+        )
+    }
+
+    /// Libera uma chave de textura GFD pertencente a esta sessão.
+    pub(crate) fn gfd_free_texture_vram(&mut self, key: u32) -> bool {
+        self.gfd_vram_allocator.free_texture(key)
+    }
+
+    /// Aloca paleta 3D com chave GFD dentro da VRAM mapeada desta sessão.
+    pub(crate) fn gfd_alloc_palette_vram(
+        &mut self,
+        size_bytes: u32,
+        four_colour: bool,
+    ) -> Option<u32> {
+        let memory = &self.vram_memory;
+        self.gfd_vram_allocator.allocate_palette(
+            size_bytes,
+            four_colour,
+            |offset, length| {
+                memory.is_view_range_mapped(
+                    DsVramView::TexturePalette,
+                    offset as usize,
+                    length as usize,
+                )
+            },
+        )
+    }
+
+    /// Libera uma chave de paleta GFD pertencente a esta sessão.
+    pub(crate) fn gfd_free_palette_vram(&mut self, key: u32) -> bool {
+        self.gfd_vram_allocator.free_palette(key)
     }
 
     /// Inicializa as identidades scheduler Nitro launcher/idle uma única vez.
