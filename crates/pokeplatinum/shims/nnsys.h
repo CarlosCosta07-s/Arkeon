@@ -9,6 +9,7 @@
  * must never be used to measure or access NNS objects.
  */
 #include <stdint.h>
+#include <stddef.h>
 
 /* Nitro OS arena selector used by heap declarations; not a live OS API. */
 typedef enum OSArenaId {
