@@ -17,6 +17,21 @@ uint32_t arkeon_eidos_model_node_count(const void *opaque);
 uint32_t arkeon_eidos_model_draw_count(const void *opaque);
 
 /*
+ * Returns one shape's SBC material index, material-derived texture name,
+ * vertex/polygon counts and convenience node index. texture_name is a
+ * caller-owned 17-byte output buffer and is always NUL-terminated on success.
+ */
+int32_t arkeon_eidos_model_shape_info(
+    const void *opaque,
+    uint32_t index,
+    char texture_name[17],
+    uint32_t *material,
+    uint32_t *vertices,
+    uint32_t *polygons,
+    uint32_t *node
+);
+
+/*
  * Returns the MDL0 block's offset/size and model dictionary count within the
  * parser-owned input. The caller may use the offset against its original
  * resource allocation while that allocation remains alive.
