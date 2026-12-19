@@ -57,6 +57,16 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("sGfdVramTransferCapacity", UnitGlobalReset::ClearedByMachineReset),
     ("sGfdVramTransferCount", UnitGlobalReset::ClearedByMachineReset),
     ("sGfdVramTransferRejected", UnitGlobalReset::ClearedByMachineReset),
+    // char_transfer.c / pltt_transfer.c originais: ponteiros dos
+    // gerenciadores, inicialmente NULL (BSS).
+    ("sTaskManager", UnitGlobalReset::ClearedByMachineReset),
+    // NNS g2d host (nns_g2d_host.c): contador de recusas, sombras de OAM e o
+    // gerenciador de estados de transferência de células, todos BSS no DS.
+    ("sRejected", UnitGlobalReset::ClearedByMachineReset),
+    ("sOamShadow", UnitGlobalReset::ClearedByMachineReset),
+    ("sCellStates", UnitGlobalReset::ClearedByMachineReset),
+    ("sCellStateCount", UnitGlobalReset::ClearedByMachineReset),
+    ("sCellRegister", UnitGlobalReset::ClearedByMachineReset),
     // NNS G3D global camera/projection matrices restored to identity on reset.
     (
         "sNnsGlobalState",
@@ -424,6 +434,9 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetVramTransferUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetCharTransferUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetPlttTransferUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetCellTransferUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
@@ -456,6 +469,9 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
         Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
         Arkeon_Pokeplatinum_ResetVramTransferUnitGlobals();
+        Arkeon_Pokeplatinum_ResetCharTransferUnitGlobals();
+        Arkeon_Pokeplatinum_ResetPlttTransferUnitGlobals();
+        Arkeon_Pokeplatinum_ResetCellTransferUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
         Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();

@@ -140,7 +140,8 @@ pub extern "C" fn arkeon_gx_copy_obj_palette(
     }
 }
 
-/// `GX_LoadOAM` / `GXS_LoadOAM`: copies attribute entries into OAM.
+/// `GX_LoadOAM` / `GXS_LoadOAM`: copies attribute entries into OAM. Halfword
+/// granularity (alignment 2) lets the g2d OAM manager write single affine words.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "Arkeon_GX_CopyOAM")]
 pub extern "C" fn arkeon_gx_copy_oam(engine: i32, source: *const c_void, offset: u32, size: u32) {
@@ -148,7 +149,7 @@ pub extern "C" fn arkeon_gx_copy_oam(engine: i32, source: *const c_void, offset:
         engine,
         [MAIN_OAM, SUB_OAM],
         [OAM_BYTES, OAM_BYTES],
-        4,
+        2,
         offset,
         source,
         size,

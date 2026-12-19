@@ -1,0 +1,50 @@
+# NNS g2d no host (imagem, paleta, OAM e transferência de células)
+
+Registro do incremento de 19/12/2026. Código: `crates/pokeplatinum/src/nns_g2d_host.c`,
+shims em `crates/pokeplatinum/shims/nnsys.h` e `nitro/gx.h`, destinos de hardware em
+`crates/engine/src/gx_obj_transfer_ffi.rs`, `gx_vram_ffi.rs` e `platinum_gx_ffi.rs`.
+
+## 1. Referência Eidos
+Eidos `main` em `b9e2d43d909d74c1f309ec883ae74d66a7245073` (consulta de 19/12/2026): não há módulo
+equivalente (nenhum NNS g2d/Gfd; o port de Black não usa o pipeline de OBJ/OAM do NitroSystem de
+Platinum). A referência aqui é arquitetural: serviços de plataforma isolados atrás de ABI C, escrita
+em memória de sessão do guest e recusa explícita do que não é suportado.
+
+## 2. Comportamento esperado
+- Os módulos originais de Platinum `char_transfer.c`, `pltt_transfer.c` e `cell_transfer.c`
+  (pret `79f40c44924565dc1e88a498db9728f633dabe01`, incluídos sem alteração) funcionam sobre o heap
+  real e gravam em OBJ VRAM, paleta OBJ e OAM da sessão ARM9.
+- `GX_Set/GetOBJVRamModeChar` (e `GXS_`) leem/escrevem DISPCNT (bit 4 e bits 20-21); valores fora das
+  cinco codificações e o modo 256K da sub são recusados e contados.
+- `GX_GetBankFor{OBJ,OBJExtPltt,SubOBJ,SubOBJExtPltt,BG,...}` devolvem a máscara de bancos de VRAMCNT.
+- Destinos sem implementação real (3D, paletas estendidas) são recusados e contados em
+  `Arkeon_NNS_G2dRejectedCount`, nunca ignorados em silêncio.
+
+## 3. Adaptação Platinum
+NitroSystem é fechado e não está no checkout pret; os layouts de `NNSG2dImageProxy`,
+`NNSG2dImagePaletteProxy`, `NNSG2dCharacterData` e `NNSG2dCellTransferState` são do host, com os
+campos que Platinum lê. O comportamento inferido do uso (e não de documentação) é:
+mapeamento 1D = cópia linear em `baseAddr`; 2D = linhas de tiles com passo 0x400 bytes;
+`LoadImageVramTransfer` só registra o destino (os dados seguem pela fila Gfd); coordenadas afins
+do OAM usam fx32>>4 (8.8), como o caminho afim de BG; o grupo afim `n` escreve o attr3 das linhas
+`4n..4n+3`; linhas gerenciadas e não usadas são escondidas (attr0 = 0x0200); um pedido de célula
+recusado pela fila fica pendente e é repetido no quadro seguinte.
+
+## 4. Origem
+Código próprio do Arkeon (sem cópia de NitroSystem nem do Eidos). Unidades pret incluídas sem
+alteração por `*_upstream.c` com supressão local de avisos legados e funções de reset.
+
+## 5. Verificação (19/12/2026, Linux x64)
+- `platinum_g2d_transfer_tests`: `CharTransfer_*`, `PlttTransfer_*`, `CellTransfer_*` originais,
+  `VramTransfer_Process`, mapeamento 2D, recusa de destino 3D, OAM com grupos afins e linhas ocultas,
+  heap restaurado ao final.
+- `platinum_gx_ffi::obj_vram_mode_round_trips_*` e `gx_vram_ffi::bank_getters_*`.
+- Guarda `every_writable_c_global_has_a_machine_reset_classification` atualizada.
+- Não verificado: Windows x64, Android arm64, execução com dados reais de jogo.
+
+## 6. Pendências
+- `render_oam.c` ainda não compila no host: exige `render_view.h` (superfícies, tipos de culling) e
+  `sprite.c`. Fica fora de `build.rs` até esses módulos existirem.
+- Paletas OBJ estendidas (bancos F/G/I) e registro de transferências dentro de
+  `NNS_G2dInitCellAnimationVramTransfered` (animação de células/sprites).
+- `NNS_G2dSetupSoftwareSpriteCamera` e demais símbolos da auditoria de game_opening.

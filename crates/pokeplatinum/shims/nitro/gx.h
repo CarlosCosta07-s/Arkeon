@@ -170,6 +170,34 @@ void GX_SetVisibleWnd(int window);
 void GXS_SetVisibleWnd(int window);
 void GX_SetOBJVRamModeChar(GXOBJVRamModeChar mode);
 void GXS_SetOBJVRamModeChar(GXOBJVRamModeChar mode);
+GXOBJVRamModeChar GX_GetOBJVRamModeChar(void);
+GXOBJVRamModeChar GXS_GetOBJVRamModeChar(void);
+
+/* Hardware OAM entry: three attribute halfwords and one affine halfword. */
+typedef struct GXOamAttr {
+    u16 attr0;
+    u16 attr1;
+    u16 attr2;
+    u16 affineParam;
+} GXOamAttr;
+
+/* Texture/character formats. Values follow the DS TEXIMAGE_PARAM encoding. */
+typedef enum GXTexFmt {
+    GX_TEXFMT_NONE = 0,
+    GX_TEXFMT_A3I5 = 1,
+    GX_TEXFMT_PLTT4 = 2,
+    GX_TEXFMT_PLTT16 = 3,
+    GX_TEXFMT_PLTT256 = 4,
+    GX_TEXFMT_COMP4x4 = 5,
+    GX_TEXFMT_A5I3 = 6,
+    GX_TEXFMT_DIRECT = 7
+} GXTexFmt;
+
+/* Banks currently assigned to each group through VRAMCNT (0 when none). */
+GXVRamOBJ GX_GetBankForOBJ(void);
+GXVRamOBJExtPltt GX_GetBankForOBJExtPltt(void);
+GXVRamSubOBJ GX_GetBankForSubOBJ(void);
+GXVRamSubOBJExtPltt GX_GetBankForSubOBJExtPltt(void);
 
 void G2_SetBG0Priority(int priority);
 void G2_BlendNone(void);

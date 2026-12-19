@@ -37,6 +37,10 @@ printf '%s\n' \
     '/src/math_util.c' \
     '/src/camera.c' \
     '/src/vram_transfer.c' \
+    '/src/char_transfer.c' \
+    '/src/pltt_transfer.c' \
+    '/src/cell_transfer.c' \
+    '/src/render_oam.c' \
     '/src/main.c' \
     '/src/gx_layers.c' \
     '/src/bg_window.c' \
@@ -222,6 +226,10 @@ printf '%s\n' \
     '/include/math_util.h' \
     '/include/camera.h' \
     '/include/vram_transfer.h' \
+    '/include/char_transfer.h' \
+    '/include/pltt_transfer.h' \
+    '/include/cell_transfer.h' \
+    '/include/render_oam.h' \
     '/include/struct_defs/pokemon.h' \
     '/include/struct_defs/seal_case.h' \
     '/include/constants/pokemon.h' \

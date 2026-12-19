@@ -23,9 +23,46 @@ typedef enum OSArenaId {
 #include <nitro/fx/fx.h>
 #include <nitro/gx_types.h>
 
-typedef struct { uint32_t opaque[4]; } NNSG2dImageProxy;
-typedef struct { uint32_t opaque[4]; } NNSG2dImagePaletteProxy;
-typedef struct { uint32_t opaque[4]; } NNSG2dCharacterData;
+/*
+ * NNS g2d image, palette and character data. These layouts are host-only and
+ * owned by Arkeon: NitroSystem is closed source, so Platinum code is given the
+ * fields it actually reads (named as in the original) and every other access
+ * goes through the Arkeon g2d implementation. They are not DS ABI structures.
+ *
+ * Image attributes follow the NitroSystem names: size in pixels, texture
+ * format and whether the sprite uses the extended palette.
+ */
+typedef struct NNSG2dImageAttr {
+    uint32_t fmt;
+    uint16_t sizeS;
+    uint16_t sizeT;
+    int bExtendedPlt;
+} NNSG2dImageAttr;
+
+/* vramLocation[0] is the 2D main engine, vramLocation[1] the 2D sub engine. */
+typedef struct NNSG2dImageProxy {
+    NNSG2dImageAttr attr;
+    uint32_t vramLocation[2];
+} NNSG2dImageProxy;
+
+typedef struct NNSG2dImagePaletteProxy {
+    uint32_t fmt;
+    int bExtendedPlt;
+    uint32_t vramLocation[2];
+} NNSG2dImagePaletteProxy;
+
+/* Character (tile) data. W and H are in tiles; mappingType is a GXOBJVRamModeChar. */
+typedef struct NNSG2dCharacterData {
+    uint32_t pixelFmt;
+    int16_t H;
+    int16_t W;
+    uint32_t mappingType;
+    uint32_t characterFmt;
+    uint32_t szByte;
+    void *pRawData;
+} NNSG2dCharacterData;
+
+#define NNS_G2D_VRAM_ADDR_NONE ((uint32_t)0xFFFFFFFFu)
 /*
  * Palette resource view. Host-only layout owned by Arkeon: Platinum code reads
  * `pRawData` (the colour words) and nothing else; the loader that fills it is
@@ -35,8 +72,20 @@ typedef struct NNSG2dPaletteData {
     uint32_t fmt;
     uint32_t szByte;
     void *pRawData;
+    int bExtendedPlt;
 } NNSG2dPaletteData;
-typedef struct { uint32_t opaque[4]; } NNSG2dCellTransferState;
+
+/*
+ * One cell VRAM-transfer slot, owned by the caller's array (see
+ * CellTransfer_New). state: 0 free, 1 allocated, 2 transfer pending.
+ */
+typedef struct NNSG2dCellTransferState {
+    uint32_t state;
+    uint32_t type;
+    uint32_t dstAddr;
+    void *pSrc;
+    uint32_t szByte;
+} NNSG2dCellTransferState;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellDataBank;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimBankData;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimation;
@@ -55,8 +104,7 @@ typedef struct NNSG2dSVec2 {
     int16_t y;
 } NNSG2dSVec2;
 
-/* Used only as a pointer in the sprite API declarations. */
-typedef struct NNSG2dImageAttr NNSG2dImageAttr;
+/* NNSG2dImageAttr is defined with the image proxy above. */
 
 /* Opaque resource handles used by declarations in resource_collection.h.
  * Only the integer handles are complete values in this probe; 3D resources
@@ -540,6 +588,63 @@ typedef struct NNSG2dOamManagerInstance {
 
 void NNS_G2dInitOamManagerModule(void);
 void NNS_G2dSetupSoftwareSpriteCamera(void);
+
+/*
+ * OAM manager. Each hardware OAM (main, sub) has one manager slot: asking for
+ * an instance of the same type again re-initializes that slot. Indices are
+ * absolute hardware indices: OBJ rows 0..127 and affine groups 0..31. The
+ * managed ranges are [from, from + num). Software emulation is not supported
+ * and is refused. Affine groups may extend past the OBJ range because
+ * group n owns the attr3 word of OAM rows 4n..4n+3.
+ */
+#define NNS_G2D_OAM_AFFINE_IDX_NONE ((u16)0xFFFF)
+
+BOOL NNS_G2dGetNewOamManagerInstance(NNSG2dOamManagerInstance *manager, u16 fromOBJ, u16 numOBJ,
+    u16 fromAffine, u16 numAffine, NNSG2dOamType type);
+BOOL NNS_G2dEntryOamManagerOamWithAffineIdx(NNSG2dOamManagerInstance *manager,
+    const GXOamAttr *oam, u16 affineIdx);
+u16 NNS_G2dEntryOamManagerAffine(NNSG2dOamManagerInstance *manager, const MtxFx22 *affine);
+BOOL NNS_G2dApplyAndResetOamManagerBuffer(NNSG2dOamManagerInstance *manager);
+
+/*
+ * Image and palette loads. Only the 2D main and 2D sub OBJ destinations are
+ * implemented; any other destination, and extended palettes, are refused and
+ * counted by Arkeon_NNS_G2dRejectedCount, never silently ignored.
+ */
+void NNS_G2dInitImageProxy(NNSG2dImageProxy *proxy);
+void NNS_G2dLoadImage1DMapping(const NNSG2dCharacterData *data, u32 baseAddr,
+    NNS_G2D_VRAM_TYPE type, NNSG2dImageProxy *proxy);
+void NNS_G2dLoadImage2DMapping(const NNSG2dCharacterData *data, u32 baseAddr,
+    NNS_G2D_VRAM_TYPE type, NNSG2dImageProxy *proxy);
+void NNS_G2dLoadImageVramTransfer(const NNSG2dCharacterData *data, u32 baseAddr,
+    NNS_G2D_VRAM_TYPE type, NNSG2dImageProxy *proxy);
+u32 NNS_G2dGetImageLocation(const NNSG2dImageProxy *proxy, NNS_G2D_VRAM_TYPE type);
+void NNS_G2dSetImageExtPaletteFlag(NNSG2dImageProxy *proxy, BOOL extended);
+void NNS_G2dInitImagePaletteProxy(NNSG2dImagePaletteProxy *proxy);
+void NNS_G2dLoadPalette(const NNSG2dPaletteData *data, u32 baseAddr, NNS_G2D_VRAM_TYPE type,
+    NNSG2dImagePaletteProxy *proxy);
+u32 NNS_G2dGetImagePaletteLocation(const NNSG2dImagePaletteProxy *proxy, NNS_G2D_VRAM_TYPE type);
+
+/*
+ * Cell VRAM-transfer state manager. Handles index the caller-owned array.
+ * Arkeon_NNS_G2dRequestCellTransfer is the plug point for cell animation:
+ * it queues one transfer on an allocated handle and NNS_G2dUpdateCell...
+ * hands it to the registered callback.
+ */
+#define NNS_G2D_CELLTRANSFER_HANDLE_NONE ((u32)0xFFFFFFFFu)
+typedef BOOL (*NNSG2dCellTransferRegisterFunc)(NNS_GFD_DST_TYPE type, u32 dstAddr, void *src, u32 size);
+
+void NNS_G2dInitCellTransferStateManager(NNSG2dCellTransferState *states, u32 numStates,
+    NNSG2dCellTransferRegisterFunc registerFunc);
+void NNS_G2dUpdateCellTransferStateManager(void);
+u32 NNS_G2dGetNewCellTransferStateHandle(void);
+void NNS_G2dFreeCellTransferStateHandle(u32 handle);
+BOOL Arkeon_NNS_G2dRequestCellTransfer(u32 handle, NNS_GFD_DST_TYPE type, u32 dstAddr,
+    void *src, u32 size);
+
+/* Diagnostics and session reset for the g2d implementation. */
+u32 Arkeon_NNS_G2dRejectedCount(void);
+void Arkeon_NNS_G2dReset(void);
 
 typedef enum NNSG2dSurfaceType {
     NNS_G2D_SURFACE_TYPE_HOST_PLACEHOLDER = 0

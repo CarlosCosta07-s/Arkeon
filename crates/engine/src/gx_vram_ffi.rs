@@ -759,10 +759,102 @@ pub extern "C" fn gx_reset_bank_for_tex_pltt() -> i32 {
     reset_vram_bank_group_ffi(VramBankGroup::TexPltt)
 }
 
+/// Máscara Nitro atual de um grupo de bancos, lida direto do VRAMCNT do guest.
+///
+/// O valor do enum `GXVRam*` do NitroSDK é a própria máscara de bancos
+/// (A=0x001 ... I=0x100), então a máscara dos bancos habilitados e atribuídos
+/// ao grupo é o valor que `GX_GetBankFor*` devolve. Sem sessão ARM9 ligada
+/// devolve 0 (nenhum banco) e conta uma falha.
+fn get_vram_bank_group_mask(group: VramBankGroup) -> i32 {
+    let result = with_active_session_mut(|session, domain| {
+        if domain != GuestMemoryDomain::Arm9 {
+            return None;
+        }
+        let mut mask = 0_u16;
+        for bank in 0..9 {
+            let control = read_vram_bank_control(session, bank)?;
+            if group.owns(bank, control) {
+                mask |= 1 << bank;
+            }
+        }
+        Some(mask)
+    });
+    match result {
+        Some(Some(mask)) => i32::from(mask),
+        Some(None) | None => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos atribuídos ao background principal.
+#[unsafe(export_name = "GX_GetBankForBG")]
+pub extern "C" fn gx_get_bank_for_bg() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::Bg)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos de paleta estendida de background principal.
+#[unsafe(export_name = "GX_GetBankForBGExtPltt")]
+pub extern "C" fn gx_get_bank_for_bg_ext_pltt() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::BgExtPltt)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos de background do engine secundário.
+#[unsafe(export_name = "GX_GetBankForSubBG")]
+pub extern "C" fn gx_get_bank_for_sub_bg() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::SubBg)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro da paleta estendida de background secundário.
+#[unsafe(export_name = "GX_GetBankForSubBGExtPltt")]
+pub extern "C" fn gx_get_bank_for_sub_bg_ext_pltt() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::SubBgExtPltt)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos de tiles OBJ do engine principal.
+#[unsafe(export_name = "GX_GetBankForOBJ")]
+pub extern "C" fn gx_get_bank_for_obj() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::Obj)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro das paletas estendidas OBJ do engine principal.
+#[unsafe(export_name = "GX_GetBankForOBJExtPltt")]
+pub extern "C" fn gx_get_bank_for_obj_ext_pltt() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::ObjExtPltt)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos de tiles OBJ do engine secundário.
+#[unsafe(export_name = "GX_GetBankForSubOBJ")]
+pub extern "C" fn gx_get_bank_for_sub_obj() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::SubObj)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro da paleta estendida OBJ do engine secundário.
+#[unsafe(export_name = "GX_GetBankForSubOBJExtPltt")]
+pub extern "C" fn gx_get_bank_for_sub_obj_ext_pltt() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::SubObjExtPltt)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos de textura 3D.
+#[unsafe(export_name = "GX_GetBankForTex")]
+pub extern "C" fn gx_get_bank_for_tex() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::Tex)
+}
+#[allow(non_snake_case)]
+/// Máscara Nitro dos bancos de paleta de textura 3D.
+#[unsafe(export_name = "GX_GetBankForTexPltt")]
+pub extern "C" fn gx_get_bank_for_tex_pltt() -> i32 {
+    get_vram_bank_group_mask(VramBankGroup::TexPltt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        gx_reset_bank_for_bg, gx_set_bank_for_bg, gx_vram_lcdc_api_failure_count,
+        gx_get_bank_for_bg, gx_get_bank_for_obj, gx_get_bank_for_obj_ext_pltt,
+        gx_get_bank_for_sub_obj, gx_get_bank_for_tex, gx_reset_bank_for_bg, gx_set_bank_for_bg,
+        gx_set_bank_for_obj, gx_set_bank_for_sub_obj, gx_vram_lcdc_api_failure_count,
         read_vram_bank_control,
     };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
@@ -1108,5 +1200,44 @@ mod tests {
         .expect("sessão ARM9 deve permanecer vinculada");
         assert_eq!(controls, [0, 0]);
         assert!(gx_vram_lcdc_api_failure_count() > before);
+    }
+
+    #[test]
+    fn bank_getters_report_the_nitro_mask_of_each_group_from_vramcnt() {
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let failures = gx_vram_lcdc_api_failure_count();
+
+        // Nada atribuído: todos os grupos vazios.
+        assert_eq!(gx_get_bank_for_obj(), 0);
+        assert_eq!(gx_get_bank_for_sub_obj(), 0);
+
+        // 256 KiB: bancos A+B como OBJ principal (GX_VRAM_OBJ_256_AB = 0x003).
+        gx_set_bank_for_obj(0x003);
+        // 128 KiB: banco D como OBJ secundário (GX_VRAM_SUB_OBJ_128_D = 0x008).
+        gx_set_bank_for_sub_obj(0x008);
+        assert_eq!(gx_get_bank_for_obj(), 0x003);
+        assert_eq!(gx_get_bank_for_sub_obj(), 0x008);
+
+        // Grupos distintos não se contaminam.
+        assert_eq!(gx_get_bank_for_bg(), 0);
+        assert_eq!(gx_get_bank_for_tex(), 0);
+        assert_eq!(gx_get_bank_for_obj_ext_pltt(), 0);
+
+        // Reatribuir substitui a máscara anterior do grupo (E+F+G = 0x070).
+        gx_set_bank_for_obj(0x070);
+        assert_eq!(gx_get_bank_for_obj(), 0x070);
+        assert_eq!(gx_get_bank_for_sub_obj(), 0x008);
+
+        assert_eq!(gx_vram_lcdc_api_failure_count(), failures);
+    }
+
+    #[test]
+    fn bank_getters_without_a_session_return_no_banks_and_count_a_failure() {
+        let failures = gx_vram_lcdc_api_failure_count();
+
+        assert_eq!(gx_get_bank_for_obj(), 0);
+
+        assert_eq!(gx_vram_lcdc_api_failure_count(), failures + 1);
     }
 }

@@ -482,6 +482,77 @@ pub extern "C" fn gxs_disp_on() {
     }
 }
 
+const DISPCNT_OBJ_MAPPING_MASK: u32 = (1 << 4) | (3 << 20);
+const OBJ_MODE_2D: u32 = 0;
+const OBJ_MODE_1D_32K: u32 = 1 << 4;
+const OBJ_MODE_1D_64K: u32 = (1 << 4) | (1 << 20);
+const OBJ_MODE_1D_128K: u32 = (1 << 4) | (2 << 20);
+const OBJ_MODE_1D_256K: u32 = (1 << 4) | (3 << 20);
+
+fn set_obj_vram_mode(dispcnt: u32, mode: u32, allow_256k: bool) {
+    let valid = matches!(
+        mode,
+        OBJ_MODE_2D | OBJ_MODE_1D_32K | OBJ_MODE_1D_64K | OBJ_MODE_1D_128K
+    ) || (allow_256k && mode == OBJ_MODE_1D_256K);
+    let result = valid
+        .then(|| {
+            with_active_session_mut(|session| {
+                let current = read_u32(session, dispcnt)?;
+                write_u32(
+                    session,
+                    dispcnt,
+                    (current & !DISPCNT_OBJ_MAPPING_MASK) | mode,
+                )
+                .then_some(())
+            })
+            .flatten()
+        })
+        .flatten();
+    if result.is_none() {
+        record_failure();
+    }
+}
+
+fn get_obj_vram_mode(dispcnt: u32) -> u32 {
+    let mode = with_active_session_mut(|session| {
+        read_u32(session, dispcnt).map(|value| value & DISPCNT_OBJ_MAPPING_MASK)
+    })
+    .flatten();
+    mode.unwrap_or_else(|| {
+        record_failure();
+        OBJ_MODE_2D
+    })
+}
+
+/// `GX_SetOBJVRamModeChar`: DISPCNT bit 4 (1D mapping) and bits 20-21 (boundary), main engine.
+/// Values outside the five Nitro encodings are refused and counted.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_SetOBJVRamModeChar")]
+pub extern "C" fn gx_set_obj_vram_mode_char(mode: u32) {
+    set_obj_vram_mode(MAIN_DISPCNT, mode, true);
+}
+
+/// `GXS_SetOBJVRamModeChar`: the sub engine has no 256 KiB OBJ window, so that mode is refused.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_SetOBJVRamModeChar")]
+pub extern "C" fn gxs_set_obj_vram_mode_char(mode: u32) {
+    set_obj_vram_mode(SUB_DISPCNT, mode, false);
+}
+
+/// `GX_GetOBJVRamModeChar`: reads the mapping mode back from the main DISPCNT.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GX_GetOBJVRamModeChar")]
+pub extern "C" fn gx_get_obj_vram_mode_char() -> u32 {
+    get_obj_vram_mode(MAIN_DISPCNT)
+}
+
+/// `GXS_GetOBJVRamModeChar`: reads the mapping mode back from the sub DISPCNT.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "GXS_GetOBJVRamModeChar")]
+pub extern "C" fn gxs_get_obj_vram_mode_char() -> u32 {
+    get_obj_vram_mode(SUB_DISPCNT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -500,6 +571,50 @@ mod tests {
     #[allow(unsafe_code)]
     unsafe extern "C" {
         fn Arkeon_Pokeplatinum_NnsG3dFlushVPProbe() -> i32;
+    }
+
+    #[test]
+    fn obj_vram_mode_round_trips_through_dispcnt_and_keeps_other_bits() {
+        use super::{
+            gx_get_obj_vram_mode_char, gx_set_obj_vram_mode_char, gxs_get_obj_vram_mode_char,
+            gxs_set_obj_vram_mode_char,
+        };
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let seed = with_active_session_mut(|active| {
+            active
+                .write_u32_le(
+                    GuestMemoryDomain::Arm9,
+                    GuestAddress::new(MAIN_DISPCNT),
+                    0x0001_0F20,
+                )
+                .is_ok()
+        });
+        assert_eq!(seed, Some(true));
+        let before = gx_api_failure_count();
+
+        gx_set_obj_vram_mode_char(0x10 | (2 << 20));
+        assert_eq!(gx_get_obj_vram_mode_char(), 0x10 | (2 << 20));
+        gx_set_obj_vram_mode_char(0x10 | (3 << 20));
+        assert_eq!(gx_get_obj_vram_mode_char(), 0x10 | (3 << 20));
+        gx_set_obj_vram_mode_char(0);
+        assert_eq!(gx_get_obj_vram_mode_char(), 0);
+        let dispcnt = with_active_session_mut(|active| {
+            active
+                .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
+                .unwrap()
+        });
+        assert_eq!(dispcnt, Some(0x0001_0F20), "other DISPCNT bits must survive");
+
+        gxs_set_obj_vram_mode_char(0x10 | (1 << 20));
+        assert_eq!(gxs_get_obj_vram_mode_char(), 0x10 | (1 << 20));
+        assert_eq!(gx_api_failure_count(), before);
+
+        // Invalid encodings and the sub engine's missing 256K mode are refused.
+        gx_set_obj_vram_mode_char(0x20);
+        gxs_set_obj_vram_mode_char(0x10 | (3 << 20));
+        assert_eq!(gxs_get_obj_vram_mode_char(), 0x10 | (1 << 20));
+        assert_eq!(gx_api_failure_count(), before + 2);
     }
 
     #[test]

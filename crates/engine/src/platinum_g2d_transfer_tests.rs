@@ -1,0 +1,403 @@
+//! `char_transfer.c`, `pltt_transfer.c` e `cell_transfer.c` originais de
+//! Platinum (pret, revisão fixada) sobre o heap Platinum real e a camada NNS
+//! g2d do host (`nns_g2d_host.c`), escrevendo na memória ARM9 da sessão. O
+//! gerenciador de OAM do host é exercitado diretamente.
+//!
+//! Todos os dados são sintéticos; nenhum dado do jogo é usado.
+//!
+//! O esgotamento de intervalos/tarefas não é testado porque o original usa
+//! `GF_ASSERT(FALSE)`, que aborta o processo no host.
+
+#![allow(unsafe_code)]
+
+use core::ffi::c_void;
+
+use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
+use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
+use crate::gx_obj_transfer_ffi::gx_obj_transfer_failure_count;
+use crate::platinum_boot_ffi::bind_platinum_boot_api;
+
+const HEAP_ID_APPLICATION: u32 = 3;
+const VRAM_2D_MAIN: u32 = 1;
+const VRAM_2D_SUB: u32 = 2;
+const VRAM_3D_MAIN: u32 = 0;
+const ADDR_NONE: u32 = 0xFFFF_FFFF;
+const GX_OBJVRAMMODE_CHAR_1D_32K: u32 = 1 << 4;
+const NNS_GFD_DST_2D_OBJ_CHAR_MAIN: u32 = 19;
+
+#[repr(C)]
+struct CharacterData {
+    pixel_fmt: u32,
+    h: i16,
+    w: i16,
+    mapping_type: u32,
+    character_fmt: u32,
+    sz_byte: u32,
+    raw: *mut c_void,
+}
+
+#[repr(C)]
+struct PaletteData {
+    fmt: u32,
+    sz_byte: u32,
+    raw: *mut c_void,
+    extended: i32,
+}
+
+#[repr(C)]
+struct ImageProxy {
+    attr: [u32; 3],
+    location: [u32; 2],
+}
+
+#[repr(C)]
+struct CharTemplate {
+    max_tasks: i32,
+    size_main: i32,
+    size_sub: i32,
+    heap: u32,
+}
+
+#[repr(C)]
+struct CharTaskTemplate {
+    data: *mut CharacterData,
+    vram_type: u32,
+    resource_id: u32,
+    at_end: i32,
+}
+
+#[repr(C)]
+struct PlttTaskTemplate {
+    data: *mut PaletteData,
+    vram_type: u32,
+    pltt_index: u32,
+    resource_id: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct OamArea {
+    from: u16,
+    to: u16,
+    current: u16,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct OamManager {
+    kind: u32,
+    attr_area: OamArea,
+    affine_area: OamArea,
+    guid: u16,
+    pad: u16,
+    fast: i32,
+    z_step: i32,
+}
+
+#[repr(C)]
+struct OamAttr {
+    attr0: u16,
+    attr1: u16,
+    attr2: u16,
+    affine: u16,
+}
+
+#[repr(C)]
+struct Mtx22 {
+    m00: i32,
+    m01: i32,
+    m10: i32,
+    m11: i32,
+}
+
+unsafe extern "C" {
+    fn CharTransfer_InitWithVramModes(t: *const CharTemplate, main: u32, sub: u32);
+    fn CharTransfer_Free();
+    fn CharTransfer_ClearBuffers();
+    fn CharTransfer_Request(t: *const CharTaskTemplate) -> i32;
+    fn CharTransfer_GetImageProxy(id: i32) -> *mut ImageProxy;
+    fn PlttTransfer_Init(capacity: i32, heap: u32);
+    fn PlttTransfer_Free();
+    fn PlttTransfer_RequestWholeRange(t: *const PlttTaskTemplate) -> i32;
+    fn PlttTransfer_GetPaletteProxy(id: i32) -> *const [u32; 4];
+    fn VramTransfer_New(capacity: u32, heap: u32);
+    fn VramTransfer_Free();
+    fn VramTransfer_Process();
+    fn CellTransfer_New(capacity: i32, heap: u32) -> *mut c_void;
+    fn CellTransfer_Update();
+    fn CellTransfer_Free(states: *mut c_void);
+    fn NNS_G2dGetImageLocation(proxy: *const ImageProxy, kind: u32) -> u32;
+    fn NNS_G2dInitImageProxy(proxy: *mut ImageProxy);
+    fn NNS_G2dLoadImage2DMapping(
+        data: *const CharacterData,
+        base: u32,
+        kind: u32,
+        proxy: *mut ImageProxy,
+    );
+    fn NNS_G2dGetNewCellTransferStateHandle() -> u32;
+    fn Arkeon_NNS_G2dRequestCellTransfer(
+        handle: u32,
+        kind: u32,
+        dst: u32,
+        src: *mut c_void,
+        size: u32,
+    ) -> i32;
+    fn Arkeon_NNS_G2dRejectedCount() -> u32;
+    fn NNS_G2dGetNewOamManagerInstance(
+        m: *mut OamManager,
+        from_obj: u16,
+        num_obj: u16,
+        from_affine: u16,
+        num_affine: u16,
+        kind: u32,
+    ) -> i32;
+    fn NNS_G2dEntryOamManagerOamWithAffineIdx(
+        m: *mut OamManager,
+        oam: *const OamAttr,
+        affine_idx: u16,
+    ) -> i32;
+    fn NNS_G2dEntryOamManagerAffine(m: *mut OamManager, mtx: *const Mtx22) -> u16;
+    fn NNS_G2dApplyAndResetOamManagerBuffer(m: *mut OamManager) -> i32;
+}
+
+fn read_guest(address: u32, output: &mut [u8]) {
+    with_active_session_mut(|session, _| {
+        session
+            .read(GuestMemoryDomain::Arm9, GuestAddress::new(address), output)
+            .unwrap();
+    })
+    .expect("sessão ARM9 ativa");
+}
+
+fn map_bank(session: &mut GuestMemorySession, vramcnt_address: u32, value: u8) {
+    session
+        .write(
+            GuestMemoryDomain::Arm9,
+            GuestAddress::new(vramcnt_address),
+            &[value],
+        )
+        .unwrap();
+}
+
+#[test]
+fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() {
+    use arkeon_ds_services::os_arena_ffi::{
+        Arkeon_ConfigurePlatinumMainArena, OS_InitArena, bind_platinum_main_arena_backing,
+    };
+    use arkeon_ds_services::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
+    use arkeon_ds_services::platinum_heap_ffi::{
+        Arkeon_InitializePlatinumHeapSystem, HeapExp_FndGetTotalFreeSize,
+    };
+    use arkeon_ds_services::shared_memory::SharedMemoryBacking;
+
+    let _guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: o lock serializa o estado global; nenhum código C está em execução.
+    unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+
+    let main_low = 0x0210_0000;
+    let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
+    assert_eq!(
+        Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32),
+        1
+    );
+    let guest_ram =
+        SharedMemoryBacking::try_new(capacity + 0x1000, 64).expect("Main RAM guest sintética");
+    assert!(bind_platinum_main_arena_backing(
+        guest_ram.subrange(0x1000, capacity).expect("Main Arena")
+    ));
+    OS_InitArena();
+    assert_eq!(Arkeon_InitializePlatinumHeapSystem(0), 1);
+
+    let mut session = GuestMemorySession::new(4096, 4096);
+    map_bank(&mut session, 0x0400_0240, 0x82); // VRAM A: OBJ principal.
+    map_bank(&mut session, 0x0400_0243, 0x84); // VRAM D: OBJ da sub.
+    let session_ptr: *mut GuestMemorySession = &mut session;
+    // SAFETY: as duas vinculações apontam para a mesma sessão, que vive até o
+    // fim do teste; os acessos são sequenciais na mesma thread. Variáveis
+    // separadas garantem a liberação em ordem inversa (pilha de vinculações).
+    let _ds_binding =
+        unsafe { bind_ds_address_api(&mut *session_ptr, GuestMemoryDomain::Arm9) };
+    let _boot_binding = unsafe { bind_platinum_boot_api(&mut *session_ptr) };
+    let failures = gx_obj_transfer_failure_count();
+    let rejected = unsafe { Arkeon_NNS_G2dRejectedCount() };
+    let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION);
+
+    let mut tiles: Vec<u8> = (0..64_u8).map(|v| v.wrapping_mul(3).wrapping_add(1)).collect();
+    let mut char_data = CharacterData {
+        pixel_fmt: 3,
+        h: 1,
+        w: 2,
+        mapping_type: 0,
+        character_fmt: 0,
+        sz_byte: 64,
+        raw: tiles.as_mut_ptr().cast(),
+    };
+    let mut colors: Vec<u8> = (0..32_u8).map(|v| 0xA0 ^ v).collect();
+    let mut palette = PaletteData {
+        fmt: 3,
+        sz_byte: 32,
+        raw: colors.as_mut_ptr().cast(),
+        extended: 0,
+    };
+
+    // SAFETY: os módulos originais usam o heap vinculado; os buffers de origem
+    // vivem até VramTransfer_Process / o fim do teste.
+    unsafe {
+        let template = CharTemplate {
+            max_tasks: 4,
+            size_main: 0x8000,
+            size_sub: 0x4000,
+            heap: HEAP_ID_APPLICATION,
+        };
+        CharTransfer_InitWithVramModes(&template, GX_OBJVRAMMODE_CHAR_1D_32K, GX_OBJVRAMMODE_CHAR_1D_32K);
+        assert_eq!(
+            crate::platinum_gx_ffi::gx_get_obj_vram_mode_char(),
+            GX_OBJVRAMMODE_CHAR_1D_32K,
+            "CharTransfer_Init programa o modo 1D no DISPCNT"
+        );
+
+        // O jogo chama ClearBuffers após Init: é aqui que as capacidades de VRAM
+        // vêm dos bancos OBJ mapeados (GX_GetBankForOBJ / GX_GetBankForSubOBJ).
+        CharTransfer_ClearBuffers();
+
+        let task = CharTaskTemplate {
+            data: &mut char_data,
+            vram_type: VRAM_2D_MAIN,
+            resource_id: 7,
+            at_end: 0,
+        };
+        assert_eq!(CharTransfer_Request(&task), 1);
+        let proxy = CharTransfer_GetImageProxy(7);
+        assert!(!proxy.is_null());
+        let location = NNS_G2dGetImageLocation(proxy, VRAM_2D_MAIN);
+        assert_ne!(location, ADDR_NONE);
+        assert_eq!(NNS_G2dGetImageLocation(proxy, VRAM_2D_SUB), ADDR_NONE);
+        let mut chars = [0_u8; 64];
+        read_guest(0x0640_0000 + location, &mut chars);
+        assert_eq!(&chars[..], &tiles[..], "tiles 1D gravados no OBJ principal");
+
+        PlttTransfer_Init(4, HEAP_ID_APPLICATION);
+        let ptask = PlttTaskTemplate {
+            data: &mut palette,
+            vram_type: VRAM_2D_MAIN,
+            pltt_index: 2,
+            resource_id: 9,
+        };
+        assert_eq!(PlttTransfer_RequestWholeRange(&ptask), 1);
+        let pproxy = PlttTransfer_GetPaletteProxy(9);
+        assert!(!pproxy.is_null());
+        let pal_location = (*pproxy)[2]; // vramLocation[0]
+        assert_ne!(pal_location, ADDR_NONE);
+        let mut pal = [0_u8; 32];
+        read_guest(0x0500_0200 + pal_location, &mut pal);
+        assert_eq!(&pal[..], &colors[..], "paleta gravada na paleta OBJ principal");
+
+        // Mapeamento 2D: linhas de tiles com passo de 0x400 bytes.
+        let mut proxy2d = ImageProxy { attr: [0; 3], location: [0; 2] };
+        NNS_G2dInitImageProxy(&mut proxy2d);
+        let char2d = CharacterData { h: 2, w: 1, sz_byte: 64, ..char_data_copy(&mut tiles) };
+        NNS_G2dLoadImage2DMapping(&char2d, 0x2000, VRAM_2D_SUB, &mut proxy2d);
+        assert_eq!(NNS_G2dGetImageLocation(&proxy2d, VRAM_2D_SUB), 0x2000);
+        let mut row0 = [0_u8; 32];
+        let mut row1 = [0_u8; 32];
+        read_guest(0x0660_2000, &mut row0);
+        read_guest(0x0660_2400, &mut row1);
+        assert_eq!(&row0[..], &tiles[..32]);
+        assert_eq!(&row1[..], &tiles[32..]);
+
+        // Destino sem OBJ (3D) é recusado e contado, não ignorado.
+        NNS_G2dLoadImage2DMapping(&char_data, 0, VRAM_3D_MAIN, &mut proxy2d);
+        assert_eq!(Arkeon_NNS_G2dRejectedCount(), rejected + 1);
+
+        // Gerenciador de estados de célula -> fila de VramTransfer -> VRAM.
+        VramTransfer_New(4, HEAP_ID_APPLICATION);
+        let states = CellTransfer_New(4, HEAP_ID_APPLICATION);
+        let handle = NNS_G2dGetNewCellTransferStateHandle();
+        assert_ne!(handle, 0xFFFF_FFFF);
+        let mut cell = [0xC0_u8, 0xC1, 0xC2, 0xC3];
+        assert_eq!(
+            Arkeon_NNS_G2dRequestCellTransfer(
+                handle,
+                NNS_GFD_DST_2D_OBJ_CHAR_MAIN,
+                0x1000,
+                cell.as_mut_ptr().cast(),
+                4
+            ),
+            1
+        );
+        CellTransfer_Update();
+        let mut before = [0xFF_u8; 4];
+        read_guest(0x0640_1000, &mut before);
+        assert_eq!(before, [0; 4], "nada é escrito antes do V-blank");
+        VramTransfer_Process();
+        let mut after = [0_u8; 4];
+        read_guest(0x0640_1000, &mut after);
+        assert_eq!(after, cell);
+        CellTransfer_Free(states);
+        VramTransfer_Free();
+
+        PlttTransfer_Free();
+        CharTransfer_Free();
+    }
+
+    assert_eq!(
+        HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION),
+        free_before,
+        "os módulos devolvem tudo que alocaram no heap"
+    );
+    assert_eq!(gx_obj_transfer_failure_count(), failures);
+
+    // Gerenciador de OAM: atributos, grupo afim e linhas não usadas ocultas.
+    // SAFETY: estruturas repr(C) que espelham o layout do shim nnsys.h.
+    unsafe {
+        let mut manager = OamManager::default();
+        assert_eq!(NNS_G2dGetNewOamManagerInstance(&mut manager, 0, 4, 0, 2, 0), 1);
+        let mtx = Mtx22 { m00: 0x1000, m01: 0x0800, m10: -0x0800, m11: 0x2000 };
+        let first = NNS_G2dEntryOamManagerAffine(&mut manager, &mtx);
+        let second = NNS_G2dEntryOamManagerAffine(&mut manager, &mtx);
+        assert_eq!((first, second), (0, 1));
+        let oam = OamAttr { attr0: 0x0100 | 10, attr1: 0x0005, attr2: 0x0030, affine: 0 };
+        assert_eq!(NNS_G2dEntryOamManagerOamWithAffineIdx(&mut manager, &oam, second), 1);
+        assert_eq!(NNS_G2dApplyAndResetOamManagerBuffer(&mut manager), 1);
+        assert_eq!(manager.attr_area.current, 0);
+        assert_eq!(manager.affine_area.current, 0);
+    }
+    let mut row0 = [0_u8; 6];
+    let mut row1 = [0_u8; 2];
+    read_guest(0x0700_0000, &mut row0);
+    read_guest(0x0700_0008, &mut row1);
+    assert_eq!(u16::from_le_bytes([row0[0], row0[1]]), 0x010A);
+    assert_eq!(
+        u16::from_le_bytes([row0[2], row0[3]]),
+        0x0005 | (1 << 9),
+        "o índice afim entra nos bits 9-13 de attr1"
+    );
+    assert_eq!(u16::from_le_bytes([row0[4], row0[5]]), 0x0030);
+    assert_eq!(u16::from_le_bytes(row1), 0x0200, "linha sem uso fica oculta");
+    let mut affine = [0_u8; 2];
+    for (k, expected) in [0x0100_u16, 0x0080, 0xFF80, 0x0200].into_iter().enumerate() {
+        read_guest(0x0700_0000 + (k as u32) * 8 + 6, &mut affine);
+        assert_eq!(u16::from_le_bytes(affine), expected, "PA/PB/PC/PD do grupo 0");
+        read_guest(0x0700_0000 + (4 + k as u32) * 8 + 6, &mut affine);
+        assert_eq!(u16::from_le_bytes(affine), expected, "PA/PB/PC/PD do grupo 1");
+    }
+    assert_eq!(gx_obj_transfer_failure_count(), failures);
+
+    // SAFETY: nenhuma rotina C está em execução; a Main RAM ainda está viva.
+    unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+    drop(guest_ram);
+}
+
+fn char_data_copy(tiles: &mut [u8]) -> CharacterData {
+    CharacterData {
+        pixel_fmt: 3,
+        h: 1,
+        w: 1,
+        mapping_type: 0,
+        character_fmt: 0,
+        sz_byte: 32,
+        raw: tiles.as_mut_ptr().cast(),
+    }
+}
