@@ -15,6 +15,14 @@ void Arkeon_GX_CopyBGPalette(int engine, const void *source,
 u32 Arkeon_GX_GetBGCharAddress(int engine, int bg);
 
 /*
+ * OBJ character, OBJ palette and OAM transfers (engine 0 = main, 1 = sub).
+ * Like the BG copies they write through the active ARM9 session.
+ */
+void Arkeon_GX_CopyOBJData(int engine, u32 offset, const void *source, u32 size);
+void Arkeon_GX_CopyOBJPalette(int engine, const void *source, u32 offset, u32 size);
+void Arkeon_GX_CopyOAM(int engine, const void *source, u32 offset, u32 size);
+
+/*
  * Nitro BG pointer getters return guest VRAM addresses. They are intentionally
  * encoded as 32-bit pointer tokens on the host; MI_CpuCopy/Fill/Uncompress
  * resolve them through the active session and never dereference them directly.
@@ -77,5 +85,21 @@ ARKEON_GX_DEFINE_BG_LOADS(GX, 0)
 ARKEON_GX_DEFINE_BG_LOADS(GXS, 1)
 
 #undef ARKEON_GX_DEFINE_BG_LOADS
+
+#define ARKEON_GX_DEFINE_OBJ_LOADS(prefix, engine) \
+    static inline void prefix##_LoadOBJ(const void *src, u32 offset, u32 size) { \
+        Arkeon_GX_CopyOBJData(engine, offset, src, size); \
+    } \
+    static inline void prefix##_LoadOBJPltt(const void *src, u32 offset, u32 size) { \
+        Arkeon_GX_CopyOBJPalette(engine, src, offset, size); \
+    } \
+    static inline void prefix##_LoadOAM(const void *src, u32 offset, u32 size) { \
+        Arkeon_GX_CopyOAM(engine, src, offset, size); \
+    }
+
+ARKEON_GX_DEFINE_OBJ_LOADS(GX, 0)
+ARKEON_GX_DEFINE_OBJ_LOADS(GXS, 1)
+
+#undef ARKEON_GX_DEFINE_OBJ_LOADS
 
 #endif

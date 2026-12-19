@@ -6878,6 +6878,8 @@ fn main() {
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("camera.c"),
+        upstream_source_dir.join("vram_transfer.c"),
+        upstream_include_dir.join("vram_transfer.h"),
         upstream_source_dir.join("gx_layers.c"),
         upstream_source_dir.join("bg_window.c"),
         upstream_include_dir.join("gx_layers.h"),
@@ -7557,6 +7559,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/hw/ARM9/mmap_global.h");
     println!("cargo:rerun-if-changed=shims/nnsys.h");
     println!("cargo:rerun-if-changed=src/nns_g3d_model.c");
+    println!("cargo:rerun-if-changed=src/nns_gfd_vram_transfer.c");
+    println!("cargo:rerun-if-changed=src/vram_transfer_upstream.c");
     println!(
         "cargo:rerun-if-changed={}",
         workspace_root
@@ -8058,6 +8062,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/nns_g3d_global.c")
         // Eidos-backed single-model NNS resource and render-object adapter.
         .file("src/nns_g3d_model.c")
+        // Host NitroSystem Gfd VRAM transfer queue and the original Platinum
+        // vram_transfer.c that drives it.
+        .file("src/nns_gfd_vram_transfer.c")
+        .file("src/vram_transfer_upstream.c")
         .file("src/nns_g3d_animation.c")
         // Original Platinum camera state and view/projection calculations.
         .file("src/camera_upstream.c")

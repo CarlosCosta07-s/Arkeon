@@ -31,6 +31,8 @@ pub mod gx_bg_ffi;
 #[allow(unsafe_code)]
 pub mod gx_bg_transfer_ffi;
 #[allow(unsafe_code)]
+pub mod gx_obj_transfer_ffi;
+#[allow(unsafe_code)]
 pub mod gx_vram_ffi;
 pub mod host_fs;
 pub mod host_fs_session;

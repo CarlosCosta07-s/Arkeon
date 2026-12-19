@@ -49,6 +49,14 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // camera.c original: ponteiro para a câmera ativa, inicialmente NULL.
     ("sActiveCamera", UnitGlobalReset::ClearedByMachineReset),
+    // vram_transfer.c original: ponteiro do gerenciador, inicialmente NULL (BSS).
+    ("sTransferTaskManager", UnitGlobalReset::ClearedByMachineReset),
+    // Fila do gerenciador NNS Gfd de transferência de VRAM (BSS no DS) e seu
+    // contador diagnóstico de registros recusados.
+    ("sGfdVramTransferTasks", UnitGlobalReset::ClearedByMachineReset),
+    ("sGfdVramTransferCapacity", UnitGlobalReset::ClearedByMachineReset),
+    ("sGfdVramTransferCount", UnitGlobalReset::ClearedByMachineReset),
+    ("sGfdVramTransferRejected", UnitGlobalReset::ClearedByMachineReset),
     // NNS G3D global camera/projection matrices restored to identity on reset.
     (
         "sNnsGlobalState",
@@ -415,6 +423,7 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
 unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetVramTransferUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
@@ -446,6 +455,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
     unsafe {
         Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
         Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
+        Arkeon_Pokeplatinum_ResetVramTransferUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
         Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();

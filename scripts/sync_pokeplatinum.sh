@@ -36,6 +36,7 @@ printf '%s\n' \
     '/src/tv_segment.c' \
     '/src/math_util.c' \
     '/src/camera.c' \
+    '/src/vram_transfer.c' \
     '/src/main.c' \
     '/src/gx_layers.c' \
     '/src/bg_window.c' \
@@ -220,6 +221,7 @@ printf '%s\n' \
     '/include/party.h' \
     '/include/math_util.h' \
     '/include/camera.h' \
+    '/include/vram_transfer.h' \
     '/include/struct_defs/pokemon.h' \
     '/include/struct_defs/seal_case.h' \
     '/include/constants/pokemon.h' \

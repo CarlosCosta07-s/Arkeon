@@ -292,6 +292,25 @@ typedef enum NNS_GFD_DST_TYPE {
     NNS_GFD_DST_MAX
 } NNS_GFD_DST_TYPE;
 
+/*
+ * One queued VRAM transfer. The caller owns the task array and the source
+ * buffers; the buffers must stay valid until NNS_GfdDoVramTransfer runs.
+ */
+typedef struct NNSGfdVramTransferTask {
+    u32 type;
+    u32 dstAddr;
+    void *pSrc;
+    u32 szByte;
+} NNSGfdVramTransferTask;
+
+void NNS_GfdInitVramTransferManager(NNSGfdVramTransferTask *pTaskArray, u32 numTasks);
+BOOL NNS_GfdRegisterNewVramTransferTask(NNS_GFD_DST_TYPE type, u32 dstAddr, void *pSrc, u32 szByte);
+void NNS_GfdDoVramTransfer(void);
+
+/* Arkeon diagnostics: registrations refused because the type has no real path. */
+u32 Arkeon_NNS_GfdVramTransferRejectedCount(void);
+void Arkeon_NNS_GfdVramTransferReset(void);
+
 enum { NNS_GFD_ALLOC_FROM_HIGH = 0, NNS_GFD_ALLOC_FROM_LOW = 1 };
 
 
