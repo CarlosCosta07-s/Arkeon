@@ -323,7 +323,7 @@ fn translate_obj_render_result(
 
 #[cfg(test)]
 mod tests {
-    use super::{NcerObjRenderError, render_ncer_cell};
+    use super::{NcerObjRenderError, render_nanr_cell_frame, render_ncer_cell};
     use crate::mosaic::MosaicSize;
     use crate::obj::{ObjAffineMatrix, ObjMapping};
 
@@ -382,6 +382,57 @@ mod tests {
         tiles
     }
 
+    fn sample_translation_nanr(translate_x: i16, translate_y: i16) -> Vec<u8> {
+        const BANK_HEADER_SIZE: usize = 0x18;
+        const SEQUENCE_SIZE: usize = 0x10;
+        const FRAME_SIZE: usize = 0x08;
+        const PROPERTY_SIZE: usize = 0x08;
+
+        let sequence_offset = BANK_HEADER_SIZE;
+        let frame_offset = sequence_offset + SEQUENCE_SIZE;
+        let properties_offset = frame_offset + FRAME_SIZE;
+        let bank_size = properties_offset + PROPERTY_SIZE;
+        let section_size = SECTION_HEADER_SIZE + bank_size;
+        let file_size = FILE_HEADER_SIZE + section_size;
+        let mut bytes = vec![0_u8; file_size];
+
+        bytes[0..4].copy_from_slice(b"RNAN");
+        bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        write_u16(&mut bytes, 6, 0x0100);
+        write_u32(&mut bytes, 8, file_size as u32);
+        write_u16(&mut bytes, 0x0C, FILE_HEADER_SIZE as u16);
+        write_u16(&mut bytes, 0x0E, 1);
+
+        let section = FILE_HEADER_SIZE;
+        bytes[section..section + 4].copy_from_slice(b"KNBA");
+        write_u32(&mut bytes, section + 4, section_size as u32);
+        let bank = section + SECTION_HEADER_SIZE;
+        write_u16(&mut bytes, bank, 1);
+        write_u16(&mut bytes, bank + 2, 1);
+        write_u32(&mut bytes, bank + 4, sequence_offset as u32);
+        write_u32(&mut bytes, bank + 8, frame_offset as u32);
+        write_u32(&mut bytes, bank + 12, properties_offset as u32);
+
+        let sequence = bank + sequence_offset;
+        write_u32(&mut bytes, sequence, 1);
+        write_u16(&mut bytes, sequence + 4, 2);
+        write_u16(&mut bytes, sequence + 6, 1);
+        write_u32(&mut bytes, sequence + 8, 1);
+        write_u32(&mut bytes, sequence + 12, 0);
+
+        let frame = bank + frame_offset;
+        write_u32(&mut bytes, frame, 0);
+        write_u16(&mut bytes, frame + 4, 1);
+        write_u16(&mut bytes, frame + 6, 0);
+
+        let property = bank + properties_offset;
+        write_u16(&mut bytes, property, 0);
+        write_u16(&mut bytes, property + 2, 0);
+        write_u16(&mut bytes, property + 4, translate_x as u16);
+        write_u16(&mut bytes, property + 6, translate_y as u16);
+        bytes
+    }
+
     #[test]
     fn rasterizes_static_ncer_cell_through_obj_layer() {
         let bytes = sample_ncer(0, 0, (2 << 12) | (1 << 10));
@@ -406,6 +457,35 @@ mod tests {
         assert_eq!(frame.pixels[1].pixel.index, 2);
         assert_eq!(frame.pixels[2].pixel.index, 3);
         assert_eq!(frame.pixels[3].pixel.index, 4);
+    }
+
+    #[test]
+    fn renders_the_current_nanr_cell_and_applies_frame_translation() {
+        let ncer_bytes = sample_ncer(0, 0, (2 << 12) | (1 << 10));
+        let nanr_bytes = sample_translation_nanr(1, 1);
+        let cell_bank = arkeon_cartridge::NcerFile::parse(&ncer_bytes).unwrap();
+        let animation = arkeon_cartridge::NanrFile::parse(&nanr_bytes).unwrap();
+        let player = arkeon_cartridge::NanrPlayer::new(&animation, 0).unwrap();
+        let tiles = sample_tiles();
+
+        let frame = render_nanr_cell_frame(
+            &player,
+            &cell_bank,
+            &tiles,
+            ObjMapping::OneDimensional { boundary_shift: 0 },
+            &[],
+            8,
+            8,
+            MosaicSize::one(),
+        )
+        .unwrap();
+
+        assert_eq!(frame.pixels.len(), 64);
+        assert_eq!(frame.pixels[0].pixel.index, 0);
+        assert_eq!(frame.pixels[9].pixel.index, 1);
+        assert_eq!(frame.pixels[9].pixel.bank, 2);
+        assert_eq!(frame.pixels[9].priority, 1);
+        assert_eq!(frame.obj_window_mask.len(), 64);
     }
 
     #[test]
