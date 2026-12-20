@@ -816,7 +816,10 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
     read_guest(SUB_OAM, &mut sub_image);
     for (engine, image) in [("main", &main_image), ("sub", &sub_image)] {
         let (words, remainder) = image.as_chunks::<2>();
-        assert!(remainder.is_empty(), "{engine} OAM image must be halfword aligned");
+        assert!(
+            remainder.is_empty(),
+            "{engine} OAM image must be halfword aligned"
+        );
         for (index, word) in words.iter().enumerate() {
             assert_eq!(
                 u16::from_le_bytes(*word),
