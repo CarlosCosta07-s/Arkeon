@@ -158,6 +158,20 @@ unsafe extern "C" {
     ) -> i32;
     fn NNS_G2dEntryOamManagerAffine(m: *mut OamManager, mtx: *const Mtx22) -> u16;
     fn NNS_G2dApplyAndResetOamManagerBuffer(m: *mut OamManager) -> i32;
+    fn Arkeon_GX_CopyOAM(engine: i32, source: *const c_void, offset: u32, size: u32);
+    fn RenderOam_Init(
+        main_oam_start: i32,
+        main_oam_count: i32,
+        main_affine_start: i32,
+        main_affine_count: i32,
+        sub_oam_start: i32,
+        sub_oam_count: i32,
+        sub_affine_start: i32,
+        sub_affine_count: i32,
+        heap_id: i32,
+    );
+    fn RenderOam_Transfer();
+    fn RenderOam_Free();
 }
 
 fn read_guest(address: u32, output: &mut [u8]) {
@@ -513,4 +527,109 @@ fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
         assert_eq!(IsObjectInView(&cell, &at(128, -40), &screen), 0, "acima da tela");
         assert_eq!(IsObjectInView(&cell, &at(0, 0), &screen), 1, "sobrepõe o canto");
     }
+}
+
+
+#[test]
+fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
+    use arkeon_ds_services::os_arena_ffi::{
+        Arkeon_ConfigurePlatinumMainArena, OS_InitArena, bind_platinum_main_arena_backing,
+    };
+    use arkeon_ds_services::platinum_arm9_memory::PLATINUM_ARM9_MAIN_ARENA_HI;
+    use arkeon_ds_services::platinum_heap_ffi::{
+        Arkeon_InitializePlatinumHeapSystem, HeapExp_FndGetTotalFreeSize,
+    };
+    use arkeon_ds_services::shared_memory::SharedMemoryBacking;
+
+    const OAM_BYTES: usize = 128 * 8;
+    const MAIN_OAM: u32 = 0x0700_0000;
+    const SUB_OAM: u32 = 0x0700_0400;
+
+    let _guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: o lock serializa os estados globais C/Rust antes da nova sessão.
+    unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+
+    let main_low = 0x0210_0000;
+    let capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_low) as usize;
+    assert_eq!(
+        Arkeon_ConfigurePlatinumMainArena(main_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32),
+        1
+    );
+    let guest_ram =
+        SharedMemoryBacking::try_new(capacity + 0x1000, 64).expect("Main RAM guest sintética");
+    assert!(bind_platinum_main_arena_backing(
+        guest_ram.subrange(0x1000, capacity).expect("Main Arena")
+    ));
+    OS_InitArena();
+    assert_eq!(Arkeon_InitializePlatinumHeapSystem(0), 1);
+
+    let mut session = GuestMemorySession::new(4096, 4096);
+    let session_ptr: *mut GuestMemorySession = &mut session;
+    // SAFETY: ambas as vinculações apontam para a mesma sessão viva até o fim.
+    let _ds_binding =
+        unsafe { bind_ds_address_api(&mut *session_ptr, GuestMemoryDomain::Arm9) };
+    let _boot_binding = unsafe { bind_platinum_boot_api(&mut *session_ptr) };
+
+    let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION);
+    let failures_before = gx_obj_transfer_failure_count();
+    let dirty_oam = [0xA5_u8; OAM_BYTES];
+
+    // SAFETY: os buffers vivem durante as cópias síncronas e a sessão ARM9 está ligada.
+    unsafe {
+        Arkeon_GX_CopyOAM(0, dirty_oam.as_ptr().cast(), 0, OAM_BYTES as u32);
+        Arkeon_GX_CopyOAM(1, dirty_oam.as_ptr().cast(), 0, OAM_BYTES as u32);
+
+        // Usa os managers originais do jogo: main e sub com intervalos independentes.
+        RenderOam_Init(0, 4, 1, 4, 0, 4, 0, 4, HEAP_ID_APPLICATION as i32);
+        RenderOam_Transfer();
+    }
+
+    let mut attr0 = [0_u8; 2];
+    read_guest(MAIN_OAM + 4 * 8, &mut attr0);
+    assert_eq!(
+        u16::from_le_bytes(attr0),
+        0x0200,
+        "a primeira linha gerenciada da tela principal deve ficar oculta"
+    );
+    read_guest(SUB_OAM, &mut attr0);
+    assert_eq!(
+        u16::from_le_bytes(attr0),
+        0x0200,
+        "a primeira linha gerenciada da tela secundária deve ficar oculta"
+    );
+    read_guest(MAIN_OAM, &mut attr0);
+    assert_eq!(attr0, [0xA5; 2], "linhas fora do intervalo mantêm o conteúdo");
+
+    // RenderOam_Free chama os providers Utility_Clear2D* por ABI; cada um limpa 1 KiB.
+    unsafe { RenderOam_Free() };
+
+    let mut main_image = [0_u8; OAM_BYTES];
+    let mut sub_image = [0_u8; OAM_BYTES];
+    read_guest(MAIN_OAM, &mut main_image);
+    read_guest(SUB_OAM, &mut sub_image);
+    for (engine, image) in [("main", &main_image), ("sub", &sub_image)] {
+        for (index, word) in image.chunks_exact(2).enumerate() {
+            assert_eq!(
+                u16::from_le_bytes([word[0], word[1]]),
+                0x02C0,
+                "{engine} OAM halfword {index} não recebeu o padrão de limpeza"
+            );
+        }
+    }
+    assert_eq!(
+        HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION),
+        free_before,
+        "RenderOam_Init/Free devolvem a alocação do manager ao heap"
+    );
+    assert_eq!(
+        gx_obj_transfer_failure_count(),
+        failures_before,
+        "o ciclo OAM não deve perder nenhuma escrita na sessão"
+    );
+
+    // SAFETY: nenhuma rotina C está em execução e os backings ainda estão vivos.
+    unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+    drop(guest_ram);
 }

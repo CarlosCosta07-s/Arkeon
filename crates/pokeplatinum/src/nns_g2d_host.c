@@ -272,6 +272,35 @@ BOOL NNS_G2dApplyAndResetOamManagerBuffer(NNSG2dOamManagerInstance *manager)
     return TRUE;
 }
 
+/*
+ * Host equivalents of Platinum's Utility_Clear2DMainOAM/SubOAM. The original
+ * routines allocate a temporary GXOamAttr[128], fill every halfword with
+ * 0x02C0, flush the cache and upload the full 1 KiB OAM image. On the host
+ * there is no DS data cache to flush, so the same image is written directly
+ * through the active ARM9 session-bound OAM transfer service.
+ */
+static void clear_oam_engine(int engine)
+{
+    u16 clear[OAM_ROWS * OAM_ROW_BYTES / 2u];
+
+    for (u32 index = 0; index < (OAM_ROWS * OAM_ROW_BYTES / 2u); index++) {
+        clear[index] = 0x02C0u;
+    }
+    Arkeon_GX_CopyOAM(engine, clear, 0, (u32)sizeof(clear));
+}
+
+void Utility_Clear2DMainOAM(int heapID)
+{
+    (void)heapID;
+    clear_oam_engine(0);
+}
+
+void Utility_Clear2DSubOAM(int heapID)
+{
+    (void)heapID;
+    clear_oam_engine(1);
+}
+
 /* ---- renderer core ------------------------------------------------------ */
 
 const NNSG2dCellBoundingRectS16 *NNS_G2dGetCellBoundingRect(const NNSG2dCellData *cell)

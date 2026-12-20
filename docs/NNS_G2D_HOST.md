@@ -46,9 +46,11 @@ alteração por `*_upstream.c` com supressão local de avisos legados e funçõe
 `render_view.c` (pret `79f40c4`) compila sem alteração sobre o núcleo de renderer do host
 (`NNSG2dRendererInstance`, `NNSG2dRenderSurface`, `NNSG2dViewRect`, `NNSG2dCellData` com layouts
 do host; até 4 superfícies por renderer, a quinta é recusada e contada). `render_oam.c` também
-compila agora. Teste: `original_render_view_registers_surfaces_and_culls_by_bounding_rect`
-(registro de superfícies, `SetRenderSurfaceViewRect`, culling por retângulo). `RenderOam_Init`
-ainda não é exercitado: chama `Utility_Clear2DMainOAM/SubOAM`, definidos em `sprite.c`.
+compila sem alterações. Os providers host de `Utility_Clear2DMainOAM/SubOAM` agora escrevem o
+padrão original de OAM (`0x02C0` em todos os halfwords) diretamente na sessão ARM9, sem precisar
+de um heap temporário ou flush de cache host. O teste de integração chama `RenderOam_Init`,
+`RenderOam_Transfer` e `RenderOam_Free` originais e verifica os dois motores, os intervalos
+gerenciados, a limpeza integral e o retorno da alocação do manager.
 
 ## 7. Pendências
 - `sprite.c` (929 linhas): exige animação de células e multicélulas (NCER/NANR/NMCR: controlador de
@@ -58,3 +60,12 @@ ainda não é exercitado: chama `Utility_Clear2DMainOAM/SubOAM`, definidos em `s
 - Paletas OBJ estendidas (bancos F/G/I) e registro de transferências dentro de
   `NNS_G2dInitCellAnimationVramTransfered`.
 - `NNS_G2dSetupSoftwareSpriteCamera` e demais símbolos da auditoria de game_opening.
+
+
+## 8. Incremento 3: ciclo original de RenderOam (20/12/2026)
+
+- Referência Eidos: HEAD `4a47c47056efea8d4fbbba332773ed689255e03a` (20/12/2026). Há renderer 2D genérico, mas não um equivalente do manager NitroSystem OBJ/OAM de Platinum; a adaptação permanece própria do Arkeon.
+- Origem: providers próprios para `Utility_Clear2DMainOAM` e `Utility_Clear2DSubOAM` em `nns_g2d_host.c`. Cada rotina gera os 128 registros com o valor halfword `0x02C0` e envia os 1 KiB completos pela ABI `Arkeon_GX_CopyOAM` (engine principal/secundário). A memória temporária é stack-local; cache flush não tem equivalente no host.
+- Código upstream: `render_oam.c` segue compilado sem alterações; não foi copiado o `sprite.c` de pret.
+- Teste `original_render_oam_lifecycle_transfers_and_clears_both_engines` executa Init/Transfer/Free originais com dados sintéticos: verifica os intervalos gerenciados, preserva conteúdo fora deles antes do Free, confere todos os halfwords dos dois bancos OAM após a limpeza e exige que o heap retorne ao tamanho inicial.
+- Limite: isso fecha o ciclo de manager/limpeza, não o renderer de sprites. Animação NCER/NANR/NMCR, desenho de células, multicélulas, matriz/flags de sprite e a ligação da cena de título ainda não estão implementados.
