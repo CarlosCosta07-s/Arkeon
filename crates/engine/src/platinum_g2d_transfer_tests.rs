@@ -727,10 +727,8 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
     // NNSG2dAffineRegisterFunction no shim NNS, com BOOL host de 32 bits.
     type OamRegister = unsafe extern "C" fn(*const OamAttr, u16, i32) -> i32;
     type AffineRegister = unsafe extern "C" fn(*const Mtx22) -> u16;
-    let main_oam_register: OamRegister =
-        unsafe { core::mem::transmute(main_surface.oam_register) };
-    let sub_oam_register: OamRegister =
-        unsafe { core::mem::transmute(sub_surface.oam_register) };
+    let main_oam_register: OamRegister = unsafe { core::mem::transmute(main_surface.oam_register) };
+    let sub_oam_register: OamRegister = unsafe { core::mem::transmute(sub_surface.oam_register) };
     let main_affine_register: AffineRegister =
         unsafe { core::mem::transmute(main_surface.affine_register) };
     let sub_affine_register: AffineRegister =
