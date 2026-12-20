@@ -587,7 +587,11 @@ fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
         };
         let screen = ViewRect {
             top_left: Vec3::default(),
-            size: Vec3 { x: 256 * ONE, y: 192 * ONE, z: 0 },
+            size: Vec3 {
+                x: 256 * ONE,
+                y: 192 * ONE,
+                z: 0,
+            },
         };
         assert_eq!(IsObjectInView(&cell, &at(128, 96), &screen), 1);
         assert_eq!(
@@ -647,8 +651,7 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
     let mut session = GuestMemorySession::new(4096, 4096);
     let session_ptr: *mut GuestMemorySession = &mut session;
     // SAFETY: ambas as vinculações apontam para a mesma sessão viva até o fim.
-    let _ds_binding =
-        unsafe { bind_ds_address_api(&mut *session_ptr, GuestMemoryDomain::Arm9) };
+    let _ds_binding = unsafe { bind_ds_address_api(&mut *session_ptr, GuestMemoryDomain::Arm9) };
     let _boot_binding = unsafe { bind_platinum_boot_api(&mut *session_ptr) };
 
     let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION);
@@ -679,7 +682,10 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
         "a primeira linha gerenciada da tela secundária deve ficar oculta"
     );
     read_guest(MAIN_OAM, &mut attr0);
-    assert_eq!(attr0, [0xA5; 2], "linhas fora do intervalo mantêm o conteúdo");
+    assert_eq!(
+        attr0, [0xA5; 2],
+        "linhas fora do intervalo mantêm o conteúdo"
+    );
 
     // RenderOam_Free chama os providers Utility_Clear2D* por ABI; cada um limpa 1 KiB.
     unsafe { RenderOam_Free() };
