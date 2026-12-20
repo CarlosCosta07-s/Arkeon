@@ -7,9 +7,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_cartridge::{
-    NanrCellResolveError, NanrFrameProperty, NanrPlayer, NcerError, NcerFile,
-};
+use arkeon_cartridge::{NanrCellResolveError, NanrFrameProperty, NanrPlayer, NcerError, NcerFile};
 
 use crate::mosaic::MosaicSize;
 use crate::obj::{
@@ -261,10 +259,8 @@ fn translate_obj_render_result(
 ) -> Result<ObjRenderResult, NcerObjRenderError> {
     let width = usize::try_from(width).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
     let height = usize::try_from(height).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
-    let width_i64 =
-        i64::try_from(width).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
-    let height_i64 =
-        i64::try_from(height).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let width_i64 = i64::try_from(width).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let height_i64 = i64::try_from(height).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
     let expected = width
         .checked_mul(height)
         .ok_or(NcerObjRenderError::OutputSizeOverflow)?;
