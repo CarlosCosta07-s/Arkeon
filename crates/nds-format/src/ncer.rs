@@ -16,12 +16,7 @@ const CELL_BOUNDS_SIZE: usize = 0x08;
 const OBJECT_ATTRIBUTE_SIZE: usize = 0x06;
 const TILE_PIXELS: u16 = 8;
 
-const OBJECT_SIZE_TILES: [[u16; 4]; 4] = [
-    [1, 2, 4, 8],
-    [2, 4, 4, 8],
-    [1, 1, 2, 4],
-    [1, 2, 4, 8],
-];
+const OBJECT_SIZE_TILES: [[u16; 4]; 4] = [[1, 2, 4, 8], [2, 4, 4, 8], [1, 1, 2, 4], [1, 2, 4, 8]];
 
 /// Limites armazenados no registro estendido de uma célula.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -287,21 +282,31 @@ impl Display for NcerError {
                 "assinatura NCER inválida: {}",
                 String::from_utf8_lossy(signature)
             ),
-            Self::MissingCellBankSection => {
-                formatter.write_str("seção CEBK (Cell Bank) ausente")
-            }
-            Self::TruncatedCellBankHeader { available, required } => write!(
+            Self::MissingCellBankSection => formatter.write_str("seção CEBK (Cell Bank) ausente"),
+            Self::TruncatedCellBankHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho CEBK truncado: {available} bytes disponíveis, {required} necessários"
             ),
             Self::InvalidUseBounds(value) => {
                 write!(formatter, "CEBK.useBounds inválido: {value}")
             }
-            Self::InvalidCellTableOffset { offset, minimum, available } => write!(
+            Self::InvalidCellTableOffset {
+                offset,
+                minimum,
+                available,
+            } => write!(
                 formatter,
                 "offset da tabela CEBK inválido: {offset:#x}, mínimo {minimum:#x}, payload {available:#x}"
             ),
-            Self::CellTableOutOfBounds { offset, count, entry_size, available } => write!(
+            Self::CellTableOutOfBounds {
+                offset,
+                count,
+                entry_size,
+                available,
+            } => write!(
                 formatter,
                 "tabela CEBK fora da seção: offset {offset:#x}, {count} células de {entry_size} bytes, payload {available:#x}"
             ),
@@ -309,7 +314,12 @@ impl Display for NcerError {
                 formatter,
                 "offset de atributos {offset:#x} desalinhado na célula NCER {cell_index}"
             ),
-            Self::ObjectRangeOutOfBounds { cell_index, offset, count, available } => write!(
+            Self::ObjectRangeOutOfBounds {
+                cell_index,
+                offset,
+                count,
+                available,
+            } => write!(
                 formatter,
                 "atributos da célula NCER {cell_index} em {offset:#x}, quantidade {count}, excedem a área de {available} bytes"
             ),
@@ -423,22 +433,24 @@ impl<'a> NcerFile<'a> {
                 available: payload.len(),
             });
         }
-        let cell_table_size = cell_count.checked_mul(cell_entry_size).ok_or(
-            NcerError::CellTableOutOfBounds {
-                offset: cell_offset,
-                count: cell_count,
-                entry_size: cell_entry_size,
-                available: payload.len(),
-            },
-        )?;
-        let cell_table_end = cell_start.checked_add(cell_table_size).ok_or(
-            NcerError::CellTableOutOfBounds {
-                offset: cell_offset,
-                count: cell_count,
-                entry_size: cell_entry_size,
-                available: payload.len(),
-            },
-        )?;
+        let cell_table_size =
+            cell_count
+                .checked_mul(cell_entry_size)
+                .ok_or(NcerError::CellTableOutOfBounds {
+                    offset: cell_offset,
+                    count: cell_count,
+                    entry_size: cell_entry_size,
+                    available: payload.len(),
+                })?;
+        let cell_table_end =
+            cell_start
+                .checked_add(cell_table_size)
+                .ok_or(NcerError::CellTableOutOfBounds {
+                    offset: cell_offset,
+                    count: cell_count,
+                    entry_size: cell_entry_size,
+                    available: payload.len(),
+                })?;
         if cell_table_end > payload.len() {
             return Err(NcerError::CellTableOutOfBounds {
                 offset: cell_offset,
@@ -450,14 +462,14 @@ impl<'a> NcerFile<'a> {
 
         let object_data = &payload[cell_table_end..];
         let mut cells = Vec::new();
-        cells.try_reserve_exact(cell_count).map_err(|_| {
-            NcerError::CellTableOutOfBounds {
+        cells
+            .try_reserve_exact(cell_count)
+            .map_err(|_| NcerError::CellTableOutOfBounds {
                 offset: cell_offset,
                 count: cell_count,
                 entry_size: cell_entry_size,
                 available: payload.len(),
-            }
-        })?;
+            })?;
 
         for cell_index in 0..cell_count {
             let start = cell_start + cell_index * cell_entry_size;
@@ -472,14 +484,14 @@ impl<'a> NcerFile<'a> {
                     offset: offset_objects_raw,
                 });
             }
-            let object_bytes = number_objects
-                .checked_mul(OBJECT_ATTRIBUTE_SIZE)
-                .ok_or(NcerError::ObjectRangeOutOfBounds {
+            let object_bytes = number_objects.checked_mul(OBJECT_ATTRIBUTE_SIZE).ok_or(
+                NcerError::ObjectRangeOutOfBounds {
                     cell_index,
                     offset: offset_objects_raw,
                     count: number_objects,
                     available: object_data.len(),
-                })?;
+                },
+            )?;
             let object_end = offset_objects.checked_add(object_bytes).ok_or(
                 NcerError::ObjectRangeOutOfBounds {
                     cell_index,
@@ -558,7 +570,7 @@ impl<'a> NcerFile<'a> {
     /// Size boundary convertido para pixels, conforme a unidade de 64 bytes.
     #[must_use]
     pub const fn size_boundary_pixels(&self) -> u64 {
-        u64::from(self.size_boundary) << 6
+        (self.size_boundary as u64) << 6
     }
 
     /// Campos de cabeçalho ainda não interpretados.
@@ -589,6 +601,15 @@ impl<'a> NcerFile<'a> {
 
 fn read_u16_le(input: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([input[offset], input[offset + 1]])
+}
+
+fn read_u32_le(input: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        input[offset],
+        input[offset + 1],
+        input[offset + 2],
+        input[offset + 3],
+    ])
 }
 
 fn read_i16_le(input: &[u8], offset: usize) -> i16 {
@@ -771,7 +792,10 @@ mod tests {
         let object_data = bank + CEBK_HEADER_SIZE + 2 * 8;
         write_u16(&mut bytes, object_data + OBJECT_SIZE * 2, 0xC000);
         let parsed = NcerFile::parse(&bytes).unwrap();
-        assert_eq!(parsed.objects(1).unwrap().next().unwrap().dimensions(), None);
+        assert_eq!(
+            parsed.objects(1).unwrap().next().unwrap().dimensions(),
+            None
+        );
         assert!(matches!(
             parsed.cell(99),
             Err(NcerError::CellIndexOutOfRange {
