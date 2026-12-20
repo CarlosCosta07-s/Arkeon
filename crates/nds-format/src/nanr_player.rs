@@ -139,8 +139,6 @@ impl<'bank, 'data> NanrPlayer<'bank, 'data> {
         };
         let reverse_once_duration = if frame_count > 1 {
             sum_frame_range(bank, sequence_index, 0..(frame_count - 1))?
-            .checked_sub(frame_duration(bank, sequence_index, 0)?)
-            .ok_or(NanrPlayerError::ElapsedTimeOverflow)?
         } else {
             0
         };
