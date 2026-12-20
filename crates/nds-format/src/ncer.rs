@@ -79,10 +79,16 @@ impl NcerObjectAttribute {
         self.attr0 & (1 << 8) != 0
     }
 
-    /// Indica o modo de objeto com tamanho duplo.
+    /// Indica que o objeto está desabilitado (bit 9 em OBJ não-afim).
+    #[must_use]
+    pub const fn disabled(self) -> bool {
+        !self.transformable() && self.attr0 & (1 << 9) != 0
+    }
+
+    /// Indica modo double-size (bit 9 em OBJ afim).
     #[must_use]
     pub const fn double_sized(self) -> bool {
-        self.attr0 & (1 << 9) != 0
+        self.transformable() && self.attr0 & (1 << 9) != 0
     }
 
     /// Modo OBJ bruto: normal, semitransparente, janela ou reservado.
@@ -109,22 +115,26 @@ impl NcerObjectAttribute {
         ((self.attr0 >> 14) & 0x03) as u8
     }
 
-    /// Parâmetro de transformação de três bits, preservado sem interpretação.
+    /// Índice da matriz afim compartilhada (cinco bits), se o objeto for afim.
     #[must_use]
-    pub const fn transform_parameter(self) -> u8 {
-        ((self.attr1 >> 9) & 0x07) as u8
+    pub const fn affine_index(self) -> Option<u8> {
+        if self.transformable() {
+            Some(((self.attr1 >> 9) & 0x1F) as u8)
+        } else {
+            None
+        }
     }
 
-    /// Indica inversão horizontal.
+    /// Indica inversão horizontal (somente para OBJ não-afim).
     #[must_use]
     pub const fn horizontal_flip(self) -> bool {
-        self.attr1 & (1 << 12) != 0
+        !self.transformable() && self.attr1 & (1 << 12) != 0
     }
 
-    /// Indica inversão vertical.
+    /// Indica inversão vertical (somente para OBJ não-afim).
     #[must_use]
     pub const fn vertical_flip(self) -> bool {
-        self.attr1 & (1 << 13) != 0
+        !self.transformable() && self.attr1 & (1 << 13) != 0
     }
 
     /// Código bruto do tamanho do objeto.
@@ -740,9 +750,9 @@ mod tests {
         assert!(!first.mosaic());
         assert!(!first.palette_256());
         assert_eq!(first.shape(), 0);
-        assert_eq!(first.transform_parameter(), 2);
-        assert!(first.horizontal_flip());
-        assert!(first.vertical_flip());
+        assert_eq!(first.affine_index(), Some(26));
+        assert!(!first.horizontal_flip());
+        assert!(!first.vertical_flip());
         assert_eq!(first.size(), 3);
         assert_eq!(first.tile_index(), 0x017);
         assert_eq!(first.priority(), 1);
@@ -782,6 +792,43 @@ mod tests {
         assert_eq!(second.position_x(), 10);
         assert_eq!(second.dimensions().unwrap().width_tiles, 1);
         assert_eq!(second.dimensions().unwrap().height_tiles, 4);
+    }
+
+    #[test]
+    fn affine_and_non_affine_reuse_attr1_bits_with_contextual_meanings() {
+        use super::NcerObjectAttribute;
+
+        let affine = NcerObjectAttribute {
+            attr0: 0x0300,
+            attr1: 0xF5FF,
+            attr2: 0,
+        };
+        assert!(affine.transformable());
+        assert!(affine.double_sized());
+        assert!(!affine.disabled());
+        assert_eq!(affine.affine_index(), Some(26));
+        assert!(!affine.horizontal_flip());
+        assert!(!affine.vertical_flip());
+
+        let flipped = NcerObjectAttribute {
+            attr0: 0,
+            attr1: 0x3000,
+            attr2: 0,
+        };
+        assert!(!flipped.transformable());
+        assert!(!flipped.double_sized());
+        assert!(!flipped.disabled());
+        assert_eq!(flipped.affine_index(), None);
+        assert!(flipped.horizontal_flip());
+        assert!(flipped.vertical_flip());
+
+        let disabled = NcerObjectAttribute {
+            attr0: 0x0200,
+            attr1: 0,
+            attr2: 0,
+        };
+        assert!(disabled.disabled());
+        assert!(!disabled.double_sized());
     }
 
     #[test]
