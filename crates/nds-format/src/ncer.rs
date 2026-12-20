@@ -640,7 +640,7 @@ mod tests {
         write_u32(&mut bytes, section + 4, section_size as u32);
         let bank = section + SECTION_HEADER_SIZE;
         write_u16(&mut bytes, bank, cell_count as u16);
-        write_u16(&mut bytes, bank + 2, u16::from(use_bounds));
+        write_u16(&mut bytes, bank + 2, if use_bounds { 1 } else { 0 });
         write_u32(&mut bytes, bank + 4, cell_offset as u32);
         write_u32(&mut bytes, bank + 8, 0x20);
         write_u32(&mut bytes, bank + 12, 0x1122_3344);
@@ -670,12 +670,12 @@ mod tests {
         }
 
         let object_data = bank + object_offset;
-        // Object 0: x=-1, y=-6, affine, hflip, square 4x4 tiles.
+        // Object 0: x=-1, y=-6, affine, both flips, square 8x8 tiles.
         write_u16(&mut bytes, object_data, 0x01FA);
-        write_u16(&mut bytes, object_data + 2, 0xD5FF);
-        write_u16(&mut bytes, object_data + 4, 0x3C17);
+        write_u16(&mut bytes, object_data + 2, 0xF5FF);
+        write_u16(&mut bytes, object_data + 4, 0x3417);
         // Object 1: horizontal 8x4 tiles, 256-color palette.
-        write_u16(&mut bytes, object_data + OBJECT_SIZE, 0xA005);
+        write_u16(&mut bytes, object_data + OBJECT_SIZE, 0x6005);
         write_u16(&mut bytes, object_data + OBJECT_SIZE + 2, 0xC000);
         write_u16(&mut bytes, object_data + OBJECT_SIZE + 4, 0x2C03);
         // Object 2: vertical 1x4 tiles, no affine transform.
@@ -734,6 +734,18 @@ mod tests {
                 width_pixels: 64,
                 height_pixels: 64,
             })
+        );
+        let second = objects[1];
+        assert!(second.palette_256());
+        assert_eq!(second.shape(), 1);
+        assert_eq!(
+            second.dimensions().unwrap(),
+            super::NcerObjectDimensions {
+                width_tiles: 8,
+                height_tiles: 4,
+                width_pixels: 64,
+                height_pixels: 32,
+            }
         );
     }
 
