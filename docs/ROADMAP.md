@@ -1304,3 +1304,17 @@ Limite: o incremento le e valida o formato de animacao; nao executa animacoes, n
 - [ ] Ligar a propriedade corrente do relogio ao banco NCER/CEBK e ao renderer OAM.
 
 Limite: o relogio produz apenas a posicao/propriedade atual; nao altera Sprite, nao desenha celulas e nao grava OAM automaticamente.
+
+
+## Subetapa 1.75 - parser NCER/CEBK de celulas e atributos OAM (20/12/2026)
+
+- [x] Validar RECN/KBEC, cabecalho CEBK e tabela de celulas com e sem bounds.
+- [x] Indexar os intervalos de atributos por celula sem copiar o payload de objetos.
+- [x] Decodificar campos OAM com mascaras little-endian: posicao assinada, affine, modo, mosaic, paleta, flips, tiles, prioridade e indice de paleta.
+- [x] Resolver dimensoes por shape/size para formas validas e preservar shape reservado como dimensao desconhecida.
+- [x] Preservar bytes desconhecidos por celula e campos nao interpretados do cabecalho CEBK.
+- [ ] Confirmar CI Linux/Windows e Clippy para parser NCER e relogio NANR.
+- [ ] Ligar NanrPlayer.cell_index ao NcerFile::cell e validar indices de celula em recursos combinados.
+- [ ] Preparar emissao de cada NcerObjectAttribute pelos callbacks main/sub de RenderOam.
+
+Limite: o parser decodifica definicoes de celula, nao consulta ainda NCGR/NCLR, nao compoe tiles e nao escreve objetos na OAM.

@@ -87,3 +87,12 @@ O novo NanrPlayer calcula a posicao de uma sequencia a partir do tempo decorrido
 Frames de duracao zero sao instantaneos; sequencias sem duracao positiva sao rejeitadas para impedir ciclos sem progresso. Os testes cobrem transicoes, repeticao, direcao, conclusao, modo desconhecido e overflow de tempo.
 
 Limite: o player e um relogio puro. A ligacao ao objeto Sprite, a consulta NCER e a emissao OAM ainda estao pendentes.
+
+
+## 11. Incremento 6: parser NCER/CEBK (20/12/2026)
+
+O crate de formatos agora expoe NcerFile para RECN/KBEC. Ele interpreta o cabecalho CEBK, a tabela de celulas com ou sem bounds, os offsets relativos da area de objetos e os atributos OAM de seis bytes. A API devolve um iterador zero-copy por celula e decodifica os campos comuns do OAM por mascaras, inclusive coordenadas assinadas e dimensoes obtidas pelos codigos shape/size.
+
+Os campos desconhecidos sao preservados; a forma reservada nao recebe dimensoes inventadas. Os testes usam bancos sinteticos com e sem bounds, multiplos objetos, offsets invalidos e codigos reservados.
+
+Limite: ainda nao ha composicao NCGR/NCLR nem envio dos objetos decodificados para o renderer. A proxima ligacao e validar cell_index do NANR contra NcerFile, depois emitir a lista de objetos pelos callbacks OAM ja testados.

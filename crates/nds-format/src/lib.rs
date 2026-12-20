@@ -15,6 +15,7 @@ mod module_params;
 mod nanr;
 mod nanr_player;
 mod narc;
+mod ncer;
 mod ncgr;
 mod nclr;
 mod nitro_resource;
@@ -76,6 +77,10 @@ pub use nanr::{
 };
 pub use nanr_player::{
     NanrPlaybackDirection, NanrPlaybackPosition, NanrPlayer, NanrPlayerError,
+};
+pub use ncer::{
+    NcerCell, NcerCellBounds, NcerError, NcerFile, NcerObjectAttribute, NcerObjectDimensions,
+    NcerObjectIter,
 };
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
