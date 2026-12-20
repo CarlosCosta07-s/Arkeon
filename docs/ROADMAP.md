@@ -1330,3 +1330,16 @@ Limite: o parser decodifica definicoes de celula, nao consulta ainda NCGR/NCLR, 
 - [ ] Aplicar a propriedade de translacao/affine a matriz de cada celula e emitir objetos via RenderOam callbacks.
 
 Limite: a cadeia ja resolve frame -> celula -> atributos OAM, mas ainda nao calcula matrizes de desenho nem envia estes objetos para a OAM.
+
+
+## Subetapa 1.77 - rasterizacao de celula NCER pelo OBJ renderer (20/12/2026)
+
+- [x] Construir OAM temporaria a partir dos atributos de uma celula NCER, preservando attr0/attr1/attr2.
+- [x] Inicializar entradas nao utilizadas no estado oculto 0x0200 e limitar a celula a 128 objetos.
+- [x] Associar indices afins de cinco bits a matrizes PA/PB/PC/PD em attr3 compartilhado.
+- [x] Reutilizar ObjLayer para rasterizar tiles 4bpp/8bpp com mapeamento OBJ 1D/2D e mosaic.
+- [x] Testar uma celula estatica indexada, matriz afim, matriz ausente, indice invalido e duplicidade.
+- [ ] Integrar paletas NCLR/PMCP e compositor de frame para produzir RGBA final.
+- [ ] Ligar o resultado ao runtime de cenas e ao loop de apresentacao PC/Android.
+
+Limite: esta etapa rasteriza uma celula NCER isolada a partir de tiles e matrizes fornecidos. Ainda nao carrega NARC/NCGR/NCLR automaticamente, nao executa a cena do jogo e nao substitui o renderer completo de sprites multicelula.

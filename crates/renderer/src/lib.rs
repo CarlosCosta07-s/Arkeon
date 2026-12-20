@@ -28,6 +28,7 @@ pub mod gx_matrix;
 pub mod gx_vertex;
 pub mod hardware_2d;
 pub mod mosaic;
+pub mod ncer_obj;
 pub mod obj;
 pub mod palette;
 pub mod windows;

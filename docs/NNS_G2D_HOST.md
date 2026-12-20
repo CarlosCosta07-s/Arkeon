@@ -105,3 +105,12 @@ NanrPlayer agora consegue resolver a propriedade do frame atual contra NcerFile.
 O teste de integracao monta NANR e NCER sinteticos independentes, resolve a celula do frame inicial e confirma os atributos do primeiro objeto. Outro teste garante que o caminho multicelula nao e aceito como NCER.
 
 Limite: ainda nao ha aplicacao das transformacoes ao objeto, nem emissao dos atributos pelos callbacks RenderOam.
+
+
+## 13. Incremento 8: rasterizacao de celula NCER com OBJ
+
+Foi adicionado o modulo arkeon-renderer::ncer_obj. Ele converte uma celula validada do parser NCER em uma OAM temporaria de 128 entradas, escreve os quatro halfwords de cada matriz afim nos grupos OBJ compartilhados e delega a rasterizacao para ObjLayer. A entrada aceita tiles OBJ ja carregados em ordem de VRAM, definicao 1D/2D, matrizes explicitas e tamanho de mosaic.
+
+Os testes sinteticos cobrem pixels 4bpp e bancos de paleta, prioridade, objeto afim com indice de matriz de cinco bits, matriz ausente, indices fora de faixa e definicoes duplicadas. O resultado continua indexado, pronto para ser combinado com paletas NCLR e o compositor existente.
+
+Limite: ainda nao ha carregamento automatico de NARC/NCGR/NCLR, sequencia de cena, multicelulas ou primeiro boot visual.
