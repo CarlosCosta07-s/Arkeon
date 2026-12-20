@@ -114,3 +114,11 @@ Foi adicionado o modulo arkeon-renderer::ncer_obj. Ele converte uma celula valid
 Os testes sinteticos cobrem pixels 4bpp e bancos de paleta, prioridade, objeto afim com indice de matriz de cinco bits, matriz ausente, indices fora de faixa e definicoes duplicadas. O resultado continua indexado, pronto para ser combinado com paletas NCLR e o compositor existente.
 
 Limite: ainda nao ha carregamento automatico de NARC/NCGR/NCLR, sequencia de cena, multicelulas ou primeiro boot visual.
+
+## 14. Incremento 9: renderizacao de frames NANR sobre celulas NCER
+
+O modulo `arkeon-renderer::ncer_obj` agora expoe `render_nanr_cell_frame`. A chamada recebe um `NanrPlayer`, o banco `NcerFile` e os tiles OBJ ja mapeados pelo chamador; resolve o frame temporal atual, seleciona a celula NCER e passa seus objetos pelo rasterizador OBJ existente.
+
+As propriedades `CellIndex` e `Translation` sao renderizadas. A translacao desloca tanto o buffer de pixels quanto a mascara OBJ Window e recorta os pixels fora do quadro. O teste de integracao usa arquivos NANR/NCER sinteticos independentes e verifica o deslocamento aplicado ao pixel indexado, banco de paleta e prioridade.
+
+Limites explicitos: propriedades `Affine` retornam erro ate a integracao da pilha de matrizes de sprite; sequencias `MultiCell` continuam recusadas ate existir parser NMCR. O chamador ainda controla o avanco do `NanrPlayer` pelo relogio do jogo. Esta API nao foi ligada a `sprite.c`, a `game_opening` nem a uma cena executavel, e nao constitui evidencia de primeiro boot jogavel.
