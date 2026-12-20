@@ -13,6 +13,7 @@ mod huffman;
 mod message_bank;
 mod module_params;
 mod nanr;
+mod nanr_player;
 mod narc;
 mod ncgr;
 mod nclr;
@@ -72,6 +73,9 @@ pub use module_params::{
 pub use nanr::{
     NanrAnimationType, NanrCellType, NanrError, NanrFile, NanrFrame, NanrFrameProperty,
     NanrLoopMode, NanrSequence,
+};
+pub use nanr_player::{
+    NanrPlaybackDirection, NanrPlaybackPosition, NanrPlayer, NanrPlayerError,
 };
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};

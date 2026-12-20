@@ -1291,3 +1291,16 @@ Limite: esta etapa fornece o ciclo de vida OAM e a limpeza, não desenha sprites
 - [ ] Implementar NCER/CEBK e so entao desenhar celulas sobre os callbacks OAM; multicelulas NMCR permanecem depois dessa etapa.
 
 Limite: o incremento le e valida o formato de animacao; nao executa animacoes, nao atualiza OAM por frame e nao rasteriza sprites.
+
+
+## Subetapa 1.74 - relogio de reproducao NANR (20/12/2026)
+
+- [x] Implementar linha temporal deterministica para ForwardOnce e ForwardLoop.
+- [x] Implementar PingPongOnce e PingPongLoop sem duplicar os frames das pontas no ciclo.
+- [x] Preservar o comportamento Nitro documentado: valores de loop desconhecidos seguem como ForwardOnce.
+- [x] Tratar frames de duracao zero como estados instantaneos e rejeitar apenas sequencias cuja duracao total seja zero.
+- [x] Testar posicoes, sentido reverso, conclusao, repeticao e overflow do relogio.
+- [ ] Confirmar CI Linux/Windows e Clippy para parser e relogio.
+- [ ] Ligar a propriedade corrente do relogio ao banco NCER/CEBK e ao renderer OAM.
+
+Limite: o relogio produz apenas a posicao/propriedade atual; nao altera Sprite, nao desenha celulas e nao grava OAM automaticamente.

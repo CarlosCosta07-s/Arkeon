@@ -78,3 +78,12 @@ O crate arkeon-cartridge agora expoe NanrFile, parser de RNAN/KNBA, e tipos para
 Os testes sinteticos cobrem os tres formatos, duracao/metadata, enums desconhecidos, indices fora do limite e offsets/propriedades malformados. A referencia de formato usada para este incremento e a secao ABNK do NANR; os campos desconhecidos continuam explicitos e sem semantica assumida.
 
 Limite: este parser nao implementa ainda o relogio/controlador de animacao, nem desenha as celulas referenciadas. O proximo bloco e o controlador temporal, seguido do parser NCER/CEBK e da emissao OAM.
+
+
+## 10. Incremento 5: relogio de reproducao NANR (20/12/2026)
+
+O novo NanrPlayer calcula a posicao de uma sequencia a partir do tempo decorrido, respeitando a duracao individual de cada frame. Implementa os quatro modos descritos para ABNK: parar no fim, repetir, ida-e-volta uma vez e ping-pong continuo. No ping-pong continuo, o ciclo omite a repeticao dos frames das pontas; no modo de ida-e-volta unico, termina no primeiro frame. Valores desconhecidos seguem o comportamento de parar no ultimo frame, sem descartar o valor bruto mantido no parser.
+
+Frames de duracao zero sao instantaneos; sequencias sem duracao positiva sao rejeitadas para impedir ciclos sem progresso. Os testes cobrem transicoes, repeticao, direcao, conclusao, modo desconhecido e overflow de tempo.
+
+Limite: o player e um relogio puro. A ligacao ao objeto Sprite, a consulta NCER e a emissao OAM ainda estao pendentes.
