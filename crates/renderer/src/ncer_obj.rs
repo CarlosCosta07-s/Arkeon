@@ -10,9 +10,7 @@ use std::fmt::{self, Display, Formatter};
 use arkeon_cartridge::{NcerError, NcerFile};
 
 use crate::mosaic::MosaicSize;
-use crate::obj::{
-    OAM_BYTES, ObjAffineMatrix, ObjError, ObjLayer, ObjMapping, ObjRenderResult,
-};
+use crate::obj::{OAM_BYTES, ObjAffineMatrix, ObjError, ObjLayer, ObjMapping, ObjRenderResult};
 
 const OAM_ENTRY_BYTES: usize = 8;
 const OAM_ENTRY_COUNT: usize = 128;
@@ -47,12 +45,14 @@ impl Display for NcerObjRenderError {
             Self::MissingAffineMatrix(index) => {
                 write!(formatter, "a célula requer a matriz OBJ afim {index}")
             }
-            Self::InvalidAffineMatrixIndex(index) => {
-                write!(formatter, "índice de matriz OBJ afim fora de 0..32: {index}")
-            }
-            Self::DuplicateAffineMatrix(index) => {
-                write!(formatter, "matriz OBJ afim {index} foi definida mais de uma vez")
-            }
+            Self::InvalidAffineMatrixIndex(index) => write!(
+                formatter,
+                "índice de matriz OBJ afim fora de 0..32: {index}"
+            ),
+            Self::DuplicateAffineMatrix(index) => write!(
+                formatter,
+                "matriz OBJ afim {index} foi definida mais de uma vez"
+            ),
             Self::TooManyObjects { requested, maximum } => write!(
                 formatter,
                 "célula NCER contém {requested} objetos; OAM suporta no máximo {maximum}"
@@ -147,11 +147,7 @@ pub fn render_ncer_cell(
 
     // Os quatro halfwords de parâmetros de cada matriz ocupam attr3 de um
     // grupo de quatro entradas OAM; esses campos não afetam attr0/attr1/attr2.
-    for (index, (matrix, required)) in matrix_table
-        .into_iter()
-        .zip(required_matrices)
-        .enumerate()
-    {
+    for (index, (matrix, required)) in matrix_table.into_iter().zip(required_matrices).enumerate() {
         if !required {
             continue;
         }
