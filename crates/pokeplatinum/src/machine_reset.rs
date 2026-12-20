@@ -50,13 +50,28 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // camera.c original: ponteiro para a câmera ativa, inicialmente NULL.
     ("sActiveCamera", UnitGlobalReset::ClearedByMachineReset),
     // vram_transfer.c original: ponteiro do gerenciador, inicialmente NULL (BSS).
-    ("sTransferTaskManager", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sTransferTaskManager",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // Fila do gerenciador NNS Gfd de transferência de VRAM (BSS no DS) e seu
     // contador diagnóstico de registros recusados.
-    ("sGfdVramTransferTasks", UnitGlobalReset::ClearedByMachineReset),
-    ("sGfdVramTransferCapacity", UnitGlobalReset::ClearedByMachineReset),
-    ("sGfdVramTransferCount", UnitGlobalReset::ClearedByMachineReset),
-    ("sGfdVramTransferRejected", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sGfdVramTransferTasks",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sGfdVramTransferCapacity",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sGfdVramTransferCount",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sGfdVramTransferRejected",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // char_transfer.c / pltt_transfer.c originais: ponteiros dos
     // gerenciadores, inicialmente NULL (BSS).
     ("sTaskManager", UnitGlobalReset::ClearedByMachineReset),

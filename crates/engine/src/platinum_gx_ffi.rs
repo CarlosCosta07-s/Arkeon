@@ -604,7 +604,11 @@ mod tests {
                 .read_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(MAIN_DISPCNT))
                 .unwrap()
         });
-        assert_eq!(dispcnt, Some(0x0001_0F20), "other DISPCNT bits must survive");
+        assert_eq!(
+            dispcnt,
+            Some(0x0001_0F20),
+            "other DISPCNT bits must survive"
+        );
 
         gxs_set_obj_vram_mode_char(0x10 | (1 << 20));
         assert_eq!(gxs_get_obj_vram_mode_char(), 0x10 | (1 << 20));

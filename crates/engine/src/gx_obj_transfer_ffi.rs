@@ -24,8 +24,8 @@ use core::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ds_address_ffi::with_active_session_mut;
-use crate::gx_bg_transfer_ffi::read_source_buffer;
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain};
+use crate::gx_bg_transfer_ffi::read_source_buffer;
 
 const MAIN_OBJ_VRAM: u32 = 0x0640_0000;
 const SUB_OBJ_VRAM: u32 = 0x0660_0000;
@@ -92,8 +92,7 @@ fn copy_to_window(
         session
             .write(GuestMemoryDomain::Arm9, GuestAddress::new(address), &input)
             .is_ok()
-    })
-        == Some(true)
+    }) == Some(true)
 }
 
 /// `GX_LoadOBJ` / `GXS_LoadOBJ`: copies character data into OBJ VRAM.
@@ -311,7 +310,10 @@ mod tests {
         // stack, runs synchronously under this bound session and resets the
         // queue before returning, so no stack pointer outlives the call.
         let status = unsafe { Arkeon_Pokeplatinum_GfdVramTransferProbe() };
-        assert_eq!(status, 0, "Gfd VRAM transfer probe failed at stage {status}");
+        assert_eq!(
+            status, 0,
+            "Gfd VRAM transfer probe failed at stage {status}"
+        );
 
         let mut main_obj = [0_u8; 8];
         let mut main_obj_head = [0_u8; 4];

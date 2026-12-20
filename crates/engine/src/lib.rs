@@ -79,8 +79,6 @@ pub mod platinum_card_ffi;
 #[cfg(test)]
 mod platinum_font_tests;
 #[cfg(test)]
-mod platinum_vram_transfer_tests;
-#[cfg(test)]
 mod platinum_g2d_transfer_tests;
 #[allow(unsafe_code)]
 pub mod platinum_gx_ffi;
@@ -107,6 +105,8 @@ pub mod platinum_scene_ffi;
 pub mod platinum_system_session;
 #[cfg(test)]
 mod platinum_timekeeping_tests;
+#[cfg(test)]
+mod platinum_vram_transfer_tests;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[allow(unsafe_code)]
 pub mod posix_frame_waiter;

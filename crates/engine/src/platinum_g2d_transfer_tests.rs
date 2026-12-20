@@ -231,14 +231,15 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
     // SAFETY: as duas vinculações apontam para a mesma sessão, que vive até o
     // fim do teste; os acessos são sequenciais na mesma thread. Variáveis
     // separadas garantem a liberação em ordem inversa (pilha de vinculações).
-    let _ds_binding =
-        unsafe { bind_ds_address_api(&mut *session_ptr, GuestMemoryDomain::Arm9) };
+    let _ds_binding = unsafe { bind_ds_address_api(&mut *session_ptr, GuestMemoryDomain::Arm9) };
     let _boot_binding = unsafe { bind_platinum_boot_api(&mut *session_ptr) };
     let failures = gx_obj_transfer_failure_count();
     let rejected = unsafe { Arkeon_NNS_G2dRejectedCount() };
     let free_before = HeapExp_FndGetTotalFreeSize(HEAP_ID_APPLICATION);
 
-    let mut tiles: Vec<u8> = (0..64_u8).map(|v| v.wrapping_mul(3).wrapping_add(1)).collect();
+    let mut tiles: Vec<u8> = (0..64_u8)
+        .map(|v| v.wrapping_mul(3).wrapping_add(1))
+        .collect();
     let mut char_data = CharacterData {
         pixel_fmt: 3,
         h: 1,
@@ -265,7 +266,11 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
             size_sub: 0x4000,
             heap: HEAP_ID_APPLICATION,
         };
-        CharTransfer_InitWithVramModes(&template, GX_OBJVRAMMODE_CHAR_1D_32K, GX_OBJVRAMMODE_CHAR_1D_32K);
+        CharTransfer_InitWithVramModes(
+            &template,
+            GX_OBJVRAMMODE_CHAR_1D_32K,
+            GX_OBJVRAMMODE_CHAR_1D_32K,
+        );
         assert_eq!(
             crate::platinum_gx_ffi::gx_get_obj_vram_mode_char(),
             GX_OBJVRAMMODE_CHAR_1D_32K,
@@ -306,12 +311,24 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         assert_ne!(pal_location, ADDR_NONE);
         let mut pal = [0_u8; 32];
         read_guest(0x0500_0200 + pal_location, &mut pal);
-        assert_eq!(&pal[..], &colors[..], "paleta gravada na paleta OBJ principal");
+        assert_eq!(
+            &pal[..],
+            &colors[..],
+            "paleta gravada na paleta OBJ principal"
+        );
 
         // Mapeamento 2D: linhas de tiles com passo de 0x400 bytes.
-        let mut proxy2d = ImageProxy { attr: [0; 3], location: [0; 2] };
+        let mut proxy2d = ImageProxy {
+            attr: [0; 3],
+            location: [0; 2],
+        };
         NNS_G2dInitImageProxy(&mut proxy2d);
-        let char2d = CharacterData { h: 2, w: 1, sz_byte: 64, ..char_data_copy(&mut tiles) };
+        let char2d = CharacterData {
+            h: 2,
+            w: 1,
+            sz_byte: 64,
+            ..char_data_copy(&mut tiles)
+        };
         NNS_G2dLoadImage2DMapping(&char2d, 0x2000, VRAM_2D_SUB, &mut proxy2d);
         assert_eq!(NNS_G2dGetImageLocation(&proxy2d, VRAM_2D_SUB), 0x2000);
         let mut row0 = [0_u8; 32];
@@ -367,13 +384,29 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
     // SAFETY: estruturas repr(C) que espelham o layout do shim nnsys.h.
     unsafe {
         let mut manager = OamManager::default();
-        assert_eq!(NNS_G2dGetNewOamManagerInstance(&mut manager, 0, 4, 0, 2, 0), 1);
-        let mtx = Mtx22 { m00: 0x1000, m01: 0x0800, m10: -0x0800, m11: 0x2000 };
+        assert_eq!(
+            NNS_G2dGetNewOamManagerInstance(&mut manager, 0, 4, 0, 2, 0),
+            1
+        );
+        let mtx = Mtx22 {
+            m00: 0x1000,
+            m01: 0x0800,
+            m10: -0x0800,
+            m11: 0x2000,
+        };
         let first = NNS_G2dEntryOamManagerAffine(&mut manager, &mtx);
         let second = NNS_G2dEntryOamManagerAffine(&mut manager, &mtx);
         assert_eq!((first, second), (0, 1));
-        let oam = OamAttr { attr0: 0x0100 | 10, attr1: 0x0005, attr2: 0x0030, affine: 0 };
-        assert_eq!(NNS_G2dEntryOamManagerOamWithAffineIdx(&mut manager, &oam, second), 1);
+        let oam = OamAttr {
+            attr0: 0x0100 | 10,
+            attr1: 0x0005,
+            attr2: 0x0030,
+            affine: 0,
+        };
+        assert_eq!(
+            NNS_G2dEntryOamManagerOamWithAffineIdx(&mut manager, &oam, second),
+            1
+        );
         assert_eq!(NNS_G2dApplyAndResetOamManagerBuffer(&mut manager), 1);
         assert_eq!(manager.attr_area.current, 0);
         assert_eq!(manager.affine_area.current, 0);
@@ -389,13 +422,25 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         "o índice afim entra nos bits 9-13 de attr1"
     );
     assert_eq!(u16::from_le_bytes([row0[4], row0[5]]), 0x0030);
-    assert_eq!(u16::from_le_bytes(row1), 0x0200, "linha sem uso fica oculta");
+    assert_eq!(
+        u16::from_le_bytes(row1),
+        0x0200,
+        "linha sem uso fica oculta"
+    );
     let mut affine = [0_u8; 2];
     for (k, expected) in [0x0100_u16, 0x0080, 0xFF80, 0x0200].into_iter().enumerate() {
         read_guest(0x0700_0000 + (k as u32) * 8 + 6, &mut affine);
-        assert_eq!(u16::from_le_bytes(affine), expected, "PA/PB/PC/PD do grupo 0");
+        assert_eq!(
+            u16::from_le_bytes(affine),
+            expected,
+            "PA/PB/PC/PD do grupo 0"
+        );
         read_guest(0x0700_0000 + (4 + k as u32) * 8 + 6, &mut affine);
-        assert_eq!(u16::from_le_bytes(affine), expected, "PA/PB/PC/PD do grupo 1");
+        assert_eq!(
+            u16::from_le_bytes(affine),
+            expected,
+            "PA/PB/PC/PD do grupo 1"
+        );
     }
     assert_eq!(gx_obj_transfer_failure_count(), failures);
 
@@ -492,17 +537,37 @@ fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
 
         let mut view = ViewRect {
             top_left: Vec3::default(),
-            size: Vec3 { x: 256 * ONE, y: 192 * ONE, z: 0 },
+            size: Vec3 {
+                x: 256 * ONE,
+                y: 192 * ONE,
+                z: 0,
+            },
         };
         let mut surface: Surface = core::mem::zeroed();
-        InitRenderSurface(&mut surface, &mut view, 1 as *const _, 2 as *const _, 3 as *const _, 1, &mut renderer);
+        InitRenderSurface(
+            &mut surface,
+            &mut view,
+            1 as *const _,
+            2 as *const _,
+            3 as *const _,
+            1,
+            &mut renderer,
+        );
         assert_eq!(renderer.num_targets, 1);
         assert_eq!(renderer.targets[0], &mut surface as *mut _);
         assert_eq!((surface.kind, surface.oam_register as usize), (1, 1));
 
         // Sem renderer, a superfície só é preenchida.
         let mut lone: Surface = core::mem::zeroed();
-        InitRenderSurface(&mut lone, &mut view, core::ptr::null(), core::ptr::null(), core::ptr::null(), 2, core::ptr::null_mut());
+        InitRenderSurface(
+            &mut lone,
+            &mut view,
+            core::ptr::null(),
+            core::ptr::null(),
+            core::ptr::null(),
+            2,
+            core::ptr::null_mut(),
+        );
         assert_eq!(renderer.num_targets, 1);
         view.top_left.x = 100 * ONE;
         SetRenderSurfaceViewRect(&mut lone, &mut view);
@@ -517,15 +582,29 @@ fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
             sphere: 0,
             pad: 0,
         };
-        let at = |x: i32, y: i32| Mtx32 { m: [ONE, 0, 0, ONE, x * ONE, y * ONE] };
+        let at = |x: i32, y: i32| Mtx32 {
+            m: [ONE, 0, 0, ONE, x * ONE, y * ONE],
+        };
         let screen = ViewRect {
             top_left: Vec3::default(),
             size: Vec3 { x: 256 * ONE, y: 192 * ONE, z: 0 },
         };
         assert_eq!(IsObjectInView(&cell, &at(128, 96), &screen), 1);
-        assert_eq!(IsObjectInView(&cell, &at(300, 96), &screen), 0, "à direita da tela");
-        assert_eq!(IsObjectInView(&cell, &at(128, -40), &screen), 0, "acima da tela");
-        assert_eq!(IsObjectInView(&cell, &at(0, 0), &screen), 1, "sobrepõe o canto");
+        assert_eq!(
+            IsObjectInView(&cell, &at(300, 96), &screen),
+            0,
+            "à direita da tela"
+        );
+        assert_eq!(
+            IsObjectInView(&cell, &at(128, -40), &screen),
+            0,
+            "acima da tela"
+        );
+        assert_eq!(
+            IsObjectInView(&cell, &at(0, 0), &screen),
+            1,
+            "sobrepõe o canto"
+        );
     }
 }
 
