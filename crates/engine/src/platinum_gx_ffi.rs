@@ -2,8 +2,13 @@
 
 use crate::guest_memory::{GuestAddress, GuestMemoryDomain};
 use crate::platinum_boot_ffi::with_active_session_mut;
+#[cfg(test)]
+use std::cell::Cell;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(not(test))]
+use std::sync::atomic::AtomicU32;
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
 const SUB_DISPCNT: u32 = 0x0400_1000;
@@ -33,9 +38,23 @@ const VCOUNT_MASK: u16 = 0x01FF;
 
 static GX_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static GX_POWER_STATE: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(not(test))]
 static API_FAILURES: AtomicU32 = AtomicU32::new(0);
 
+// O contador de diagnóstico é global em produção. Nos testes unitários, cada
+// thread possui seu contador para que fixtures paralelas não contaminem as
+// asserções de delta umas das outras.
+#[cfg(test)]
+thread_local! {
+    static TEST_API_FAILURES: Cell<u32> = const { Cell::new(0) };
+}
+
 fn record_failure() {
+    #[cfg(test)]
+    TEST_API_FAILURES.with(|count| count.set(count.get().saturating_add(1)));
+
+    #[cfg(not(test))]
     API_FAILURES.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -161,7 +180,15 @@ pub unsafe extern "C" fn submit_nns_g3d_geometry_command(
 /// Número de chamadas GX que falharam por ausência de binding ou MMIO.
 #[must_use]
 pub fn gx_api_failure_count() -> u32 {
-    API_FAILURES.load(Ordering::Acquire)
+    #[cfg(test)]
+    {
+        TEST_API_FAILURES.with(Cell::get)
+    }
+
+    #[cfg(not(test))]
+    {
+        API_FAILURES.load(Ordering::Acquire)
+    }
 }
 
 /// Estado host de GX_Init.
@@ -180,6 +207,11 @@ pub fn gx_power_state() -> u32 {
 pub fn reset_platinum_gx_api_state_for_session() {
     GX_INITIALIZED.store(false, Ordering::Release);
     GX_POWER_STATE.store(0, Ordering::Release);
+
+    #[cfg(test)]
+    TEST_API_FAILURES.with(|count| count.set(0));
+
+    #[cfg(not(test))]
     API_FAILURES.store(0, Ordering::Release);
 }
 
