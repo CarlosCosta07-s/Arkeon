@@ -7,10 +7,14 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use arkeon_cartridge::{NcerError, NcerFile};
+use arkeon_cartridge::{
+    NanrCellResolveError, NanrFrameProperty, NanrPlayer, NcerError, NcerFile,
+};
 
 use crate::mosaic::MosaicSize;
-use crate::obj::{OAM_BYTES, ObjAffineMatrix, ObjError, ObjLayer, ObjMapping, ObjRenderResult};
+use crate::obj::{
+    OAM_BYTES, ObjAffineMatrix, ObjError, ObjLayer, ObjMapping, ObjPixel, ObjRenderResult,
+};
 
 const OAM_ENTRY_BYTES: usize = 8;
 const OAM_ENTRY_COUNT: usize = 128;
@@ -36,6 +40,21 @@ pub enum NcerObjRenderError {
     },
     /// O rasterizador OBJ recusou a OAM, os tiles ou um recurso do hardware.
     Obj(ObjError),
+    /// O frame NANR não pôde ser resolvido para uma célula NCER.
+    NanrCellResolve(NanrCellResolveError),
+    /// A transformação afim da propriedade NANR ainda não foi aplicada pelo renderer.
+    UnsupportedAffineAnimationTransform,
+    /// O tamanho do buffer calculado para uma translação excede o limite host.
+    OutputSizeOverflow,
+    /// Os buffers produzidos pelo rasterizador não correspondem às dimensões solicitadas.
+    InvalidRenderedFrameBuffer {
+        /// Número de pixels esperado.
+        expected: usize,
+        /// Número de pixels de cor recebido.
+        pixels: usize,
+        /// Número de bytes na máscara OBJ window recebida.
+        window_mask: usize,
+    },
 }
 
 impl Display for NcerObjRenderError {
@@ -58,6 +77,23 @@ impl Display for NcerObjRenderError {
                 "célula NCER contém {requested} objetos; OAM suporta no máximo {maximum}"
             ),
             Self::Obj(error) => write!(formatter, "falha no rasterizador OBJ: {error}"),
+            Self::NanrCellResolve(error) => {
+                write!(formatter, "falha ao resolver o frame NANR: {error}")
+            }
+            Self::UnsupportedAffineAnimationTransform => formatter.write_str(
+                "a transformação afim NANR ainda não é suportada pelo renderer de células",
+            ),
+            Self::OutputSizeOverflow => {
+                formatter.write_str("tamanho do frame animado excede o limite host")
+            }
+            Self::InvalidRenderedFrameBuffer {
+                expected,
+                pixels,
+                window_mask,
+            } => write!(
+                formatter,
+                "buffers OBJ inconsistentes: esperado {expected}, pixels {pixels}, máscara {window_mask}"
+            ),
         }
     }
 }
@@ -67,6 +103,7 @@ impl Error for NcerObjRenderError {
         match self {
             Self::CellBank(error) => Some(error),
             Self::Obj(error) => Some(error),
+            Self::NanrCellResolve(error) => Some(error),
             _ => None,
         }
     }
@@ -81,6 +118,12 @@ impl From<NcerError> for NcerObjRenderError {
 impl From<ObjError> for NcerObjRenderError {
     fn from(error: ObjError) -> Self {
         Self::Obj(error)
+    }
+}
+
+impl From<NanrCellResolveError> for NcerObjRenderError {
+    fn from(error: NanrCellResolveError) -> Self {
+        Self::NanrCellResolve(error)
     }
 }
 
@@ -166,6 +209,116 @@ pub fn render_ncer_cell(
 
     let layer = ObjLayer::new(&oam, tiles, mapping)?;
     Ok(layer.render_frame_with_mosaic(width, height, mosaic)?)
+}
+
+/// Renderiza a célula selecionada pelo frame atual de uma sequência NANR.
+///
+/// O relógio é fornecido pelo chamador e permanece independente do renderer.
+/// Propriedades CellIndex e Translation são aplicadas; propriedades Affine
+/// são recusadas explicitamente até a pilha de matrizes de sprite estar integrada.
+/// Sequências MultiCell também são recusadas pelo resolvedor NANR/NCER.
+pub fn render_nanr_cell_frame(
+    player: &NanrPlayer<'_, '_>,
+    cell_bank: &NcerFile<'_>,
+    tiles: &[u8],
+    mapping: ObjMapping,
+    affine_matrices: &[(u8, ObjAffineMatrix)],
+    width: u32,
+    height: u32,
+    mosaic: MosaicSize,
+) -> Result<ObjRenderResult, NcerObjRenderError> {
+    let animated_cell = player.current_ncer_cell(cell_bank)?;
+    let frame = render_ncer_cell(
+        cell_bank,
+        usize::from(animated_cell.cell_index),
+        tiles,
+        mapping,
+        affine_matrices,
+        width,
+        height,
+        mosaic,
+    )?;
+
+    match animated_cell.property {
+        NanrFrameProperty::CellIndex { .. } => Ok(frame),
+        NanrFrameProperty::Translation {
+            translate_x,
+            translate_y,
+            ..
+        } => translate_obj_render_result(frame, width, height, translate_x, translate_y),
+        NanrFrameProperty::Affine { .. } => {
+            Err(NcerObjRenderError::UnsupportedAffineAnimationTransform)
+        }
+    }
+}
+
+fn translate_obj_render_result(
+    frame: ObjRenderResult,
+    width: u32,
+    height: u32,
+    translate_x: i16,
+    translate_y: i16,
+) -> Result<ObjRenderResult, NcerObjRenderError> {
+    let width = usize::try_from(width).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let height = usize::try_from(height).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let width_i64 =
+        i64::try_from(width).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let height_i64 =
+        i64::try_from(height).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let expected = width
+        .checked_mul(height)
+        .ok_or(NcerObjRenderError::OutputSizeOverflow)?;
+    if frame.pixels.len() != expected || frame.obj_window_mask.len() != expected {
+        return Err(NcerObjRenderError::InvalidRenderedFrameBuffer {
+            expected,
+            pixels: frame.pixels.len(),
+            window_mask: frame.obj_window_mask.len(),
+        });
+    }
+
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(expected)
+        .map_err(|_| NcerObjRenderError::Obj(ObjError::AllocationFailed))?;
+    pixels.resize(expected, ObjPixel::default());
+
+    let mut obj_window_mask = Vec::new();
+    obj_window_mask
+        .try_reserve_exact(expected)
+        .map_err(|_| NcerObjRenderError::Obj(ObjError::AllocationFailed))?;
+    obj_window_mask.resize(expected, 0);
+
+    for source_y in 0..height {
+        let destination_y = i64::try_from(source_y)
+            .map_err(|_| NcerObjRenderError::OutputSizeOverflow)?
+            + i64::from(translate_y);
+        if destination_y < 0 || destination_y >= height_i64 {
+            continue;
+        }
+        let destination_y =
+            usize::try_from(destination_y).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+
+        for source_x in 0..width {
+            let destination_x = i64::try_from(source_x)
+                .map_err(|_| NcerObjRenderError::OutputSizeOverflow)?
+                + i64::from(translate_x);
+            if destination_x < 0 || destination_x >= width_i64 {
+                continue;
+            }
+            let destination_x = usize::try_from(destination_x)
+                .map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+
+            let source_index = source_y * width + source_x;
+            let destination_index = destination_y * width + destination_x;
+            pixels[destination_index] = frame.pixels[source_index];
+            obj_window_mask[destination_index] = frame.obj_window_mask[source_index];
+        }
+    }
+
+    Ok(ObjRenderResult {
+        pixels,
+        obj_window_mask,
+    })
 }
 
 #[cfg(test)]
