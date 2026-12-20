@@ -859,9 +859,21 @@ mod tests {
     };
     use crate::ds_address_ffi::{bind_ds_address_api, with_active_session_mut};
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
+    use std::sync::{Mutex, MutexGuard};
+
+    // API_FAILURES é um contador global de processo. Serializar as fixtures
+    // deste módulo torna as comparações antes/depois determinísticas.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn lock_test_state() -> MutexGuard<'static, ()> {
+        TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 
     #[test]
     fn bg_bank_assignment_and_reset_update_the_guest_vramcnt_registers() {
+        let _guard = lock_test_state();
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
 
@@ -892,6 +904,7 @@ mod tests {
 
     #[test]
     fn extended_palette_and_texture_bank_apis_toggle_nitro_control_bits() {
+        let _guard = lock_test_state();
         use super::{
             DISP3DCNT, DISP3DCNT_TEXTURE_MAPPING_ENABLE, DISPCNT_BG_EXT_PALETTE, SUB_DISPCNT,
             gx_set_bank_for_sub_bg_ext_pltt, gx_set_bank_for_tex,
@@ -940,6 +953,7 @@ mod tests {
 
     #[test]
     fn three_d_texture_upload_ffi_rejects_unmapped_views_and_writes_mapped_banks() {
+        let _guard = lock_test_state();
         use super::{g3d_texture_vram_range_mapped, g3d_texture_vram_write, gx_set_bank_for_tex};
 
         let mut session = GuestMemorySession::new(4096, 4096);
@@ -979,6 +993,7 @@ mod tests {
 
     #[test]
     fn three_d_texture_palette_upload_ffi_uses_only_the_palette_view() {
+        let _guard = lock_test_state();
         use super::{
             g3d_texture_palette_vram_range_mapped, g3d_texture_palette_vram_write,
             gx_set_bank_for_tex_pltt,
@@ -1015,6 +1030,7 @@ mod tests {
 
     #[test]
     fn gx_load_tex_uses_the_mapped_texture_slot_synchronously() {
+        let _guard = lock_test_state();
         use super::{gx_begin_load_tex, gx_end_load_tex, gx_load_tex, gx_set_bank_for_tex};
         use arkeon_ds_services::DsVramView;
 
@@ -1037,6 +1053,7 @@ mod tests {
 
     #[test]
     fn gx_load_tex_rejects_unaligned_or_unmapped_ranges_without_partial_writes() {
+        let _guard = lock_test_state();
         use super::{gx_load_tex, gx_set_bank_for_tex, gx_vram_lcdc_api_failure_count};
         use arkeon_ds_services::DsVramView;
 
@@ -1062,6 +1079,7 @@ mod tests {
 
     #[test]
     fn gx_load_tex_pltt_uses_the_mapped_palette_slot_synchronously() {
+        let _guard = lock_test_state();
         use super::{
             gx_begin_load_tex_pltt, gx_end_load_tex_pltt, gx_load_tex_pltt,
             gx_set_bank_for_tex_pltt,
@@ -1087,6 +1105,7 @@ mod tests {
 
     #[test]
     fn gx_load_tex_pltt_rejects_unaligned_or_unmapped_ranges() {
+        let _guard = lock_test_state();
         use super::{gx_load_tex_pltt, gx_set_bank_for_tex_pltt, gx_vram_lcdc_api_failure_count};
 
         let mut session = GuestMemorySession::new(4096, 4096);
@@ -1105,6 +1124,7 @@ mod tests {
 
     #[test]
     fn nns_g3d_uploads_normal_compressed_and_palette_bytes_to_the_bound_vram_views() {
+        let _guard = lock_test_state();
         use super::{gx_set_bank_for_tex, gx_set_bank_for_tex_pltt};
         use arkeon_ds_services::DsVramView;
 
@@ -1166,6 +1186,7 @@ mod tests {
 
     #[test]
     fn unsupported_texture_palette_bank_enum_does_not_create_a_mapping() {
+        let _guard = lock_test_state();
         use super::{
             g3d_texture_palette_vram_range_mapped, gx_set_bank_for_tex_pltt,
             gx_vram_lcdc_api_failure_count,
@@ -1185,6 +1206,7 @@ mod tests {
 
     #[test]
     fn unsupported_bg_bank_enum_fails_without_changing_vramcnt() {
+        let _guard = lock_test_state();
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let before = gx_vram_lcdc_api_failure_count();
@@ -1204,6 +1226,7 @@ mod tests {
 
     #[test]
     fn bank_getters_report_the_nitro_mask_of_each_group_from_vramcnt() {
+        let _guard = lock_test_state();
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         let failures = gx_vram_lcdc_api_failure_count();
@@ -1234,6 +1257,7 @@ mod tests {
 
     #[test]
     fn bank_getters_without_a_session_return_no_banks_and_count_a_failure() {
+        let _guard = lock_test_state();
         let failures = gx_vram_lcdc_api_failure_count();
 
         assert_eq!(gx_get_bank_for_obj(), 0);
