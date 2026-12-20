@@ -550,18 +550,32 @@ fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
             },
         };
         let mut surface: Surface = core::mem::zeroed();
+        let oam_marker = 1_u8;
+        let affine_marker = 2_u8;
+        let culling_marker = 3_u8;
+        let oam_marker_ptr = (&oam_marker as *const u8).cast::<c_void>();
+        let affine_marker_ptr = (&affine_marker as *const u8).cast::<c_void>();
+        let culling_marker_ptr = (&culling_marker as *const u8).cast::<c_void>();
         InitRenderSurface(
             &mut surface,
             &mut view,
-            1 as *const _,
-            2 as *const _,
-            3 as *const _,
+            oam_marker_ptr,
+            affine_marker_ptr,
+            culling_marker_ptr,
             1,
             &mut renderer,
         );
         assert_eq!(renderer.num_targets, 1);
         assert_eq!(renderer.targets[0], &mut surface as *mut _);
-        assert_eq!((surface.kind, surface.oam_register as usize), (1, 1));
+        assert_eq!(
+            (
+                surface.kind,
+                surface.oam_register,
+                surface.affine_register,
+                surface.culling
+            ),
+            (1, oam_marker_ptr, affine_marker_ptr, culling_marker_ptr)
+        );
 
         // Sem renderer, a superfície só é preenchida.
         let mut lone: Surface = core::mem::zeroed();
@@ -801,9 +815,11 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
     read_guest(MAIN_OAM, &mut main_image);
     read_guest(SUB_OAM, &mut sub_image);
     for (engine, image) in [("main", &main_image), ("sub", &sub_image)] {
-        for (index, word) in image.chunks_exact(2).enumerate() {
+        let (words, remainder) = image.as_chunks::<2>();
+        assert!(remainder.is_empty(), "{engine} OAM image must be halfword aligned");
+        for (index, word) in words.iter().enumerate() {
             assert_eq!(
-                u16::from_le_bytes([word[0], word[1]]),
+                u16::from_le_bytes(*word),
                 0x02C0,
                 "{engine} OAM halfword {index} não recebeu o padrão de limpeza"
             );
