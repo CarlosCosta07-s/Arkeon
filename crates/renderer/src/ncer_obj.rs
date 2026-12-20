@@ -19,7 +19,7 @@ const OAM_ENTRY_COUNT: usize = 128;
 const AFFINE_MATRIX_COUNT: usize = 32;
 
 /// Erros ao preparar ou rasterizar uma célula NCER.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NcerObjRenderError {
     /// O banco NCER ou o índice de célula é inválido.
     CellBank(NcerError),
@@ -125,9 +125,8 @@ pub fn render_ncer_cell(
 
     let mut oam = vec![0_u8; OAM_BYTES];
     // OAM 0x0200 esconde uma entrada não-afim sem alterar os outros registros.
-    for entry in 0..OAM_ENTRY_COUNT {
-        let offset = entry * OAM_ENTRY_BYTES;
-        oam[offset..offset + 2].copy_from_slice(&0x0200_u16.to_le_bytes());
+    for entry in oam.chunks_exact_mut(OAM_ENTRY_BYTES) {
+        entry[..2].copy_from_slice(&0x0200_u16.to_le_bytes());
     }
 
     let mut required_matrices = [false; AFFINE_MATRIX_COUNT];
@@ -148,8 +147,12 @@ pub fn render_ncer_cell(
 
     // Os quatro halfwords de parâmetros de cada matriz ocupam attr3 de um
     // grupo de quatro entradas OAM; esses campos não afetam attr0/attr1/attr2.
-    for (index, matrix) in matrix_table.into_iter().enumerate() {
-        if !required_matrices[index] {
+    for (index, (matrix, required)) in matrix_table
+        .into_iter()
+        .zip(required_matrices)
+        .enumerate()
+    {
+        if !required {
             continue;
         }
         let Some(matrix) = matrix else {

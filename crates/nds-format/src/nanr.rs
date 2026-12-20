@@ -868,15 +868,15 @@ mod tests {
         let frame0 = bank_start + frame_offset;
         write_u32(&mut bytes, frame0, 0);
         write_u16(&mut bytes, frame0 + 4, 8);
-        write_i16(&mut bytes, frame0 + 6, 0xBEEF);
+        write_u16(&mut bytes, frame0 + 6, 0xBEEF);
         let frame1 = frame0 + FRAME_SIZE;
         write_u32(&mut bytes, frame1, 4);
         write_u16(&mut bytes, frame1 + 4, 2);
-        write_i16(&mut bytes, frame1 + 6, 0xBEEF);
+        write_u16(&mut bytes, frame1 + 6, 0xBEEF);
         let frame2 = frame1 + FRAME_SIZE;
         write_u32(&mut bytes, frame2, 12);
         write_u16(&mut bytes, frame2 + 4, 6);
-        write_i16(&mut bytes, frame2 + 6, 0xBEEF);
+        write_u16(&mut bytes, frame2 + 6, 0xBEEF);
 
         let properties = bank_start + properties_offset;
         write_u16(&mut bytes, properties, 7);
