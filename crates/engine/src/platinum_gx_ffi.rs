@@ -5,10 +5,7 @@ use crate::platinum_boot_ffi::with_active_session_mut;
 #[cfg(test)]
 use std::cell::Cell;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-#[cfg(not(test))]
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const MAIN_DISPCNT: u32 = 0x0400_0000;
 const SUB_DISPCNT: u32 = 0x0400_1000;
