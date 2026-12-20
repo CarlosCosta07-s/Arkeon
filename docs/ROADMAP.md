@@ -1343,3 +1343,17 @@ Limite: a cadeia ja resolve frame -> celula -> atributos OAM, mas ainda nao calc
 - [ ] Ligar o resultado ao runtime de cenas e ao loop de apresentacao PC/Android.
 
 Limite: esta etapa rasteriza uma celula NCER isolada a partir de tiles e matrizes fornecidos. Ainda nao carrega NARC/NCGR/NCLR automaticamente, nao executa a cena do jogo e nao substitui o renderer completo de sprites multicelula.
+
+## Subetapa 1.78 - renderizacao de frames NANR por celulas NCER (20/12/2026)
+
+- [x] Integrar o frame atual de `NanrPlayer` ao resolvedor de celulas NCER e ao rasterizador OBJ existente.
+- [x] Renderizar propriedades `CellIndex` diretamente e aplicar `Translation` ao buffer de pixels e a mascara OBJ Window, com recorte nos limites do frame.
+- [x] Recusar explicitamente propriedades `Affine` ainda sem pilha de matrizes de sprite e sequencias `MultiCell` ainda sem parser NMCR.
+- [x] Adicionar fixture sintetica NANR + NCER que confirma celula, pixel indexado, banco de paleta, prioridade e deslocamento.
+- [ ] Aplicar transformacoes afins NANR usando o sistema de matrizes de sprite, sem aproximar a semantica 1.19.12 por floats nao validados.
+- [ ] Resolver multicelulas NMCR e compor os filhos na ordem Nitro.
+- [ ] Integrar NCGR/NCLR/NARC, paletas e composicao final do frame.
+- [ ] Conectar o resultado a Sprite/RenderOam e testar recursos reais de abertura/titulo sem embutir assets no repositorio.
+- [ ] Confirmar CI Linux/Windows, Clippy e cross-compile Android arm64 para a cadeia integrada.
+
+Limite: esta API renderiza uma celula de uma sequencia NANR ja carregada; o chamador avanca o relogio. Ela ainda nao executa a cena de Platinum, nao consulta recursos do NitroFS automaticamente e nao confirma primeiro boot jogavel.
