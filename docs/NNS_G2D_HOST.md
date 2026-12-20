@@ -42,9 +42,19 @@ alteração por `*_upstream.c` com supressão local de avisos legados e funçõe
 - Guarda `every_writable_c_global_has_a_machine_reset_classification` atualizada.
 - Não verificado: Windows x64, Android arm64, execução com dados reais de jogo.
 
-## 6. Pendências
-- `render_oam.c` ainda não compila no host: exige `render_view.h` (superfícies, tipos de culling) e
-  `sprite.c`. Fica fora de `build.rs` até esses módulos existirem.
+## 6. Incremento 2: render_view e render_oam (19/12/2026)
+`render_view.c` (pret `79f40c4`) compila sem alteração sobre o núcleo de renderer do host
+(`NNSG2dRendererInstance`, `NNSG2dRenderSurface`, `NNSG2dViewRect`, `NNSG2dCellData` com layouts
+do host; até 4 superfícies por renderer, a quinta é recusada e contada). `render_oam.c` também
+compila agora. Teste: `original_render_view_registers_surfaces_and_culls_by_bounding_rect`
+(registro de superfícies, `SetRenderSurfaceViewRect`, culling por retângulo). `RenderOam_Init`
+ainda não é exercitado: chama `Utility_Clear2DMainOAM/SubOAM`, definidos em `sprite.c`.
+
+## 7. Pendências
+- `sprite.c` (929 linhas): exige animação de células e multicélulas (NCER/NANR/NMCR: controlador de
+  animação, banco de células, `NNS_G2dDrawCellAnimation`, pilha de matrizes do renderer, flags de
+  sobrescrita). É um subsistema grande e deve ser feito em fatias próprias, começando pelos
+  controladores de animação e pela pilha de matrizes, com formatos binários definidos pelo Arkeon.
 - Paletas OBJ estendidas (bancos F/G/I) e registro de transferências dentro de
-  `NNS_G2dInitCellAnimationVramTransfered` (animação de células/sprites).
+  `NNS_G2dInitCellAnimationVramTransfered`.
 - `NNS_G2dSetupSoftwareSpriteCamera` e demais símbolos da auditoria de game_opening.

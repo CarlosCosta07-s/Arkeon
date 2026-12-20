@@ -6888,6 +6888,8 @@ fn main() {
         upstream_include_dir.join("cell_transfer.h"),
         upstream_source_dir.join("render_oam.c"),
         upstream_include_dir.join("render_oam.h"),
+        upstream_source_dir.join("render_view.c"),
+        upstream_include_dir.join("render_view.h"),
         upstream_source_dir.join("gx_layers.c"),
         upstream_source_dir.join("bg_window.c"),
         upstream_include_dir.join("gx_layers.h"),
@@ -7570,6 +7572,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/nns_gfd_vram_transfer.c");
     println!("cargo:rerun-if-changed=src/vram_transfer_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_g2d_host.c");
+    println!("cargo:rerun-if-changed=src/render_view_upstream.c");
+    println!("cargo:rerun-if-changed=src/render_oam_upstream.c");
     println!("cargo:rerun-if-changed=src/char_transfer_upstream.c");
     println!("cargo:rerun-if-changed=src/pltt_transfer_upstream.c");
     println!("cargo:rerun-if-changed=src/cell_transfer_upstream.c");
@@ -8079,9 +8083,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/nns_gfd_vram_transfer.c")
         .file("src/vram_transfer_upstream.c")
         // Original Platinum char/palette/cell transfer managers, built on the
-        // host NNS G2D implementation. render_oam.c is deferred: it also needs
-        // the render_view surface and sprite modules (docs/NNS_G2D_HOST.md).
+        // host NNS G2D implementation, plus render_view.c and render_oam.c.
         .file("src/nns_g2d_host.c")
+        .file("src/render_view_upstream.c")
+        .file("src/render_oam_upstream.c")
         .file("src/char_transfer_upstream.c")
         .file("src/pltt_transfer_upstream.c")
         .file("src/cell_transfer_upstream.c")

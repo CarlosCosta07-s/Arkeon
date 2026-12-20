@@ -62,6 +62,7 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("sTaskManager", UnitGlobalReset::ClearedByMachineReset),
     // NNS g2d host (nns_g2d_host.c): contador de recusas, sombras de OAM e o
     // gerenciador de estados de transferência de células, todos BSS no DS.
+    ("sOamManager", UnitGlobalReset::ClearedByMachineReset),
     ("sRejected", UnitGlobalReset::ClearedByMachineReset),
     ("sOamShadow", UnitGlobalReset::ClearedByMachineReset),
     ("sCellStates", UnitGlobalReset::ClearedByMachineReset),
@@ -437,6 +438,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetCharTransferUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetPlttTransferUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetCellTransferUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetRenderOamUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();
@@ -472,6 +474,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetCharTransferUnitGlobals();
         Arkeon_Pokeplatinum_ResetPlttTransferUnitGlobals();
         Arkeon_Pokeplatinum_ResetCellTransferUnitGlobals();
+        Arkeon_Pokeplatinum_ResetRenderOamUnitGlobals();
         Arkeon_Pokeplatinum_ResetRtcUnitGlobals();
         Arkeon_Pokeplatinum_ResetBrightnessUnitGlobals();
         Arkeon_Pokeplatinum_ResetPlayTimeUnitGlobals();

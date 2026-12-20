@@ -93,9 +93,10 @@ typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimation;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellDataBank;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimBankData;
 typedef struct { uint32_t opaque[4]; } NNSG2dNode;
-typedef struct { uint32_t opaque[4]; } NNSG2dRendererInstance;
-typedef struct { uint32_t opaque[4]; } NNSG2dRenderSurface;
-typedef struct { uint32_t opaque[4]; } NNSG2dViewRect;
+typedef struct NNSG2dRendererInstance NNSG2dRendererInstance;
+typedef struct NNSG2dRenderSurface NNSG2dRenderSurface;
+typedef struct NNSG2dViewRect NNSG2dViewRect;
+typedef struct NNSG2dCellData NNSG2dCellData;
 /* Full NitroSystem NNSG2dOamManagerInstance layout is declared below. */
 
 /* NitroSystem g2d value type returned by sprite query APIs. */
@@ -646,8 +647,72 @@ BOOL Arkeon_NNS_G2dRequestCellTransfer(u32 handle, NNS_GFD_DST_TYPE type, u32 ds
 u32 Arkeon_NNS_G2dRejectedCount(void);
 void Arkeon_NNS_G2dReset(void);
 
+/*
+ * Renderer core (host-only layouts, derived from how Platinum's render_view.c,
+ * render_oam.c and sprite code use them; see docs/NNS_G2D_HOST.md).
+ */
 typedef enum NNSG2dSurfaceType {
-    NNS_G2D_SURFACE_TYPE_HOST_PLACEHOLDER = 0
+    NNS_G2D_SURFACETYPE_MAIN3D = 0,
+    NNS_G2D_SURFACETYPE_MAIN2D,
+    NNS_G2D_SURFACETYPE_SUB2D,
+    NNS_G2D_SURFACETYPE_MAX
 } NNSG2dSurfaceType;
+
+/* Cell bounding rectangle in pixels, relative to the cell origin. */
+typedef struct NNSG2dCellBoundingRectS16 {
+    s16 maxX;
+    s16 maxY;
+    s16 minX;
+    s16 minY;
+} NNSG2dCellBoundingRectS16;
+
+#define NNS_G2D_CELLATTR_HAS_BR 0x0001u
+
+struct NNSG2dCellData {
+    u16 numOAMAttrs;
+    u16 cellAttr;
+    GXOamAttr *pOamAttrArray;
+    NNSG2dCellBoundingRectS16 boundingRect;
+    s16 boundingSphereR;
+    s16 pad16_;
+};
+
+const NNSG2dCellBoundingRectS16 *NNS_G2dGetCellBoundingRect(const NNSG2dCellData *cell);
+fx32 NNS_G2dGetCellBoundingSphereR(const NNSG2dCellData *cell);
+BOOL NNS_G2dCellHasBR(const NNSG2dCellData *cell);
+
+struct NNSG2dViewRect {
+    VecFx32 posTopLeft;
+    VecFx32 sizeView;
+};
+
+typedef BOOL (*NNSG2dOamRegisterFunction)(const GXOamAttr *oam, u16 affineIdx, BOOL doubleAffine);
+typedef u16 (*NNSG2dAffineRegisterFunction)(const MtxFx22 *affine);
+typedef BOOL (*NNSG2dRndCellCullingFunction)(const NNSG2dCellData *cell, const MtxFx32 *matrix,
+    const NNSG2dViewRect *viewRect);
+
+struct NNSG2dRenderSurface {
+    NNSG2dViewRect viewRect;
+    NNSG2dOamRegisterFunction pFuncOamRegister;
+    NNSG2dAffineRegisterFunction pFuncOamAffineRegister;
+    NNSG2dRndCellCullingFunction pFuncVisibilityCulling;
+    NNSG2dSurfaceType type;
+    NNSG2dRenderSurface *pNext;
+};
+
+#define NNS_G2D_RENDERER_MAX_SURFACES 4u
+
+struct NNSG2dRendererInstance {
+    fx32 spriteZoffset;
+    NNSG2dRenderSurface *pTargetSurfaces[NNS_G2D_RENDERER_MAX_SURFACES];
+    u32 numTargetSurfaces;
+    NNSG2dImageProxy *pImageProxy;
+    NNSG2dImagePaletteProxy *pPaletteProxy;
+};
+
+void NNS_G2dInitRenderer(NNSG2dRendererInstance *renderer);
+void NNS_G2dSetRendererSpriteZoffset(NNSG2dRendererInstance *renderer, fx32 zOffset);
+void NNS_G2dInitRenderSurface(NNSG2dRenderSurface *surface);
+void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface);
 
 #endif

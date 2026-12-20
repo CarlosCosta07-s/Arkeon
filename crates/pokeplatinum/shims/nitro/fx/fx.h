@@ -33,6 +33,16 @@ typedef struct VecFx16 {
 } VecFx16;
 
 /* NitroSDK MtxFx33: a row-major 3x3 matrix of fx32 elements. */
+/* NitroSDK MtxFx32: 3x2 affine matrix (2x2 linear part plus translation in _20/_21). */
+typedef struct MtxFx32 {
+    fx32 _00;
+    fx32 _01;
+    fx32 _10;
+    fx32 _11;
+    fx32 _20;
+    fx32 _21;
+} MtxFx32;
+
 /* NitroSDK MtxFx22: four signed 20.12 matrix elements. */
 typedef struct MtxFx22 {
     fx32 _00;

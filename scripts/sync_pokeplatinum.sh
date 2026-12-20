@@ -41,6 +41,7 @@ printf '%s\n' \
     '/src/pltt_transfer.c' \
     '/src/cell_transfer.c' \
     '/src/render_oam.c' \
+    '/src/render_view.c' \
     '/src/main.c' \
     '/src/gx_layers.c' \
     '/src/bg_window.c' \
@@ -230,6 +231,7 @@ printf '%s\n' \
     '/include/pltt_transfer.h' \
     '/include/cell_transfer.h' \
     '/include/render_oam.h' \
+    '/include/render_view.h' \
     '/include/struct_defs/pokemon.h' \
     '/include/struct_defs/seal_case.h' \
     '/include/constants/pokemon.h' \

@@ -401,3 +401,116 @@ fn char_data_copy(tiles: &mut [u8]) -> CharacterData {
         raw: tiles.as_mut_ptr().cast(),
     }
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Vec3 {
+    x: i32,
+    y: i32,
+    z: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ViewRect {
+    top_left: Vec3,
+    size: Vec3,
+}
+
+#[repr(C)]
+struct CellData {
+    num_oam: u16,
+    attr: u16,
+    oam: *mut c_void,
+    rect: [i16; 4], // maxX, maxY, minX, minY
+    sphere: i16,
+    pad: i16,
+}
+
+#[repr(C)]
+struct Mtx32 {
+    m: [i32; 6], // _00 _01 _10 _11 _20 _21
+}
+
+#[repr(C)]
+struct Surface {
+    view: ViewRect,
+    oam_register: *const c_void,
+    affine_register: *const c_void,
+    culling: *const c_void,
+    kind: u32,
+    next: *mut Surface,
+}
+
+#[repr(C)]
+struct Renderer {
+    z_offset: i32,
+    targets: [*mut Surface; 4],
+    num_targets: u32,
+    image: *mut c_void,
+    palette: *mut c_void,
+}
+
+unsafe extern "C" {
+    fn InitRenderer(renderer: *mut Renderer, z_offset: i32);
+    fn InitRenderSurface(
+        surface: *mut Surface,
+        view: *mut ViewRect,
+        oam: *const c_void,
+        affine: *const c_void,
+        culling: *const c_void,
+        kind: u32,
+        renderer: *mut Renderer,
+    );
+    fn SetRenderSurfaceViewRect(surface: *mut Surface, view: *mut ViewRect);
+    fn IsObjectInView(cell: *const CellData, coords: *const Mtx32, view: *const ViewRect) -> i32;
+}
+
+#[test]
+fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
+    const ONE: i32 = 0x1000;
+    // SAFETY: estruturas repr(C) espelham o shim nnsys.h; todas vivem no teste.
+    unsafe {
+        let mut renderer: Renderer = core::mem::zeroed();
+        InitRenderer(&mut renderer, 5 * ONE);
+        assert_eq!(renderer.z_offset, 5 * ONE);
+        assert_eq!(renderer.num_targets, 0);
+
+        let mut view = ViewRect {
+            top_left: Vec3::default(),
+            size: Vec3 { x: 256 * ONE, y: 192 * ONE, z: 0 },
+        };
+        let mut surface: Surface = core::mem::zeroed();
+        InitRenderSurface(&mut surface, &mut view, 1 as *const _, 2 as *const _, 3 as *const _, 1, &mut renderer);
+        assert_eq!(renderer.num_targets, 1);
+        assert_eq!(renderer.targets[0], &mut surface as *mut _);
+        assert_eq!((surface.kind, surface.oam_register as usize), (1, 1));
+
+        // Sem renderer, a superfície só é preenchida.
+        let mut lone: Surface = core::mem::zeroed();
+        InitRenderSurface(&mut lone, &mut view, core::ptr::null(), core::ptr::null(), core::ptr::null(), 2, core::ptr::null_mut());
+        assert_eq!(renderer.num_targets, 1);
+        view.top_left.x = 100 * ONE;
+        SetRenderSurfaceViewRect(&mut lone, &mut view);
+        assert_eq!(lone.view.top_left.x, 100 * ONE);
+
+        // Célula com retângulo 16x16 em torno da origem, identidade 2x2.
+        let cell = CellData {
+            num_oam: 1,
+            attr: 1,
+            oam: core::ptr::null_mut(),
+            rect: [8, 8, -8, -8],
+            sphere: 0,
+            pad: 0,
+        };
+        let at = |x: i32, y: i32| Mtx32 { m: [ONE, 0, 0, ONE, x * ONE, y * ONE] };
+        let screen = ViewRect {
+            top_left: Vec3::default(),
+            size: Vec3 { x: 256 * ONE, y: 192 * ONE, z: 0 },
+        };
+        assert_eq!(IsObjectInView(&cell, &at(128, 96), &screen), 1);
+        assert_eq!(IsObjectInView(&cell, &at(300, 96), &screen), 0, "à direita da tela");
+        assert_eq!(IsObjectInView(&cell, &at(128, -40), &screen), 0, "acima da tela");
+        assert_eq!(IsObjectInView(&cell, &at(0, 0), &screen), 1, "sobrepõe o canto");
+    }
+}

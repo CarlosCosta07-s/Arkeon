@@ -272,6 +272,60 @@ BOOL NNS_G2dApplyAndResetOamManagerBuffer(NNSG2dOamManagerInstance *manager)
     return TRUE;
 }
 
+/* ---- renderer core ------------------------------------------------------ */
+
+const NNSG2dCellBoundingRectS16 *NNS_G2dGetCellBoundingRect(const NNSG2dCellData *cell)
+{
+    return &cell->boundingRect;
+}
+
+fx32 NNS_G2dGetCellBoundingSphereR(const NNSG2dCellData *cell)
+{
+    return cell->boundingSphereR;
+}
+
+BOOL NNS_G2dCellHasBR(const NNSG2dCellData *cell)
+{
+    return (cell->cellAttr & NNS_G2D_CELLATTR_HAS_BR) != 0;
+}
+
+void NNS_G2dInitRenderer(NNSG2dRendererInstance *renderer)
+{
+    renderer->spriteZoffset = 0;
+    for (u32 i = 0; i < NNS_G2D_RENDERER_MAX_SURFACES; i++) {
+        renderer->pTargetSurfaces[i] = NULL;
+    }
+    renderer->numTargetSurfaces = 0;
+    renderer->pImageProxy = NULL;
+    renderer->pPaletteProxy = NULL;
+}
+
+void NNS_G2dSetRendererSpriteZoffset(NNSG2dRendererInstance *renderer, fx32 zOffset)
+{
+    renderer->spriteZoffset = zOffset;
+}
+
+void NNS_G2dInitRenderSurface(NNSG2dRenderSurface *surface)
+{
+    surface->viewRect.posTopLeft = (VecFx32) { 0, 0, 0 };
+    surface->viewRect.sizeView = (VecFx32) { 0, 0, 0 };
+    surface->pFuncOamRegister = NULL;
+    surface->pFuncOamAffineRegister = NULL;
+    surface->pFuncVisibilityCulling = NULL;
+    surface->type = NNS_G2D_SURFACETYPE_MAX;
+    surface->pNext = NULL;
+}
+
+/* A full renderer (all slots used) refuses the surface and counts it. */
+void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface)
+{
+    if (renderer->numTargetSurfaces >= NNS_G2D_RENDERER_MAX_SURFACES) {
+        sRejected++;
+        return;
+    }
+    renderer->pTargetSurfaces[renderer->numTargetSurfaces++] = surface;
+}
+
 /* ---- cell transfer state manager ---------------------------------------- */
 
 #define CELL_STATE_FREE      0u
