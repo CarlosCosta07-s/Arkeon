@@ -96,3 +96,12 @@ O crate de formatos agora expoe NcerFile para RECN/KBEC. Ele interpreta o cabeca
 Os campos desconhecidos sao preservados; a forma reservada nao recebe dimensoes inventadas. Os testes usam bancos sinteticos com e sem bounds, multiplos objetos, offsets invalidos e codigos reservados.
 
 Limite: ainda nao ha composicao NCGR/NCLR nem envio dos objetos decodificados para o renderer. A proxima ligacao e validar cell_index do NANR contra NcerFile, depois emitir a lista de objetos pelos callbacks OAM ja testados.
+
+
+## 12. Incremento 7: resolucao NANR -> NCER
+
+NanrPlayer agora consegue resolver a propriedade do frame atual contra NcerFile. O resultado entrega o indice de celula, o registro CEBK, um iterador dos atributos OAM e a propriedade NANR original (index, translation ou affine). Uma sequencia marcada como MultiCell e recusada explicitamente ate existir parser NMCR; isso evita interpretar incorretamente um banco multicelula como uma tabela NCER.
+
+O teste de integracao monta NANR e NCER sinteticos independentes, resolve a celula do frame inicial e confirma os atributos do primeiro objeto. Outro teste garante que o caminho multicelula nao e aceito como NCER.
+
+Limite: ainda nao ha aplicacao das transformacoes ao objeto, nem emissao dos atributos pelos callbacks RenderOam.

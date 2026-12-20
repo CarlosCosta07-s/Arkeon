@@ -1318,3 +1318,15 @@ Limite: o relogio produz apenas a posicao/propriedade atual; nao altera Sprite, 
 - [ ] Preparar emissao de cada NcerObjectAttribute pelos callbacks main/sub de RenderOam.
 
 Limite: o parser decodifica definicoes de celula, nao consulta ainda NCGR/NCLR, nao compoe tiles e nao escreve objetos na OAM.
+
+
+## Subetapa 1.76 - ligacao NANR para NCER (20/12/2026)
+
+- [x] Resolver a propriedade do frame atual para um indice de celula individual.
+- [x] Validar o indice contra o banco NCER e devolver iterador zero-copy dos atributos OAM.
+- [x] Preservar a propriedade NANR completa para que o renderer possa aplicar translacao/affine depois.
+- [x] Recusar explicitamente sequencias MultiCell quando fornecido NCER, sem tratar NMCR como CEBK.
+- [ ] Confirmar CI Linux/Windows e Clippy desta cadeia.
+- [ ] Aplicar a propriedade de translacao/affine a matriz de cada celula e emitir objetos via RenderOam callbacks.
+
+Limite: a cadeia ja resolve frame -> celula -> atributos OAM, mas ainda nao calcula matrizes de desenho nem envia estes objetos para a OAM.

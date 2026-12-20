@@ -7,7 +7,10 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{NanrError, NanrFile, NanrFrame, NanrFrameProperty, NanrLoopMode};
+use crate::{
+    NanrCellType, NanrError, NanrFile, NanrFrame, NanrFrameProperty, NanrLoopMode, NcerCell,
+    NcerError, NcerFile, NcerObjectIter,
+};
 
 /// Sentido de reprodução do frame retornado pelo relógio NANR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +97,66 @@ impl From<NanrError> for NanrPlayerError {
     fn from(error: NanrError) -> Self {
         Self::Nanr(error)
     }
+}
+
+/// Erros ao resolver o frame de uma animação contra um banco NCER.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NanrCellResolveError {
+    /// O relógio ou a propriedade NANR atual não pôde ser lida.
+    Player(NanrPlayerError),
+    /// O índice da célula não existe no banco NCER fornecido.
+    CellBank(NcerError),
+    /// A sequência referencia multicélulas, que exigem um banco NMCR.
+    UnsupportedCellType(NanrCellType),
+}
+
+impl Display for NanrCellResolveError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Player(error) => write!(formatter, "erro no relógio NANR: {error}"),
+            Self::CellBank(error) => write!(formatter, "erro no banco NCER: {error}"),
+            Self::UnsupportedCellType(cell_type) => write!(
+                formatter,
+                "tipo de célula NANR {:?} exige um banco NMCR",
+                cell_type
+            ),
+        }
+    }
+}
+
+impl Error for NanrCellResolveError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Player(error) => Some(error),
+            Self::CellBank(error) => Some(error),
+            Self::UnsupportedCellType(_) => None,
+        }
+    }
+}
+
+impl From<NanrPlayerError> for NanrCellResolveError {
+    fn from(error: NanrPlayerError) -> Self {
+        Self::Player(error)
+    }
+}
+
+impl From<NcerError> for NanrCellResolveError {
+    fn from(error: NcerError) -> Self {
+        Self::CellBank(error)
+    }
+}
+
+/// Célula NCER resolvida para o frame de animação atual.
+#[derive(Debug, Clone)]
+pub struct NanrCellFrame<'a> {
+    /// Índice de célula extraído da propriedade do frame.
+    pub cell_index: u16,
+    /// Registro da célula encontrado no banco NCER.
+    pub cell: &'a NcerCell,
+    /// Atributos OAM que compõem a célula, sem cópia do payload.
+    pub objects: NcerObjectIter<'a>,
+    /// Propriedade NANR que contém o índice e, se aplicável, a transformação.
+    pub property: NanrFrameProperty,
 }
 
 /// Relógio de uma sequência NANR; o banco permanece emprestado e imutável.
@@ -307,6 +370,38 @@ impl<'bank, 'data> NanrPlayer<'bank, 'data> {
         Ok(self
             .bank
             .frame_property(self.sequence_index, position.frame_index)?)
+    }
+
+    /// Resolve o cell_index do frame atual contra um banco NCER.
+    ///
+    /// Sequências que usam multicélulas retornam UnsupportedCellType e devem
+    /// ser resolvidas futuramente por um parser NMCR.
+    pub fn current_ncer_cell<'cell_bank, 'cell_data>(
+        &self,
+        cell_bank: &'cell_bank NcerFile<'cell_data>,
+    ) -> Result<NanrCellFrame<'cell_bank>, NanrCellResolveError> {
+        let sequence = self.bank.sequences()[self.sequence_index];
+        if sequence.cell_type() != NanrCellType::Cell {
+            return Err(NanrCellResolveError::UnsupportedCellType(
+                sequence.cell_type(),
+            ));
+        }
+
+        let property = self.current_property()?;
+        let cell_index = match property {
+            NanrFrameProperty::CellIndex { cell_index }
+            | NanrFrameProperty::Translation { cell_index, .. }
+            | NanrFrameProperty::Affine { cell_index, .. } => cell_index,
+        };
+        let cell = cell_bank.cell(usize::from(cell_index))?;
+        let objects = cell_bank.objects(usize::from(cell_index))?;
+
+        Ok(NanrCellFrame {
+            cell_index,
+            cell,
+            objects,
+            property,
+        })
     }
 }
 
@@ -524,6 +619,84 @@ mod tests {
         assert!(matches!(
             NanrPlayer::new(&bank, 0),
             Err(NanrPlayerError::ZeroDurationSequence { sequence_index: 0 })
+        ));
+    }
+
+
+    fn sample_ncer_for_one_cell() -> Vec<u8> {
+        let file_header_size = 0x10_usize;
+        let section_header_size = 0x08_usize;
+        let cell_bank_header_size = 0x18_usize;
+        let cell_table_offset = cell_bank_header_size;
+        let cell_table_size = 0x08_usize;
+        let object_data_size = 0x06_usize;
+        let bank_size = cell_table_offset + cell_table_size + object_data_size;
+        let section_size = section_header_size + bank_size;
+        let file_size = file_header_size + section_size;
+        let mut bytes = vec![0_u8; file_size];
+
+        bytes[0..4].copy_from_slice(b"RECN");
+        bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        write_u16(&mut bytes, 6, 0x0100);
+        write_u32(&mut bytes, 8, file_size as u32);
+        write_u16(&mut bytes, 0x0C, file_header_size as u16);
+        write_u16(&mut bytes, 0x0E, 1);
+
+        let section = file_header_size;
+        bytes[section..section + 4].copy_from_slice(b"KBEC");
+        write_u32(&mut bytes, section + 4, section_size as u32);
+        let bank = section + section_header_size;
+        write_u16(&mut bytes, bank, 1);
+        write_u16(&mut bytes, bank + 2, 0);
+        write_u32(&mut bytes, bank + 4, cell_table_offset as u32);
+
+        let cell = bank + cell_table_offset;
+        write_u16(&mut bytes, cell, 1);
+        write_u32(&mut bytes, cell + 4, 0);
+        let object = bank + cell_table_offset + cell_table_size;
+        write_u16(&mut bytes, object, 5);
+        write_u16(&mut bytes, object + 2, 9);
+        write_u16(&mut bytes, object + 4, 0x2815);
+        bytes
+    }
+
+    #[test]
+    fn current_nanr_frame_resolves_to_ncer_cell_and_oam_objects() {
+        let nanr_bytes = sample_nanr(1, [2, 1, 3]);
+        let ncer_bytes = sample_ncer_for_one_cell();
+        let nanr = crate::NanrFile::parse(&nanr_bytes).unwrap();
+        let ncer = crate::NcerFile::parse(&ncer_bytes).unwrap();
+        let player = NanrPlayer::new(&nanr, 0).unwrap();
+
+        let resolved = player.current_ncer_cell(&ncer).unwrap();
+        assert_eq!(resolved.cell_index, 0);
+        assert_eq!(resolved.cell.number_objects(), 1);
+        assert_eq!(
+            resolved.property,
+            crate::NanrFrameProperty::CellIndex { cell_index: 0 }
+        );
+        let object = resolved.objects.into_iter().next().unwrap();
+        assert_eq!(object.tile_index(), 0x15);
+        assert_eq!(object.position_x(), 9);
+        assert_eq!(object.position_y(), 5);
+        assert_eq!(object.priority(), 2);
+    }
+
+    #[test]
+    fn current_nanr_multicell_sequence_is_not_mistaken_for_ncer() {
+        let mut nanr_bytes = sample_nanr(1, [2, 1, 3]);
+        let sequence_cell_type = 0x10 + 0x08 + 0x18 + 0x06;
+        write_u16(&mut nanr_bytes, sequence_cell_type, 2);
+        let nanr = crate::NanrFile::parse(&nanr_bytes).unwrap();
+        let ncer_bytes = sample_ncer_for_one_cell();
+        let ncer = crate::NcerFile::parse(&ncer_bytes).unwrap();
+        let player = NanrPlayer::new(&nanr, 0).unwrap();
+
+        assert!(matches!(
+            player.current_ncer_cell(&ncer),
+            Err(super::NanrCellResolveError::UnsupportedCellType(
+                crate::NanrCellType::MultiCell
+            ))
         ));
     }
 
