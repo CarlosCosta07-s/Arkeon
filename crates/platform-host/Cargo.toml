@@ -1,0 +1,27 @@
+[package]
+name = "arkeon-platform-host"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+
+[features]
+default = []
+sdl3-host = []
+sdl3-gl-host = ["sdl3-host"]
+
+[build-dependencies]
+cc = { version = "=1.12.0", default-features = false }
+pkg-config = { version = "=0.3.34", default-features = false }
+
+[dependencies]
+arkeon-cartridge = { path = "../nds-format" }
+arkeon-eidos-native = { path = "../eidos-native" }
+arkeon-ds-services = { path = "../ds-services" }
+arkeon-engine = { path = "../engine" }
+arkeon-renderer = { path = "../renderer" }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "dx12", "gles", "vulkan", "wgsl"] }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "android-native-activity"] }
+
+
+[lints]
+workspace = true

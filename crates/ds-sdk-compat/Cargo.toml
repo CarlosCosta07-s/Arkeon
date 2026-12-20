@@ -1,0 +1,16 @@
+[package]
+name = "arkeon-ds-sdk-compat"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+
+[build-dependencies]
+cc = { version = "=1.12.0", default-features = false }
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = "warn"

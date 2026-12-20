@@ -1,0 +1,788 @@
+ARKEON_OVERLAY_SOURCE_CATALOG	1
+upstream	pret/pokeplatinum
+revision	79f40c44924565dc1e88a498db9728f633dabe01
+processor	ARM9
+section	0	dummy1	0
+section	1	dummy2	1
+section	2	dummy3	0
+section	3	dummy4	0
+section	4	nintendo_wfc	2
+section	5	overlay5	93
+section	6	overlay6	31
+section	7	overlay7	4
+section	8	gym_features	1
+section	9	overlay9	1
+section	10	overlay10	1
+section	11	overlay11	2
+section	12	battle_anim	23
+section	13	battle_sub_menus	10
+section	14	trainer_ai	2
+section	15	dummy5	0
+section	16	battle	16
+section	17	overlay17	25
+section	18	wfc_settings	1
+section	19	pc_boxes	15
+section	20	easy_chat	9
+section	21	pokedex	30
+section	22	overlay22	17
+section	23	underground	20
+section	24	poketch_unavailable	1
+section	25	poketch	6
+section	26	poketch_digital_watch	2
+section	27	poketch_stopwatch	2
+section	28	poketch_calculator	3
+section	29	poketch_memo_pad	2
+section	30	poketch_analog_watch	2
+section	31	poketch_dot_artist	2
+section	32	poketch_party_status	2
+section	33	poketch_friendship_checker	2
+section	34	poketch_dowsing_machine	2
+section	35	poketch_counter	2
+section	36	poketch_pedometer	2
+section	37	poketch_backlight_toggle	2
+section	38	poketch_unused_1	2
+section	39	poketch_unused_2	2
+section	40	poketch_daycare_checker	2
+section	41	poketch_roulette	2
+section	42	poketch_coin_toss	2
+section	43	poketch_move_tester	2
+section	44	poketch_matchup_checker	2
+section	45	poketch_alarm_clock	2
+section	46	poketch_kitchen_timer	2
+section	47	poketch_marking_map	2
+section	48	poketch_berry_searcher	2
+section	49	poketch_color_changer	2
+section	50	poketch_calendar	2
+section	51	poketch_unused_3	2
+section	52	poketch_link_searcher	2
+section	53	poketch_trainer_counter	2
+section	54	poketch_pokemon_history	2
+section	55	poketch_unused_4	2
+section	56	overlay56	1
+section	57	game_start	1
+section	58	overlay58	1
+section	59	overlay59	4
+section	60	http	2
+section	61	overlay61	4
+section	62	overlay62	16
+section	63	overlay63	8
+section	64	overlay64	1
+section	65	overlay65	4
+section	66	overlay66	8
+section	67	overlay67	1
+section	68	overlay68	1
+section	69	overlay69	1
+section	70	overlay70	17
+section	71	trainer_case	4
+section	72	signature	1
+section	73	rowan_intro	2
+section	74	options_menu	1
+section	75	mail_viewer	1
+section	76	capsule_menu	3
+section	77	game_opening	5
+section	78	choose_starter	1
+section	79	poffin_case	5
+section	80	town_map	5
+section	81	journal_display	2
+section	82	poffin_berry_selection	2
+section	83	overlay83	7
+section	84	bag	3
+section	85	berry_tag	1
+section	86	hall_of_fame	1
+section	87	pc_hall_of_fame	2
+section	88	trade_room	2
+section	89	dummy6	0
+section	90	battle_tower_records_app	1
+section	91	move_reminder	1
+section	92	wifi_earth	1
+section	93	cutscenes	2
+section	94	gts_application	13
+section	95	trade_sequence	9
+section	96	wifi_battle_tower	3
+section	97	main_menu	21
+section	98	overlay98	3
+section	99	end_credits	10
+section	100	spear_pillar_cutscene	8
+section	101	overlay101	5
+section	102	diploma	1
+section	103	dummy7	0
+section	104	overlay104	33
+section	105	battle_factory_app	7
+section	106	battle_hall_app	4
+section	107	battle_castle_app	6
+section	108	battle_arcade_app	4
+section	109	overlay109	2
+section	110	frontier_records_app	2
+section	111	scratch_off_cards	4
+section	112	wifi_plaza_news	1
+section	113	overlay113	4
+section	114	overlay114	3
+section	115	overlay115	5
+section	116	overlay116	7
+section	117	overlay117	7
+section	118	party_menu_form_change	1
+section	119	egg_hatch_cutscene	2
+section	120	library_tv	1
+section	121	dw_warp	1
+object	1	0	c	src/dummy/dummy.c
+object	4	0	c	src/nintendo_wfc/main.c
+object	4	1	c	src/nintendo_wfc/voice_chat.c
+object	5	0	c	src/overlay005/fieldmap.c
+object	5	1	c	src/overlay005/ov5_021D1A94.c
+object	5	2	c	src/overlay005/field_control.c
+object	5	3	c	src/overlay005/sprite_resource_manager.c
+object	5	4	c	src/overlay005/map_prop_animation.c
+object	5	5	c	src/overlay005/ov5_021D431C.c
+object	5	6	c	src/overlay005/area_light.c
+object	5	7	c	src/overlay005/map_prop_material_shape.c
+object	5	8	c	src/overlay005/fog_manager.c
+object	5	9	c	src/overlay005/model_attributes.c
+object	5	10	c	src/overlay005/field_camera.c
+object	5	11	c	src/overlay005/ov5_021D5BC0.c
+object	5	12	c	src/overlay005/texture_resource_manager.c
+object	5	13	c	src/overlay005/ov5_021D5EB8.c
+object	5	14	c	src/overlay005/vs_seeker.c
+object	5	15	c	src/overlay005/field_menu.c
+object	5	16	c	src/overlay005/script_message.c
+object	5	17	c	src/overlay005/map_name_popup.c
+object	5	18	c	src/overlay005/enable_poketch_task.c
+object	5	19	c	src/overlay005/encounter_effect.c
+object	5	20	c	src/overlay005/field_effect_manager.c
+object	5	21	c	src/overlay005/ov5_021DFB54.c
+object	5	22	c	src/overlay005/ov5_021E1154.c
+object	5	23	c	src/overlay005/ov5_021E135C.c
+object	5	24	c	src/overlay005/map_prop.c
+object	5	25	c	src/overlay005/signpost.c
+object	5	26	c	src/overlay005/save_info_window.c
+object	5	27	c	src/overlay005/motion_blur.c
+object	5	28	c	src/overlay005/field_motion_blur.c
+object	5	29	c	src/overlay005/encounter_effect_core.c
+object	5	30	c	src/overlay005/daycare.c
+object	5	31	c	src/overlay005/land_data.c
+object	5	32	c	src/overlay005/ov5_021EA714.c
+object	5	33	c	src/overlay005/ov5_021EA874.c
+object	5	34	c	src/overlay005/ov5_021EAFA4.c
+object	5	35	c	src/overlay005/object_event_gfx_data.c
+object	5	36	c	src/overlay005/ov5_021EB1A0.c
+object	5	37	c	src/overlay005/ov5_021ECA70.c
+object	5	38	c	src/overlay005/ov5_021ECC20.c
+object	5	39	c	src/overlay005/ov5_021ECE40.c
+object	5	40	c	src/overlay005/ov5_021EE75C.c
+object	5	41	c	src/overlay005/size_contest.c
+object	5	42	c	src/overlay005/loaded_map_buffers.c
+object	5	43	c	src/overlay005/bdhc.c
+object	5	44	c	src/overlay005/dynamic_terrain_height.c
+object	5	45	c	src/overlay005/hblank_system.c
+object	5	46	c	src/overlay005/ov5_021EF4BC.c
+object	5	47	c	src/overlay005/area_data.c
+object	5	48	c	src/overlay005/honey_tree.c
+object	5	49	c	src/overlay005/ov5_021F007C.c
+object	5	50	c	src/overlay005/field_effect_renderer.c
+object	5	51	c	src/overlay005/resource_heap.c
+object	5	52	c	src/overlay005/secret_base_props.c
+object	5	53	c	src/overlay005/fishing.c
+object	5	54	c	src/overlay005/footprint_type.c
+object	5	55	c	src/overlay005/ov5_021F0EB0.c
+object	5	56	c	src/overlay005/ov5_021F101C.c
+object	5	57	c	src/overlay005/ov5_021F10E8.c
+object	5	58	c	src/overlay005/ov5_021F134C.c
+object	5	59	c	src/overlay005/ov5_021F17B8.c
+object	5	60	c	src/overlay005/ov5_021F1CC8.c
+object	5	61	c	src/overlay005/berry_patch_effects.c
+object	5	62	c	src/overlay005/ov5_021F23D0.c
+object	5	63	c	src/overlay005/surf_mount_renderer.c
+object	5	64	c	src/overlay005/ov5_021F2850.c
+object	5	65	c	src/overlay005/ov5_021F2A7C.c
+object	5	66	c	src/overlay005/ov5_021F2BD0.c
+object	5	67	c	src/overlay005/ov5_021F2D20.c
+object	5	68	c	src/overlay005/ov5_021F3284.c
+object	5	69	c	src/overlay005/ov5_021F348C.c
+object	5	70	c	src/overlay005/ov5_021F37A8.c
+object	5	71	c	src/overlay005/ov5_021F3A50.c
+object	5	72	c	src/overlay005/ov5_021F3D00.c
+object	5	73	c	src/overlay005/ov5_021F3E74.c
+object	5	74	c	src/overlay005/ov5_021F4018.c
+object	5	75	c	src/overlay005/veilstone_gym_object_renderer.c
+object	5	76	c	src/overlay005/ov5_021F47B0.c
+object	5	77	c	src/overlay005/ov5_021F4DAC.c
+object	5	78	c	src/overlay005/ov5_021F4E08.c
+object	5	79	c	src/overlay005/ov5_021F5060.c
+object	5	80	c	src/overlay005/ov5_021F50BC.c
+object	5	81	c	src/overlay005/ov5_021F5284.c
+object	5	82	c	src/overlay005/ov5_021F5428.c
+object	5	83	c	src/overlay005/ov5_021F55CC.c
+object	5	84	c	src/overlay005/ov5_021F575C.c
+object	5	85	c	src/overlay005/ov5_021F5894.c
+object	5	86	c	src/overlay005/ov5_021F5A10.c
+object	5	87	c	src/overlay005/ov5_021F600C.c
+object	5	88	c	src/overlay005/ov5_021F61BC.c
+object	5	89	c	src/overlay005/ov5_021F6454.c
+object	5	90	c	src/overlay005/scrcmd_move_tutor.c
+object	5	91	c	src/overlay005/villa_furniture.c
+object	5	92	c	src/overlay005/dist_world_surf_mount_renderer.c
+object	6	0	c	src/overlay006/ov6_0223E140.c
+object	6	1	c	src/overlay006/wild_encounters.c
+object	6	2	c	src/overlay006/great_marsh_lookout_sprite.c
+object	6	3	c	src/overlay006/great_marsh_binoculars.c
+object	6	4	c	src/overlay006/great_marsh_tram.c
+object	6	5	c	src/overlay006/great_marsh_daily_encounters.c
+object	6	6	c	src/overlay006/ov6_02243004.c
+object	6	7	c	src/overlay006/radar_chain_records.c
+object	6	8	c	src/overlay006/swarm.c
+object	6	9	c	src/overlay006/hm_cut_in.c
+object	6	10	c	src/overlay006/roamer_after_battle.c
+object	6	11	c	src/overlay006/npc_trade.c
+object	6	12	c	src/overlay006/tv_episode.c
+object	6	13	c	src/overlay006/ov6_022465FC.c
+object	6	14	c	src/overlay006/tv_commercials.c
+object	6	15	c	src/overlay006/special_dates.c
+object	6	16	c	src/overlay006/repel_step_update.c
+object	6	17	c	src/overlay006/healing_machine_animation/pokecenter.c
+object	6	18	c	src/overlay006/elevator_animation.c
+object	6	19	c	src/overlay006/pc_animation.c
+object	6	20	c	src/overlay006/field_warp.c
+object	6	21	c	src/overlay006/trophy_garden_daily_encounters.c
+object	6	22	c	src/overlay006/feebas_fishing.c
+object	6	23	c	src/overlay006/dual_slot_encounters.c
+object	6	24	c	src/overlay006/wallpaper_passwords.c
+object	6	25	c	src/overlay006/link_contest_record_display.c
+object	6	26	c	src/overlay006/healing_machine_animation/hall_of_fame.c
+object	6	27	c	src/overlay006/lake_guardian_containment_units.c
+object	6	28	c	src/overlay006/ov6_02248050.c
+object	6	29	c	src/overlay006/ov6_02248948.c
+object	6	30	c	src/overlay006/ov6_022489E4.c
+object	7	0	c	src/overlay007/communication_club.c
+object	7	1	c	src/overlay007/battle_regulation_menu.c
+object	7	2	c	src/overlay007/accessory_shop.c
+object	7	3	c	src/overlay007/shop_menu.c
+object	8	0	c	src/overlay008/gym_features.c
+object	9	0	c	src/overlay009/ov9_02249960.c
+object	10	0	c	src/overlay010/ov10_0221F800.c
+object	11	0	c	src/overlay011/move_palettes.c
+object	11	1	c	src/overlay011/particle_helper.c
+object	12	0	c	src/battle_anim/battle_anim_system.c
+object	12	1	c	src/battle_anim/battle_particle_util.c
+object	12	2	c	src/battle_anim/emitter_callbacks.c
+object	12	3	c	src/battle_anim/generic_emitter_callback.c
+object	12	4	c	src/battle_anim/generic_emitter_callback_behavior.c
+object	12	5	c	src/battle_anim/generic_emitter_callback_camera.c
+object	12	6	c	src/battle_anim/battle_anim_helpers.c
+object	12	7	c	src/battle_anim/script_func_tables.c
+object	12	8	c	src/battle_anim/script_func_examples.c
+object	12	9	c	src/battle_anim/script_funcs_3.c
+object	12	10	c	src/battle_anim/script_funcs_0.c
+object	12	11	c	src/battle_anim/script_funcs_4.c
+object	12	12	c	src/battle_anim/script_func_mimic.c
+object	12	13	c	src/battle_anim/script_funcs_1.c
+object	12	14	c	src/battle_anim/script_funcs_2.c
+object	12	15	c	src/battle_anim/script_funcs_status.c
+object	12	16	c	src/battle_anim/script_funcs_stat_change.c
+object	12	17	c	src/battle_anim/battle_anim_util.c
+object	12	18	c	src/battle_anim/ov12_02235E94.c
+object	12	19	c	src/battle_anim/ov12_02237E54.c
+object	12	20	c	src/battle_anim/ov12_02237EFC.c
+object	12	21	c	src/battle_anim/ov12_022380BC.c
+object	12	22	c	src/battle_anim/is_form_symmetrical.c
+object	13	0	c	src/battle_sub_menus/battle_party.c
+object	13	1	c	src/battle_sub_menus/battle_party_text.c
+object	13	2	c	src/battle_sub_menus/battle_party_sprites.c
+object	13	3	c	src/battle_sub_menus/battle_party_buttons.c
+object	13	4	c	src/battle_sub_menus/battle_bag.c
+object	13	5	c	src/battle_sub_menus/battle_bag_text.c
+object	13	6	c	src/battle_sub_menus/battle_bag_utils.c
+object	13	7	c	src/battle_sub_menus/battle_bag_sprites.c
+object	13	8	c	src/battle_sub_menus/battle_bag_buttons.c
+object	13	9	c	src/battle_sub_menus/battle_sub_menu_cursor.c
+object	14	0	c	src/battle/trainer_ai/trainer_ai.c
+object	14	1	o	trainer_ai_script.o
+object	16	0	c	src/battle/battle_main.c
+object	16	1	c	src/battle/battle_system.c
+object	16	2	c	src/battle/battle_script.c
+object	16	3	c	src/battle/battle_controller_player.c
+object	16	4	c	src/battle/battle_lib.c
+object	16	5	c	src/battle/battle_io_command.c
+object	16	6	c	src/battle/battle_display.c
+object	16	7	c	src/battle/idle_bounce_anim.c
+object	16	8	c	src/battle/battle_controller.c
+object	16	9	c	src/battle/healthbox.c
+object	16	10	c	src/battle/terrain.c
+object	16	11	c	src/battle/battle_subscreen.c
+object	16	12	c	src/battle/party_gauge.c
+object	16	13	c	src/battle/cursor_renderer.c
+object	16	14	c	src/battle/indicator.c
+object	16	15	c	src/battle/stop_recording_task_data.c
+object	17	0	c	src/overlay017/ov17_0223B140.c
+object	17	1	c	src/overlay017/ov17_0223CB1C.c
+object	17	2	c	src/overlay017/ov17_0223DAD0.c
+object	17	3	c	src/overlay017/ov17_0223F118.c
+object	17	4	c	src/overlay017/ov17_0223F7E4.c
+object	17	5	c	src/overlay017/ov17_02241270.c
+object	17	6	c	src/overlay017/ov17_022413D8.c
+object	17	7	c	src/overlay017/ov17_02243AC4.c
+object	17	8	c	src/overlay017/ov17_02243C28.c
+object	17	9	c	src/overlay017/ov17_02245F14.c
+object	17	10	c	src/overlay017/ov17_02246ECC.c
+object	17	11	c	src/overlay017/ov17_022476F8.c
+object	17	12	c	src/overlay017/ov17_02247A48.c
+object	17	13	c	src/overlay017/ov17_022492DC.c
+object	17	14	c	src/overlay017/ov17_0224A0FC.c
+object	17	15	c	src/overlay017/ov17_0224CFB8.c
+object	17	16	c	src/overlay017/ov17_0224E930.c
+object	17	17	c	src/overlay017/ov17_0224F080.c
+object	17	18	c	src/overlay017/ov17_0224F18C.c
+object	17	19	c	src/overlay017/ov17_0224F4D4.c
+object	17	20	c	src/overlay017/ov17_02250744.c
+object	17	21	c	src/overlay017/ov17_02251D6C.c
+object	17	22	c	src/overlay017/ov17_02252A70.c
+object	17	23	c	src/overlay017/ov17_02252AB0.c
+object	17	24	c	src/overlay017/ov17_02252CEC.c
+object	18	0	c	src/wfc_settings/wfc_settings.c
+object	19	0	c	src/applications/pc_boxes/application_manager.c
+object	19	1	c	src/applications/pc_boxes/dial.c
+object	19	2	c	src/applications/pc_boxes/graphics.c
+object	19	3	c	src/applications/pc_boxes/view.c
+object	19	4	c	src/applications/pc_boxes/cursor_graphics.c
+object	19	5	c	src/applications/pc_boxes/icon_helper.c
+object	19	6	c	src/applications/pc_boxes/buttons_graphics.c
+object	19	7	c	src/applications/pc_boxes/preview_display.c
+object	19	8	c	src/applications/pc_boxes/menu_graphics.c
+object	19	9	c	src/applications/pc_boxes/popup_graphics.c
+object	19	10	c	src/applications/pc_boxes/party_graphics.c
+object	19	11	c	src/applications/pc_boxes/dial_graphics.c
+object	19	12	c	src/applications/pc_boxes/item_icon_graphics.c
+object	19	13	c	src/applications/pc_boxes/compare_graphics.c
+object	19	14	c	src/applications/pc_boxes/menu.c
+object	20	0	c	src/applications/easy_chat/main.c
+object	20	1	c	src/applications/easy_chat/ov20_021D2098.c
+object	20	2	c	src/applications/easy_chat/ov20_021D2EA4.c
+object	20	3	c	src/applications/easy_chat/ov20_021D3864.c
+object	20	4	c	src/applications/easy_chat/categories.c
+object	20	5	c	src/applications/easy_chat/ov20_021D40E8.c
+object	20	6	c	src/applications/easy_chat/ov20_021D4728.c
+object	20	7	c	src/applications/easy_chat/ov20_021D4E38.c
+object	20	8	c	src/applications/easy_chat/abc_mode.c
+object	21	0	c	src/applications/pokedex/pokedex_main.c
+object	21	1	c	src/applications/pokedex/footprint.c
+object	21	2	c	src/applications/pokedex/pokedex_graphics.c
+object	21	3	c	src/applications/pokedex/pokedex_sort.c
+object	21	4	c	src/applications/pokedex/pokedex_updater.c
+object	21	5	c	src/applications/pokedex/ov21_021D423C.c
+object	21	6	c	src/applications/pokedex/ov21_021D4340.c
+object	21	7	c	src/applications/pokedex/pokedex_text_manager.c
+object	21	8	c	src/applications/pokedex/pokedex_panel.c
+object	21	9	c	src/applications/pokedex/pokedex_field_map.c
+object	21	10	c	src/applications/pokedex/pokedex_text.c
+object	21	11	c	src/applications/pokedex/pokedex_enc_data.c
+object	21	12	c	src/applications/pokedex/ov21_021D5AEC.c
+object	21	13	c	src/applications/pokedex/ov21_021D76B0.c
+object	21	14	c	src/applications/pokedex/pokedex_search.c
+object	21	15	c	src/applications/pokedex/ov21_021D94BC.c
+object	21	16	c	src/applications/pokedex/ov21_021DC9BC.c
+object	21	17	c	src/applications/pokedex/ov21_021DDD2C.c
+object	21	18	c	src/applications/pokedex/infomain.c
+object	21	19	c	src/applications/pokedex/formmain.c
+object	21	20	c	src/applications/pokedex/infomain_foreign.c
+object	21	21	c	src/applications/pokedex/ov21_021E1924.c
+object	21	22	c	src/applications/pokedex/ov21_021E29DC.c
+object	21	23	c	src/applications/pokedex/ov21_021E3FFC.c
+object	21	24	c	src/applications/pokedex/crysub.c
+object	21	25	c	src/applications/pokedex/pokedex_height_check.c
+object	21	26	c	src/applications/pokedex/ov21_021E68F4.c
+object	21	27	c	src/applications/pokedex/ov21_021E737C.c
+object	21	28	c	src/applications/pokedex/formsub.c
+object	21	29	c	src/applications/pokedex/ov21_021E8D48.c
+object	22	0	c	src/overlay022/ov22_02254DE0.c
+object	22	1	c	src/overlay022/ov22_02255094.c
+object	22	2	c	src/overlay022/ov22_02255D44.c
+object	22	3	c	src/overlay022/ov22_022578F4.c
+object	22	4	c	src/overlay022/ov22_02257F50.c
+object	22	5	c	src/overlay022/ov22_022588F0.c
+object	22	6	c	src/overlay022/ov22_0225894C.c
+object	22	7	c	src/overlay022/ov22_022589E0.c
+object	22	8	c	src/overlay022/ov22_02259098.c
+object	22	9	c	src/overlay022/ov22_02259484.c
+object	22	10	c	src/overlay022/ov22_02259560.c
+object	22	11	c	src/overlay022/ov22_022597BC.c
+object	22	12	c	src/overlay022/ov22_02259C58.c
+object	22	13	c	src/overlay022/ov22_0225A428.c
+object	22	14	c	src/overlay022/ov22_0225AF44.c
+object	22	15	c	src/overlay022/ov22_0225AF8C.c
+object	22	16	c	src/overlay022/ov22_0225B660.c
+object	23	0	c	src/underground/mining.c
+object	23	1	c	src/underground/spheres.c
+object	23	2	c	src/underground/manager.c
+object	23	3	c	src/underground/traps.c
+object	23	4	c	src/underground/item_list_menu.c
+object	23	5	c	src/underground/top_screen.c
+object	23	6	c	src/underground/player_status.c
+object	23	7	c	src/underground/comm_manager.c
+object	23	8	c	src/underground/player.c
+object	23	9	c	src/underground/secret_bases.c
+object	23	10	c	src/underground/player_talk.c
+object	23	11	c	src/underground/menus.c
+object	23	12	c	src/underground/pc.c
+object	23	13	c	src/underground/vendors.c
+object	23	14	c	src/underground/records.c
+object	23	15	c	src/underground/text_printer.c
+object	23	16	c	src/underground/treasure_prices.c
+object	23	17	c	src/underground/trap_prices.c
+object	23	18	c	src/underground/decoration_menu.c
+object	23	19	c	src/underground/base_decoration.c
+object	24	0	c	src/applications/poketch/unavailable/graphics.c
+object	25	0	c	src/applications/poketch/poketch_system.c
+object	25	1	c	src/applications/poketch/poketch_graphics.c
+object	25	2	c	src/applications/poketch/poketch_task.c
+object	25	3	c	src/applications/poketch/poketch_animation.c
+object	25	4	c	src/applications/poketch/poketch_button.c
+object	25	5	c	src/applications/poketch/poketch_map.c
+object	26	0	c	src/applications/poketch/digital_watch/main.c
+object	26	1	c	src/applications/poketch/digital_watch/graphics.c
+object	27	0	c	src/applications/poketch/stopwatch/main.c
+object	27	1	c	src/applications/poketch/stopwatch/graphics.c
+object	28	0	c	src/applications/poketch/calculator/main.c
+object	28	1	c	src/applications/poketch/calculator/graphics.c
+object	28	2	c	src/applications/poketch/calculator/value.c
+object	29	0	c	src/applications/poketch/memo_pad/main.c
+object	29	1	c	src/applications/poketch/memo_pad/graphics.c
+object	30	0	c	src/applications/poketch/analog_watch/main.c
+object	30	1	c	src/applications/poketch/analog_watch/graphics.c
+object	31	0	c	src/applications/poketch/dot_artist/main.c
+object	31	1	c	src/applications/poketch/dot_artist/graphics.c
+object	32	0	c	src/applications/poketch/party_status/main.c
+object	32	1	c	src/applications/poketch/party_status/graphics.c
+object	33	0	c	src/applications/poketch/friendship_checker/main.c
+object	33	1	c	src/applications/poketch/friendship_checker/graphics.c
+object	34	0	c	src/applications/poketch/dowsing_machine/main.c
+object	34	1	c	src/applications/poketch/dowsing_machine/graphics.c
+object	35	0	c	src/applications/poketch/counter/main.c
+object	35	1	c	src/applications/poketch/counter/graphics.c
+object	36	0	c	src/applications/poketch/pedometer/main.c
+object	36	1	c	src/applications/poketch/pedometer/graphics.c
+object	37	0	c	src/applications/poketch/backlight_toggle/main.c
+object	37	1	c	src/applications/poketch/backlight_toggle/graphics.c
+object	38	0	c	src/applications/poketch/unused/1/main.c
+object	38	1	c	src/applications/poketch/unused/1/graphics.c
+object	39	0	c	src/applications/poketch/unused/2/main.c
+object	39	1	c	src/applications/poketch/unused/2/graphics.c
+object	40	0	c	src/applications/poketch/daycare_checker/main.c
+object	40	1	c	src/applications/poketch/daycare_checker/graphics.c
+object	41	0	c	src/applications/poketch/roulette/main.c
+object	41	1	c	src/applications/poketch/roulette/graphics.c
+object	42	0	c	src/applications/poketch/coin_toss/main.c
+object	42	1	c	src/applications/poketch/coin_toss/graphics.c
+object	43	0	c	src/applications/poketch/move_tester/main.c
+object	43	1	c	src/applications/poketch/move_tester/graphics.c
+object	44	0	c	src/applications/poketch/matchup_checker/main.c
+object	44	1	c	src/applications/poketch/matchup_checker/graphics.c
+object	45	0	c	src/applications/poketch/alarm_clock/main.c
+object	45	1	c	src/applications/poketch/alarm_clock/graphics.c
+object	46	0	c	src/applications/poketch/kitchen_timer/main.c
+object	46	1	c	src/applications/poketch/kitchen_timer/graphics.c
+object	47	0	c	src/applications/poketch/marking_map/main.c
+object	47	1	c	src/applications/poketch/marking_map/graphics.c
+object	48	0	c	src/applications/poketch/berry_searcher/main.c
+object	48	1	c	src/applications/poketch/berry_searcher/graphics.c
+object	49	0	c	src/applications/poketch/color_changer/main.c
+object	49	1	c	src/applications/poketch/color_changer/graphics.c
+object	50	0	c	src/applications/poketch/calendar/main.c
+object	50	1	c	src/applications/poketch/calendar/graphics.c
+object	51	0	c	src/applications/poketch/unused/3/main.c
+object	51	1	c	src/applications/poketch/unused/3/graphics.c
+object	52	0	c	src/applications/poketch/link_searcher/main.c
+object	52	1	c	src/applications/poketch/link_searcher/graphics.c
+object	53	0	c	src/applications/poketch/trainer_counter/main.c
+object	53	1	c	src/applications/poketch/trainer_counter/graphics.c
+object	54	0	c	src/applications/poketch/pokemon_history/main.c
+object	54	1	c	src/applications/poketch/pokemon_history/graphics.c
+object	55	0	c	src/applications/poketch/unused/4/main.c
+object	55	1	c	src/applications/poketch/unused/4/graphics.c
+object	56	0	c	src/overlay056/ov56_022561C0.c
+object	57	0	c	src/game_start.c
+object	58	0	c	src/overlay058/ov58_021D0D80.c
+object	59	0	c	src/overlay059/ov59_021D0D80.c
+object	59	1	c	src/overlay059/ov59_021D2A2C.c
+object	59	2	c	src/overlay059/ov59_021D2B44.c
+object	59	3	c	src/overlay059/ov59_021D2F88.c
+object	60	0	c	src/http/http_b64.c
+object	60	1	c	src/http/http.c
+object	61	0	c	src/overlay061/ov61_0222AE60.c
+object	61	1	c	src/overlay061/ov61_0222B008.c
+object	61	2	c	src/overlay061/ov61_0222BC4C.c
+object	61	3	c	src/overlay061/ov61_0222BF44.c
+object	62	0	c	src/overlay062/ov62_0222F2C0.c
+object	62	1	c	src/overlay062/ov62_022300D8.c
+object	62	2	c	src/overlay062/ov62_02231690.c
+object	62	3	c	src/overlay062/ov62_02234A10.c
+object	62	4	c	src/overlay062/ov62_02235278.c
+object	62	5	c	src/overlay062/ov62_02235E64.c
+object	62	6	c	src/overlay062/ov62_02236CBC.c
+object	62	7	c	src/overlay062/ov62_02237D24.c
+object	62	8	c	src/overlay062/ov62_02239D60.c
+object	62	9	c	src/overlay062/ov62_0223CAEC.c
+object	62	10	c	src/overlay062/ov62_0223DFA8.c
+object	62	11	c	src/overlay062/ov62_0224112C.c
+object	62	12	c	src/overlay062/ov62_02241204.c
+object	62	13	c	src/overlay062/ov62_02246B00.c
+object	62	14	c	src/overlay062/ov62_02247D74.c
+object	62	15	c	src/overlay062/ov62_02248408.c
+object	63	0	c	src/overlay063/ov63_0222AE60.c
+object	63	1	c	src/overlay063/ov63_0222BCE8.c
+object	63	2	c	src/overlay063/ov63_0222BE18.c
+object	63	3	c	src/overlay063/ov63_0222CA88.c
+object	63	4	c	src/overlay063/ov63_0222CCE4.c
+object	63	5	c	src/overlay063/ov63_0222D160.c
+object	63	6	c	src/overlay063/ov63_0222D1C0.c
+object	63	7	c	src/overlay063/ov63_0222D77C.c
+object	64	0	c	src/overlay064/ov64_0222DCE0.c
+object	65	0	c	src/overlay065/ov65_0222DCE0.c
+object	65	1	c	src/overlay065/ov65_02235060.c
+object	65	2	c	src/overlay065/ov65_02236474.c
+object	65	3	c	src/overlay065/ov65_0223648C.c
+object	66	0	c	src/overlay066/ov66_0222DCE0.c
+object	66	1	c	src/overlay066/ov66_0222DDF0.c
+object	66	2	c	src/overlay066/ov66_02230C44.c
+object	66	3	c	src/overlay066/ov66_02231428.c
+object	66	4	c	src/overlay066/ov66_0223177C.c
+object	66	5	c	src/overlay066/ov66_022324F0.c
+object	66	6	c	src/overlay066/ov66_022343A8.c
+object	66	7	c	src/overlay066/ov66_02234EA8.c
+object	67	0	c	src/overlay067/ov67_0225C700.c
+object	68	0	c	src/overlay068/ov68_0225C700.c
+object	69	0	c	src/overlay069/ov69_0225C700.c
+object	70	0	c	src/overlay070/ov70_0225C700.c
+object	70	1	c	src/overlay070/ov70_0225C858.c
+object	70	2	c	src/overlay070/ov70_0225C9B4.c
+object	70	3	c	src/overlay070/ov70_0225D9A4.c
+object	70	4	c	src/overlay070/ov70_02260A70.c
+object	70	5	c	src/overlay070/ov70_02260B44.c
+object	70	6	c	src/overlay070/ov70_02261E10.c
+object	70	7	c	src/overlay070/ov70_02262DA8.c
+object	70	8	c	src/overlay070/ov70_022630A4.c
+object	70	9	c	src/overlay070/ov70_02265F38.c
+object	70	10	c	src/overlay070/ov70_02266E9C.c
+object	70	11	c	src/overlay070/ov70_02269190.c
+object	70	12	c	src/overlay070/ov70_0226C338.c
+object	70	13	c	src/overlay070/ov70_0226C60C.c
+object	70	14	c	src/overlay070/ov70_0226C8B4.c
+object	70	15	c	src/overlay070/ov70_0226CC74.c
+object	70	16	c	src/overlay070/ov70_0226CE54.c
+object	71	0	c	src/applications/trainer_case/main.c
+object	71	1	c	src/applications/trainer_case/card_text.c
+object	71	2	c	src/applications/trainer_case/sprites.c
+object	71	3	c	src/applications/trainer_case/badge_chimes.c
+object	72	0	c	src/applications/signature.c
+object	73	0	c	src/applications/rowan_intro/rowan_intro_app.c
+object	73	1	c	src/applications/rowan_intro/tv_app.c
+object	74	0	c	src/applications/options_menu.c
+object	75	0	c	src/applications/mail_viewer.c
+object	76	0	c	src/applications/capsule_menu/placement.c
+object	76	1	c	src/applications/capsule_menu/graphics.c
+object	76	2	c	src/applications/capsule_menu/manager.c
+object	77	0	c	src/applications/title_screen.c
+object	77	1	c	src/game_opening/ov77_021D25B0.c
+object	77	2	c	src/game_opening/ov77_021D54B0.c
+object	77	3	c	src/game_opening/ov77_021D6670.c
+object	77	4	c	src/game_opening/ov77_021D6C70.c
+object	78	0	c	src/choose_starter/choose_starter_app.c
+object	79	0	c	src/applications/poffin_case/manager.c
+object	79	1	c	src/applications/poffin_case/menus.c
+object	79	2	c	src/applications/poffin_case/sprites.c
+object	79	3	c	src/applications/poffin_case/cutscene.c
+object	79	4	c	src/applications/poffin_case/cutscene_sprite.c
+object	80	0	c	src/applications/town_map/main.c
+object	80	1	c	src/applications/town_map/graphics.c
+object	80	2	c	src/applications/town_map/sprites.c
+object	80	3	c	src/applications/town_map/fly_locations.c
+object	80	4	c	src/applications/town_map/map_blocks.c
+object	81	0	c	src/applications/journal_display/journal_controller.c
+object	81	1	c	src/applications/journal_display/journal_printer.c
+object	82	0	c	src/applications/poffin_berry_selection/main.c
+object	82	1	c	src/applications/poffin_berry_selection/callbacks.c
+object	83	0	c	src/overlay083/ov83_0223B5A0.c
+object	83	1	c	src/overlay083/ov83_0223C958.c
+object	83	2	c	src/overlay083/ov83_0223D144.c
+object	83	3	c	src/overlay083/ov83_0223D150.c
+object	83	4	c	src/overlay083/ov83_0223D4CC.c
+object	83	5	c	src/overlay083/ov83_0223D6A8.c
+object	83	6	c	src/overlay083/ov83_0223F7F4.c
+object	84	0	c	src/applications/bag/main.c
+object	84	1	c	src/applications/bag/windows.c
+object	84	2	c	src/applications/bag/sprites.c
+object	85	0	c	src/applications/berry_tag.c
+object	86	0	c	src/cutscenes/hall_of_fame.c
+object	87	0	c	src/applications/pc_hall_of_fame/manager.c
+object	87	1	c	src/applications/pc_hall_of_fame/display.c
+object	88	0	c	src/applications/trade_room/application.c
+object	88	1	c	src/applications/trade_room/helpers.c
+object	90	0	c	src/applications/frontier/tower_records.c
+object	91	0	c	src/applications/move_reminder.c
+object	92	0	c	src/applications/wifi_earth.c
+object	93	0	c	src/cutscenes/boat_cutscene/canalave_ship.c
+object	93	1	c	src/cutscenes/boat_cutscene/snowpoint_ship.c
+object	94	0	c	src/gts_application/networking.c
+object	94	1	c	src/gts_application/application.c
+object	94	2	c	src/gts_application/screens/main_menu.c
+object	94	3	c	src/gts_application/screens/listing.c
+object	94	4	c	src/gts_application/screens/search_listing.c
+object	94	5	c	src/gts_application/screens/search.c
+object	94	6	c	src/gts_application/screens/select_pokemon.c
+object	94	7	c	src/gts_application/screens/deposit.c
+object	94	8	c	src/gts_application/screens/network_handler.c
+object	94	9	c	src/gts_application/avatar.c
+object	94	10	c	src/gts_application/screens/pokemon_summary.c
+object	94	11	c	src/gts_application/screens/trade.c
+object	94	12	c	src/gts_application/screens/wfc_init.c
+object	95	0	c	src/cutscenes/trade_sequence/main.c
+object	95	1	c	src/cutscenes/trade_sequence/3d_scene.c
+object	95	2	c	src/cutscenes/trade_sequence/send_phase.c
+object	95	3	c	src/cutscenes/trade_sequence/tube_phase.c
+object	95	4	c	src/cutscenes/trade_sequence/ball_flyby_phase.c
+object	95	5	c	src/cutscenes/trade_sequence/wormhole_phase.c
+object	95	6	c	src/cutscenes/trade_sequence/receive_ball_phase.c
+object	95	7	c	src/cutscenes/trade_sequence/pokemon_reveal_phase.c
+object	95	8	c	src/cutscenes/trade_sequence/receive_phase.c
+object	96	0	c	src/wifi_battle_tower/http.c
+object	96	1	c	src/wifi_battle_tower/application.c
+object	96	2	c	src/wifi_battle_tower/screen.c
+object	97	0	c	src/main_menu/main_menu.c
+object	97	1	c	src/main_menu/ranger_link.c
+object	97	2	c	src/main_menu/ov97_0222D04C.c
+object	97	3	c	src/main_menu/ov97_0222D2F8.c
+object	97	4	c	src/main_menu/mystery_gift_app.c
+object	97	5	c	src/main_menu/wonder_cards_app.c
+object	97	6	c	src/main_menu/ov97_02232054.c
+object	97	7	c	src/main_menu/ov97_02232200.c
+object	97	8	c	src/main_menu/ov97_02232DC8.c
+object	97	9	c	src/main_menu/ov97_02233408.c
+object	97	10	c	src/main_menu/ov97_022337FC.c
+object	97	11	c	src/main_menu/ov97_02233814.c
+object	97	12	c	src/main_menu/gba_migrator.c
+object	97	13	c	src/main_menu/ov97_02235D18.c
+object	97	14	c	src/main_menu/gba_player.c
+object	97	15	c	src/main_menu/gba_pokemon.c
+object	97	16	c	src/main_menu/distribution_cartridge.c
+object	97	17	c	src/main_menu/main_menu_util.c
+object	97	18	c	src/main_menu/ov97_02238534.c
+object	97	19	c	src/main_menu/ov97_02238D74.c
+object	97	20	c	src/main_menu/gba_convert_string.c
+object	98	0	c	src/overlay098/ov98_02246C20.c
+object	98	1	c	src/overlay098/ov98_022471C8.c
+object	98	2	c	src/overlay098/ov98_022499C8.c
+object	99	0	c	src/cutscenes/end_credits/main.c
+object	99	1	c	src/cutscenes/end_credits/scenes.c
+object	99	2	c	src/cutscenes/end_credits/scenes/bike_morning.c
+object	99	3	c	src/cutscenes/end_credits/scenes/bike_day.c
+object	99	4	c	src/cutscenes/end_credits/scenes/bike_night.c
+object	99	5	c	src/cutscenes/end_credits/scenes/memories.c
+object	99	6	c	src/cutscenes/end_credits/scenes/twinleaf.c
+object	99	7	c	src/cutscenes/end_credits/scenes/fin.c
+object	99	8	c	src/cutscenes/end_credits/strings.c
+object	99	9	c	src/cutscenes/end_credits/common.c
+object	100	0	c	src/cutscenes/spear_pillar/main.c
+object	100	1	c	src/cutscenes/spear_pillar/lake_guardians_arrival.c
+object	100	2	c	src/cutscenes/spear_pillar/giratina_intervention.c
+object	100	3	c	src/cutscenes/spear_pillar/dialga_palkia_arrival.c
+object	100	4	c	src/cutscenes/spear_pillar/light_ball.c
+object	100	5	c	src/cutscenes/spear_pillar/pose_sequence.c
+object	100	6	c	src/cutscenes/spear_pillar/common.c
+object	100	7	c	src/cutscenes/spear_pillar/screen_capture.c
+object	101	0	c	src/overlay101/ov101_021D0D80.c
+object	101	1	c	src/overlay101/ov101_021D1A28.c
+object	101	2	c	src/overlay101/ov101_021D59AC.c
+object	101	3	c	src/overlay101/ov101_021D7E48.c
+object	101	4	c	src/overlay101/ov101_021D94D8.c
+object	102	0	c	src/applications/diploma.c
+object	104	0	c	src/overlay104/frontier_opponents.c
+object	104	1	c	src/overlay104/frontier_script_manager.c
+object	104	2	c	src/overlay104/frontier_script_context.c
+object	104	3	c	src/overlay104/frontier_scenes.c
+object	104	4	c	src/overlay104/frontier_communication.c
+object	104	5	c	src/overlay104/frscrcmd.c
+object	104	6	c	src/overlay104/ov104_02231F74.c
+object	104	7	c	src/overlay104/frscrcmd_battle_factory.c
+object	104	8	c	src/overlay104/battle_factory.c
+object	104	9	c	src/overlay104/frscrcmd_battle_hall.c
+object	104	10	c	src/overlay104/battle_hall.c
+object	104	11	c	src/overlay104/frscrcmd_battle_castle.c
+object	104	12	c	src/overlay104/battle_castle.c
+object	104	13	c	src/overlay104/frscrcmd_battle_arcade.c
+object	104	14	c	src/overlay104/battle_arcade.c
+object	104	15	c	src/overlay104/frscrcmd_sound.c
+object	104	16	c	src/overlay104/frscrcmd_battle_tower.c
+object	104	17	c	src/overlay104/battle_tower.c
+object	104	18	c	src/overlay104/frscrcmd_wfc_facility_selector.c
+object	104	19	c	src/overlay104/wfc_facility_selector.c
+object	104	20	c	src/overlay104/battle_tower_helpers.c
+object	104	21	c	src/overlay104/battle_factory_helpers.c
+object	104	22	c	src/overlay104/battle_hall_helpers.c
+object	104	23	c	src/overlay104/battle_castle_helpers.c
+object	104	24	c	src/overlay104/battle_arcade_helpers.c
+object	104	25	c	src/overlay104/wfc_facility_selector_helpers.c
+object	104	26	c	src/overlay104/frontier_graphics.c
+object	104	27	c	src/overlay104/frontier_particle_system.c
+object	104	28	c	src/overlay104/ov104_0223D768.c
+object	104	29	c	src/overlay104/ov104_0223D860.c
+object	104	30	c	src/overlay104/ov104_0223D9E4.c
+object	104	31	c	src/overlay104/frontier_brain_encounter_effect.c
+object	104	32	c	src/overlay104/ov104_0223E894.c
+object	105	0	c	src/applications/frontier/battle_factory/main.c
+object	105	1	c	src/applications/frontier/battle_factory/sprite_manager.c
+object	105	2	c	src/applications/frontier/battle_factory/helpers.c
+object	105	3	c	src/applications/frontier/battle_factory/panel_sprite.c
+object	105	4	c	src/applications/frontier/battle_factory/pokeball_sprite.c
+object	105	5	c	src/applications/frontier/battle_factory/cursor.c
+object	105	6	c	src/applications/frontier/battle_factory/windows.c
+object	106	0	c	src/applications/frontier/battle_hall/main.c
+object	106	1	c	src/applications/frontier/battle_hall/sprite_manager.c
+object	106	2	c	src/applications/frontier/battle_hall/sprites.c
+object	106	3	c	src/applications/frontier/battle_hall/windows.c
+object	107	0	c	src/applications/frontier/battle_castle/self_app.c
+object	107	1	c	src/applications/frontier/battle_castle/opponent_app.c
+object	107	2	c	src/applications/frontier/battle_castle/sprite_manager.c
+object	107	3	c	src/applications/frontier/battle_castle/sprites.c
+object	107	4	c	src/applications/frontier/battle_castle/helpers.c
+object	107	5	c	src/applications/frontier/battle_castle/windows.c
+object	108	0	c	src/applications/frontier/battle_arcade/main.c
+object	108	1	c	src/applications/frontier/battle_arcade/sprite_manager.c
+object	108	2	c	src/applications/frontier/battle_arcade/sprites.c
+object	108	3	c	src/applications/frontier/battle_arcade/windows.c
+object	109	0	c	src/overlay109/ov109_021D0D80.c
+object	109	1	c	src/overlay109/ov109_021D3D50.c
+object	110	0	c	src/applications/frontier/records/main.c
+object	110	1	c	src/applications/frontier/records/windows.c
+object	111	0	c	src/applications/scratch_off_cards/main.c
+object	111	1	c	src/applications/scratch_off_cards/sprite_manager.c
+object	111	2	c	src/applications/scratch_off_cards/sprites.c
+object	111	3	c	src/applications/scratch_off_cards/windows.c
+object	112	0	c	src/applications/wifi_plaza/news.c
+object	113	0	c	src/overlay113/ov113_0225C700.c
+object	113	1	c	src/overlay113/ov113_0225E368.c
+object	113	2	c	src/overlay113/ov113_02260620.c
+object	113	3	c	src/overlay113/ov113_022607D8.c
+object	114	0	c	src/overlay114/ov114_0225C700.c
+object	114	1	c	src/overlay114/ov114_02260038.c
+object	114	2	c	src/overlay114/ov114_02260044.c
+object	115	0	c	src/overlay115/ov115_02260440.c
+object	115	1	c	src/overlay115/ov115_02260BBC.c
+object	115	2	c	src/overlay115/ov115_02260CEC.c
+object	115	3	c	src/overlay115/ov115_02265A18.c
+object	115	4	c	src/overlay115/ov115_02265A24.c
+object	116	0	c	src/overlay116/ov116_02260440.c
+object	116	1	c	src/overlay116/ov116_022604C4.c
+object	116	2	c	src/overlay116/ov116_02261870.c
+object	116	3	c	src/overlay116/ov116_02262A44.c
+object	116	4	c	src/overlay116/ov116_02262A8C.c
+object	116	5	c	src/overlay116/ov116_0226432C.c
+object	116	6	c	src/overlay116/ov116_02266FEC.c
+object	117	0	c	src/overlay117/ov117_02260440.c
+object	117	1	c	src/overlay117/ov117_02260668.c
+object	117	2	c	src/overlay117/ov117_022626B0.c
+object	117	3	c	src/overlay117/ov117_02263AF0.c
+object	117	4	c	src/overlay117/ov117_02266498.c
+object	117	5	c	src/overlay117/ov117_022665FC.c
+object	117	6	c	src/overlay117/ov117_022666C0.c
+object	118	0	c	src/applications/party_menu/form_change.c
+object	119	0	c	src/cutscenes/egg_hatch/graphics.c
+object	119	1	c	src/cutscenes/egg_hatch/main.c
+object	120	0	c	src/library_tv/library_tv.c
+object	121	0	c	src/dw_warp/dw_warp.c

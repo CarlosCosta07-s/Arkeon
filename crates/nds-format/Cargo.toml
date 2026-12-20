@@ -1,0 +1,7 @@
+[package]
+name = "arkeon-cartridge"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true

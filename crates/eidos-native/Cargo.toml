@@ -1,0 +1,11 @@
+[package]
+name = "arkeon-eidos-native"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+
+[build-dependencies]
+cc = { version = "=1.12.0", default-features = false }
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "arkeon-pokeplatinum"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+
+[dependencies]
+arkeon-cartridge = { path = "../nds-format" }
+arkeon-ds-sdk-compat = { path = "../ds-sdk-compat" }
+arkeon-heap-observer = { path = "../heap-observer" }
+arkeon-eidos-native = { path = "../eidos-native" }
+arkeon-renderer = { path = "../renderer" }
+getrandom = "=0.4.4"
+
+[build-dependencies]
+cc = { version = "=1.12.0", default-features = false }
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = "warn"

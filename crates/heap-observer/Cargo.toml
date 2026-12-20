@@ -1,0 +1,7 @@
+[package]
+name = "arkeon-heap-observer"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true

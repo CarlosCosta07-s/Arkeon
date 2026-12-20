@@ -1,0 +1,11 @@
+[package]
+name = "arkeon-renderer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+arkeon-cartridge = { path = "../nds-format" }
+arkeon-eidos-native = { path = "../eidos-native" }
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+[package]
+name = "arkeon"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "arkeon"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arkeon-cartridge = { path = "../crates/nds-format" }
+arkeon-ds-services = { path = "../crates/ds-services" }
+arkeon-engine = { path = "../crates/engine" }
+arkeon-platform-host = { path = "../crates/platform-host" }
+
+[features]
+window-host = []
+
+[[bin]]
+name = "arkeon-window-host"
+path = "src/bin/window_host.rs"
+required-features = ["window-host"]
+
+[lints]
+workspace = true

@@ -1,0 +1,206 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Test and lint (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source with SHA-256 Git objects
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+
+      - name: Fetch pinned pret source files
+        shell: bash
+        run: bash scripts/sync_pokeplatinum.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Compile optional host window diagnostic binary
+        run: cargo check --locked -p arkeon --features window-host --bin arkeon-window-host
+
+      - name: Run tests
+        run: cargo test --locked --workspace --all-targets
+
+
+      - name: Audit isolated NitroMain symbol closure (Linux only)
+        if: runner.os == 'Linux'
+        run: bash scripts/audit_nitromain_symbols.sh
+
+      - name: Classify title/opening workspace symbol providers (Linux only)
+        if: runner.os == 'Linux'
+        run: bash scripts/audit_game_opening_symbols.sh
+
+      - name: Report measured Platinum SaveTable
+        run: cargo test --locked -p arkeon-pokeplatinum upstream_save_table_tests -- --nocapture
+
+      - name: Verify C/Rust ABI boundary
+        run: cargo test --locked -p arkeon-ffi-probe --all-targets
+
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Verify generated icon
+        run: |
+          cargo run --locked -p arkeon-icon-generator -- assets/branding/arkeon.svg
+          git diff --exit-code -- assets/branding/arkeon.svg
+
+  sdl3-opengl:
+    name: Compile SDL3 OpenGL host
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Arkeon with SHA-256 Git objects
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+
+      - name: Fetch pinned pret source files
+        run: bash scripts/sync_pokeplatinum.sh
+
+      - name: Check out SDL3 3.2.0
+        uses: actions/checkout@v4
+        with:
+          repository: libsdl-org/SDL
+          ref: release-3.2.0
+          path: build-support/SDL3
+          persist-credentials: false
+
+      - name: Install SDL3 build dependencies
+        run: |
+          # The hosted image may include Microsoft's optional apt feed. SDL3
+          # uses only Ubuntu packages here; disable that unrelated feed so a
+          # transient 403 from packages.microsoft.com cannot block this job.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install --yes cmake ninja-build pkg-config libgl-dev
+
+      - name: Build minimal SDL3 with OpenGL support
+        shell: bash
+        run: |
+          cmake -S build-support/SDL3 -B build-support/SDL3-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/sdl3" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DSDL_UNIX_CONSOLE_BUILD=ON \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF \
+            -DSDL_INSTALL=ON -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
+            -DSDL_EXAMPLES=OFF \
+            -DSDL_AUDIO=ON -DSDL_VIDEO=ON -DSDL_RENDER=ON -DSDL_JOYSTICK=ON \
+            -DSDL_HIDAPI=OFF -DSDL_LIBUDEV=OFF -DSDL_DBUS=OFF \
+            -DSDL_OPENGL=ON -DSDL_OPENGLES=OFF -DSDL_VULKAN=OFF \
+            -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF \
+            -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF -DSDL_JACK=OFF \
+            -DSDL_DUMMYAUDIO=ON -DSDL_DUMMYVIDEO=ON -DSDL_OFFSCREEN=ON
+          cmake --build build-support/SDL3-build --parallel 2
+          cmake --install build-support/SDL3-build
+          echo "SDL3_ROOT=${RUNNER_TEMP}/sdl3" >> "${GITHUB_ENV}"
+
+      - name: Compile Arkeon SDL3 OpenGL host
+        run: cargo check --locked -p arkeon-platform-host --features sdl3-gl-host
+
+  android-abi:
+    name: Android arm64 build and diagnostic APK
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source with SHA-256 Git objects
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+
+      - name: Fetch pinned pret source files
+        shell: bash
+        run: bash scripts/sync_pokeplatinum.sh
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android NDK LTS
+        run: sdkmanager --install "ndk;30.0.16248370"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add Android Rust target
+        run: rustup target add aarch64-linux-android
+
+      - name: Configure Android C compiler
+        shell: bash
+        run: |
+          NDK_PATH="${ANDROID_SDK_ROOT}/ndk/30.0.16248370"
+          TOOLCHAIN="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "${TOOLCHAIN}/aarch64-linux-android21-clang"
+          test -x "${TOOLCHAIN}/aarch64-linux-android21-clang++"
+          test -x "${TOOLCHAIN}/llvm-ar"
+          echo "ANDROID_NDK_HOME=${NDK_PATH}" >> "${GITHUB_ENV}"
+          echo "CC_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
+          echo "CXX_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android21-clang++" >> "${GITHUB_ENV}"
+          echo "AR_aarch64_linux_android=${TOOLCHAIN}/llvm-ar" >> "${GITHUB_ENV}"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${TOOLCHAIN}/aarch64-linux-android21-clang" >> "${GITHUB_ENV}"
+
+      - name: Cross-compile runtime and C/Rust compatibility crates
+        run: cargo test --no-run --locked --target aarch64-linux-android -p arkeon -p arkeon-ffi-probe -p arkeon-ds-sdk-compat -p arkeon-ds-services -p arkeon-cartridge -p arkeon-pokeplatinum -p arkeon-engine -p arkeon-platform-host --all-targets
+
+      - name: Install Android platform and build tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Arkeon Android native library
+        run: cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --locked -p arkeon --lib --release
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble diagnostic APK
+        run: gradle -p android :app:assembleDebug
+
+      - name: Upload Android diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arkeon-android-arm64-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
