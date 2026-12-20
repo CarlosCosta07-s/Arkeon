@@ -122,56 +122,94 @@ pub enum NanrError {
     /// A seção KNBA não existe.
     MissingAnimationBankSection,
     /// A seção KNBA não contém o cabeçalho ABNK de 24 bytes.
-    TruncatedAnimationBankHeader { available: usize, required: usize },
+    TruncatedAnimationBankHeader {
+        /// Bytes disponíveis no payload KNBA.
+        available: usize,
+        /// Quantidade mínima exigida para o cabeçalho ABNK.
+        required: usize,
+    },
     /// Um offset de tabela aponta para dentro do cabeçalho ou além do payload.
     InvalidTableOffset {
+        /// Nome da tabela que contém o offset.
         table: &'static str,
+        /// Offset original relativo ao início do payload KNBA.
         offset: u32,
+        /// Menor offset permitido após o cabeçalho ABNK.
         minimum: usize,
+        /// Comprimento total do payload KNBA.
         available: usize,
     },
     /// Uma tabela de tamanho fixo excede o payload KNBA.
     TableOutOfBounds {
+        /// Nome da tabela que ultrapassou o payload.
         table: &'static str,
+        /// Offset original relativo ao início do payload KNBA.
         offset: u32,
+        /// Quantidade de entradas declaradas.
         count: usize,
+        /// Tamanho em bytes de cada entrada.
         entry_size: usize,
+        /// Comprimento total do payload KNBA.
         available: usize,
     },
     /// O offset de frame de uma sequência não é múltiplo do tamanho da entrada.
-    UnalignedSequenceFrameOffset { sequence_index: usize, offset: u32 },
+    UnalignedSequenceFrameOffset {
+        /// Índice da sequência que contém o offset inválido.
+        sequence_index: usize,
+        /// Offset original relativo à tabela global de frames.
+        offset: u32,
+    },
     /// A faixa de frames de uma sequência excede a tabela de frames.
     SequenceFrameRangeOutOfBounds {
+        /// Índice da sequência inválida.
         sequence_index: usize,
+        /// Primeiro frame solicitado na tabela global.
         first_frame: usize,
+        /// Número de frames solicitados pela sequência.
         frame_count: usize,
+        /// Número total de registros disponíveis na tabela.
         total_frames: usize,
     },
     /// Uma propriedade de frame está desalinhada para seu tipo.
     MisalignedFrameProperty {
+        /// Índice da sequência que contém a propriedade.
         sequence_index: usize,
+        /// Índice local do frame dentro da sequência.
         frame_index: usize,
+        /// Offset original relativo à área de propriedades.
         offset: u32,
+        /// Alinhamento exigido pelo tipo de animação.
         alignment: usize,
     },
     /// Uma propriedade de frame ultrapassa o payload de propriedades.
     FramePropertyOutOfBounds {
+        /// Índice da sequência que contém a propriedade.
         sequence_index: usize,
+        /// Índice local do frame dentro da sequência.
         frame_index: usize,
+        /// Offset original relativo à área de propriedades.
         offset: u32,
+        /// Tamanho em bytes da propriedade exigida pelo tipo.
         property_size: usize,
+        /// Comprimento disponível da área de propriedades.
         available: usize,
     },
     /// Um índice solicitado está fora das sequências ou frames válidos.
     IndexOutOfRange {
+        /// Índice da sequência solicitado.
         sequence_index: usize,
+        /// Índice local do frame solicitado.
         frame_index: usize,
+        /// Quantidade total de sequências disponíveis.
         sequence_count: usize,
+        /// Quantidade de frames da sequência solicitada.
         frame_count: usize,
     },
     /// O tipo de propriedade da sequência não possui decodificador.
     UnsupportedAnimationType {
+        /// Índice da sequência que usa a propriedade desconhecida.
         sequence_index: usize,
+        /// Valor bruto do tipo de animação encontrado no arquivo.
         animation_type: u16,
     },
 }
@@ -359,21 +397,34 @@ impl NanrFrame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NanrFrameProperty {
     /// Seleção de célula sem transformação.
-    CellIndex { cell_index: u16 },
+    CellIndex {
+        /// Índice da célula selecionada no banco NCER.
+        cell_index: u16,
+    },
     /// Seleção de célula com deslocamento em pixels.
     Translation {
+        /// Índice da célula selecionada no banco NCER.
         cell_index: u16,
+        /// Deslocamento horizontal assinado em pixels.
         translate_x: i16,
+        /// Deslocamento vertical assinado em pixels.
         translate_y: i16,
+        /// Campo reservado preservado do arquivo.
         reserved: u16,
     },
     /// Seleção de célula com rotação, escala fixa e deslocamento.
     Affine {
+        /// Índice da célula selecionada no banco NCER.
         cell_index: u16,
+        /// Ângulo de rotação no intervalo de uma volta de 16 bits.
         rotation: u16,
+        /// Escala horizontal em ponto fixo 1.19.12.
         scale_x: i32,
+        /// Escala vertical em ponto fixo 1.19.12.
         scale_y: i32,
+        /// Deslocamento horizontal assinado em pixels.
         translate_x: i16,
+        /// Deslocamento vertical assinado em pixels.
         translate_y: i16,
     },
 }
