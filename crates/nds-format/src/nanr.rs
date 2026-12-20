@@ -959,7 +959,7 @@ mod tests {
         bytes[0..4].copy_from_slice(b"RGCN");
         assert!(matches!(
             NanrFile::parse(&bytes),
-            Err(NanrError::WrongResourceSignature(*b"RGCN"))
+            Err(NanrError::WrongResourceSignature(signature)) if signature == *b"RGCN"
         ));
         let bytes = synthetic_nanr();
         let nanr = NanrFile::parse(&bytes).unwrap();

@@ -878,7 +878,7 @@ mod tests {
         wrong_signature[0..4].copy_from_slice(b"RGCN");
         assert!(matches!(
             NcerFile::parse(&wrong_signature),
-            Err(NcerError::WrongResourceSignature(*b"RGCN"))
+            Err(NcerError::WrongResourceSignature(signature)) if signature == *b"RGCN"
         ));
 
         let mut invalid_bounds = sample_ncer(false);
