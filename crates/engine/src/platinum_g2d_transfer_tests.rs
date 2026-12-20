@@ -612,7 +612,6 @@ fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
     }
 }
 
-
 #[test]
 fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
     use arkeon_ds_services::os_arena_ffi::{
