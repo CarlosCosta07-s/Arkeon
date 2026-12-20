@@ -496,7 +496,7 @@ impl<'a> NanrFile<'a> {
                 entry_size: FRAME_SIZE,
                 available: payload.len(),
             })?;
-        for entry in payload[frame_range].chunks_exact(FRAME_SIZE) {
+        for entry in payload[frame_range].as_chunks::<FRAME_SIZE>().0 {
             frames.push(NanrFrame {
                 property_offset: read_u32_le(entry, 0),
                 duration_in_frames: read_u16_le(entry, 4),
@@ -516,7 +516,9 @@ impl<'a> NanrFile<'a> {
             })?;
 
         for (sequence_index, entry) in payload[sequence_range]
-            .chunks_exact(SEQUENCE_SIZE)
+            .as_chunks::<SEQUENCE_SIZE>()
+            .0
+            .iter()
             .enumerate()
         {
             let sequence_frame_count = usize::try_from(read_u32_le(entry, 0)).unwrap_or(usize::MAX);
