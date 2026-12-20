@@ -622,7 +622,6 @@ mod tests {
         ));
     }
 
-
     fn sample_ncer_for_one_cell() -> Vec<u8> {
         let file_header_size = 0x10_usize;
         let section_header_size = 0x08_usize;
