@@ -171,6 +171,12 @@ unsafe extern "C" {
         heap_id: i32,
     );
     fn RenderOam_Transfer();
+    fn RenderOam_InitSurface(
+        surface: *mut Surface,
+        view: *mut ViewRect,
+        surface_type: u32,
+        renderer: *mut Renderer,
+    );
     fn RenderOam_Free();
 }
 
@@ -685,6 +691,109 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
         attr0, [0xA5; 2],
         "linhas fora do intervalo mantêm o conteúdo"
     );
+
+    // Conecta as superfícies de renderer às callbacks dos managers OAM originais.
+    // As duas superfícies usam a mesma viewport DS e cada engine grava na sua
+    // própria área OAM/affine, por meio dos callbacks instalados por render_oam.c.
+    let mut renderer: Renderer = unsafe { core::mem::zeroed() };
+    let mut main_surface: Surface = unsafe { core::mem::zeroed() };
+    let mut sub_surface: Surface = unsafe { core::mem::zeroed() };
+    let mut view = ViewRect {
+        top_left: Vec3::default(),
+        size: Vec3 {
+            x: 256 * 0x1000,
+            y: 192 * 0x1000,
+            z: 0,
+        },
+    };
+    unsafe {
+        InitRenderer(&mut renderer, 5 * 0x1000);
+        RenderOam_InitSurface(&mut main_surface, &mut view, 1, &mut renderer);
+        RenderOam_InitSurface(&mut sub_surface, &mut view, 2, &mut renderer);
+    }
+    assert_eq!(renderer.num_targets, 2, "main e sub devem ser registradas");
+    assert_eq!(renderer.targets[0], &mut main_surface as *mut _);
+    assert_eq!(renderer.targets[1], &mut sub_surface as *mut _);
+    assert_eq!(main_surface.kind, 1);
+    assert_eq!(sub_surface.kind, 2);
+    assert!(!main_surface.oam_register.is_null());
+    assert!(!main_surface.affine_register.is_null());
+    assert!(!main_surface.culling.is_null());
+    assert!(!sub_surface.oam_register.is_null());
+    assert!(!sub_surface.affine_register.is_null());
+    assert!(!sub_surface.culling.is_null());
+
+    // Assinaturas correspondem a NNSG2dOamRegisterFunction e
+    // NNSG2dAffineRegisterFunction no shim NNS, com BOOL host de 32 bits.
+    type OamRegister = unsafe extern "C" fn(*const OamAttr, u16, i32) -> i32;
+    type AffineRegister = unsafe extern "C" fn(*const Mtx22) -> u16;
+    let main_oam_register: OamRegister =
+        unsafe { core::mem::transmute(main_surface.oam_register) };
+    let sub_oam_register: OamRegister =
+        unsafe { core::mem::transmute(sub_surface.oam_register) };
+    let main_affine_register: AffineRegister =
+        unsafe { core::mem::transmute(main_surface.affine_register) };
+    let sub_affine_register: AffineRegister =
+        unsafe { core::mem::transmute(sub_surface.affine_register) };
+
+    let matrix = Mtx22 {
+        m00: 0x1000,
+        m01: 0x0800,
+        m10: -0x0800,
+        m11: 0x2000,
+    };
+    let main_affine_index = unsafe { main_affine_register(&matrix) };
+    let sub_affine_index = unsafe { sub_affine_register(&matrix) };
+    assert_eq!((main_affine_index, sub_affine_index), (1, 0));
+
+    let main_oam = OamAttr {
+        attr0: 0x0100 | 10,
+        attr1: 0x0005,
+        attr2: 0x0030,
+        affine: 0,
+    };
+    let sub_oam = OamAttr {
+        attr0: 0x0100 | 20,
+        attr1: 0x0007,
+        attr2: 0x0040,
+        affine: 0,
+    };
+    assert_eq!(
+        unsafe { main_oam_register(&main_oam, main_affine_index, 0) },
+        1
+    );
+    assert_eq!(
+        unsafe { sub_oam_register(&sub_oam, sub_affine_index, 0) },
+        1
+    );
+    unsafe { RenderOam_Transfer() };
+
+    let mut main_row = [0_u8; 6];
+    let mut sub_row = [0_u8; 6];
+    read_guest(MAIN_OAM + 4 * 8, &mut main_row);
+    read_guest(SUB_OAM, &mut sub_row);
+    assert_eq!(u16::from_le_bytes([main_row[0], main_row[1]]), 0x010A);
+    assert_eq!(
+        u16::from_le_bytes([main_row[2], main_row[3]]),
+        0x0005 | (1 << 9),
+        "a callback da superfície principal deve usar o affine reservado no main"
+    );
+    assert_eq!(u16::from_le_bytes([main_row[4], main_row[5]]), 0x0030);
+    assert_eq!(u16::from_le_bytes([sub_row[0], sub_row[1]]), 0x0114);
+    assert_eq!(
+        u16::from_le_bytes([sub_row[2], sub_row[3]]),
+        0x0007,
+        "a callback da superfície secundária deve usar o affine reservado no sub"
+    );
+    assert_eq!(u16::from_le_bytes([sub_row[4], sub_row[5]]), 0x0040);
+
+    let mut affine_word = [0_u8; 2];
+    for (index, expected) in [0x0100_u16, 0x0080, 0xFF80, 0x0200].into_iter().enumerate() {
+        read_guest(MAIN_OAM + (4 + index as u32) * 8 + 6, &mut affine_word);
+        assert_eq!(u16::from_le_bytes(affine_word), expected, "main affine");
+        read_guest(SUB_OAM + (index as u32) * 8 + 6, &mut affine_word);
+        assert_eq!(u16::from_le_bytes(affine_word), expected, "sub affine");
+    }
 
     // RenderOam_Free chama os providers Utility_Clear2D* por ABI; cada um limpa 1 KiB.
     unsafe { RenderOam_Free() };
