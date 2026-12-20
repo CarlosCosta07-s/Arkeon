@@ -1278,3 +1278,16 @@ Limite: o SendDL atual é síncrono por CPU e recebe ponteiro host válido. Não
 - [ ] Prosseguir para a fatia de `sprite.c`: dados de células/animadores NCER/NANR, composição do estado do renderer e desenho OAM, sem marcar animações como prontas até testes end-to-end.
 
 Limite: esta etapa fornece o ciclo de vida OAM e a limpeza, não desenha sprites. `RenderOam_Free` é exercitado, mas não há ainda renderer de células/sprites nem primeiro boot visual.
+
+
+## Subetapa 1.73 - parser seguro de animacoes NANR (20/12/2026)
+
+- [x] Adicionar NanrFile sobre o conteiner Nitro zero-copy existente: assinatura RNAN e secao KNBA.
+- [x] Validar offsets relativos do ABNK, tabelas de sequencias/frames, faixas de frames e alinhamento/tamanho das propriedades.
+- [x] Decodificar os tres tipos de propriedade descritos para ABNK: indice de celula, translacao e transformacao afim.
+- [x] Preservar enums desconhecidos, o campo reservado por frame e os dois campos desconhecidos do cabecalho; falhar somente quando uma operacao exigir uma interpretacao nao suportada.
+- [ ] Confirmar CI Linux/Windows e Clippy para o novo parser.
+- [ ] Construir o controlador temporal NANR (duracao, avanco, stop/loop/ping-pong) e depois ligar o estado resultante a NCER.
+- [ ] Implementar NCER/CEBK e so entao desenhar celulas sobre os callbacks OAM; multicelulas NMCR permanecem depois dessa etapa.
+
+Limite: o incremento le e valida o formato de animacao; nao executa animacoes, nao atualiza OAM por frame e nao rasteriza sprites.

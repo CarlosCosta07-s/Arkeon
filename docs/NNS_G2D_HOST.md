@@ -69,3 +69,12 @@ gerenciados, a limpeza integral e o retorno da alocação do manager.
 - Código upstream: `render_oam.c` segue compilado sem alterações; não foi copiado o `sprite.c` de pret.
 - Teste `original_render_oam_lifecycle_transfers_and_clears_both_engines` executa Init/Transfer/Free originais com dados sintéticos: verifica os intervalos gerenciados, preserva conteúdo fora deles antes do Free, confere todos os halfwords dos dois bancos OAM após a limpeza e exige que o heap retorne ao tamanho inicial.
 - Limite: isso fecha o ciclo de manager/limpeza, não o renderer de sprites. Animação NCER/NANR/NMCR, desenho de células, multicélulas, matriz/flags de sprite e a ligação da cena de título ainda não estão implementados.
+
+
+## 9. Incremento 4: leitor de animacao NANR (20/12/2026)
+
+O crate arkeon-cartridge agora expoe NanrFile, parser de RNAN/KNBA, e tipos para sequencias, frames e propriedades. A implementacao e zero-copy para o payload: valida offsets relativos ao ABNK, limites de tabelas, faixa de frames e alinhamento das propriedades antes de permitir a leitura tipada. Os tipos de animacao suportados sao indice de celula, translacao e transformacao afim; valores de enum nao reconhecidos sao preservados como Other e nao sao convertidos silenciosamente.
+
+Os testes sinteticos cobrem os tres formatos, duracao/metadata, enums desconhecidos, indices fora do limite e offsets/propriedades malformados. A referencia de formato usada para este incremento e a secao ABNK do NANR; os campos desconhecidos continuam explicitos e sem semantica assumida.
+
+Limite: este parser nao implementa ainda o relogio/controlador de animacao, nem desenha as celulas referenciadas. O proximo bloco e o controlador temporal, seguido do parser NCER/CEBK e da emissao OAM.

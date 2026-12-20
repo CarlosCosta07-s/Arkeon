@@ -14,6 +14,7 @@ mod message_bank;
 mod module_params;
 mod narc;
 mod ncgr;
+mod nanr;
 mod nclr;
 mod nitro_resource;
 mod nitrofs;
@@ -70,6 +71,10 @@ pub use module_params::{
 };
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
+pub use nanr::{
+    NanrAnimationType, NanrCellType, NanrError, NanrFile, NanrFrame, NanrFrameProperty,
+    NanrLoopMode, NanrSequence,
+};
 pub use nclr::{
     NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,
 };
