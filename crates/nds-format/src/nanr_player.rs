@@ -66,15 +66,16 @@ impl Display for NanrPlayerError {
                 "sequência NANR {sequence_index} fora do limite de {sequence_count}"
             ),
             Self::EmptySequence { sequence_index } => {
-                write!(formatter, "sequência NANR {sequence_index} não contém frames")
+                write!(
+                    formatter,
+                    "sequência NANR {sequence_index} não contém frames"
+                )
             }
             Self::ZeroDurationSequence { sequence_index } => write!(
                 formatter,
                 "sequência NANR {sequence_index} não tem duração positiva"
             ),
-            Self::ElapsedTimeOverflow => {
-                formatter.write_str("contador de tempo NANR excedeu u64")
-            }
+            Self::ElapsedTimeOverflow => formatter.write_str("contador de tempo NANR excedeu u64"),
             Self::Nanr(error) => write!(formatter, "erro no banco NANR: {error}"),
         }
     }
@@ -192,13 +193,8 @@ impl<'bank, 'data> NanrPlayer<'bank, 'data> {
         match sequence.loop_mode() {
             NanrLoopMode::ForwardLoop => {
                 let tick = self.elapsed_ticks % self.forward_duration;
-                let frame_index = locate_forward(
-                    self.bank,
-                    self.sequence_index,
-                    0,
-                    frame_count,
-                    tick,
-                )?;
+                let frame_index =
+                    locate_forward(self.bank, self.sequence_index, 0, frame_count, tick)?;
                 Ok(NanrPlaybackPosition {
                     frame_index,
                     direction: NanrPlaybackDirection::Forward,
@@ -215,13 +211,8 @@ impl<'bank, 'data> NanrPlayer<'bank, 'data> {
                 }
                 let tick = self.elapsed_ticks % self.cycle_duration;
                 if tick < self.forward_duration {
-                    let frame_index = locate_forward(
-                        self.bank,
-                        self.sequence_index,
-                        0,
-                        frame_count,
-                        tick,
-                    )?;
+                    let frame_index =
+                        locate_forward(self.bank, self.sequence_index, 0, frame_count, tick)?;
                     Ok(NanrPlaybackPosition {
                         frame_index,
                         direction: NanrPlaybackDirection::Forward,
@@ -307,9 +298,7 @@ impl<'bank, 'data> NanrPlayer<'bank, 'data> {
     /// Frame correspondente à posição atual.
     pub fn current_frame(&self) -> Result<&NanrFrame, NanrPlayerError> {
         let position = self.position()?;
-        Ok(self
-            .bank
-            .frame(self.sequence_index, position.frame_index)?)
+        Ok(self.bank.frame(self.sequence_index, position.frame_index)?)
     }
 
     /// Propriedade tipada correspondente à posição atual.
@@ -327,7 +316,8 @@ fn frame_duration(
     frame_index: usize,
 ) -> Result<u64, NanrPlayerError> {
     Ok(u64::from(
-        bank.frame(sequence_index, frame_index)?.duration_in_frames(),
+        bank.frame(sequence_index, frame_index)?
+            .duration_in_frames(),
     ))
 }
 
@@ -381,9 +371,7 @@ fn locate_reverse(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        NanrPlaybackDirection, NanrPlayer, NanrPlayerError,
-    };
+    use super::{NanrPlaybackDirection, NanrPlayer, NanrPlayerError};
 
     const FILE_HEADER_SIZE: usize = 0x10;
     const SECTION_HEADER_SIZE: usize = 0x08;
@@ -437,7 +425,11 @@ mod tests {
             write_u32(&mut bytes, frame, (index * 2) as u32);
             write_u16(&mut bytes, frame + 4, duration);
             write_u16(&mut bytes, frame + 6, 0xBEEF);
-            write_u16(&mut bytes, bank + properties_offset + index * 2, index as u16);
+            write_u16(
+                &mut bytes,
+                bank + properties_offset + index * 2,
+                index as u16,
+            );
         }
         bytes
     }
@@ -511,7 +503,10 @@ mod tests {
         ] {
             player.seek(tick);
             let position = player.position().unwrap();
-            assert_eq!((position.frame_index, position.direction), (frame, direction));
+            assert_eq!(
+                (position.frame_index, position.direction),
+                (frame, direction)
+            );
             assert!(!position.completed);
         }
     }
@@ -538,9 +533,6 @@ mod tests {
         let bank = crate::NanrFile::parse(&bytes).unwrap();
         let mut player = NanrPlayer::new(&bank, 0).unwrap();
         player.seek(u64::MAX);
-        assert_eq!(
-            player.advance(1),
-            Err(NanrPlayerError::ElapsedTimeOverflow)
-        );
+        assert_eq!(player.advance(1), Err(NanrPlayerError::ElapsedTimeOverflow));
     }
 }
