@@ -288,7 +288,7 @@ fn translate_obj_render_result(
         let destination_y = i64::try_from(source_y)
             .map_err(|_| NcerObjRenderError::OutputSizeOverflow)?
             + i64::from(translate_y);
-        if destination_y < 0 || destination_y >= height_i64 {
+        if !(0..height_i64).contains(&destination_y) {
             continue;
         }
         let destination_y =
@@ -298,7 +298,7 @@ fn translate_obj_render_result(
             let destination_x = i64::try_from(source_x)
                 .map_err(|_| NcerObjRenderError::OutputSizeOverflow)?
                 + i64::from(translate_x);
-            if destination_x < 0 || destination_x >= width_i64 {
+            if !(0..width_i64).contains(&destination_x) {
                 continue;
             }
             let destination_x = usize::try_from(destination_x)
