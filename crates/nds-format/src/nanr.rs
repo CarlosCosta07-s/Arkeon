@@ -170,7 +170,10 @@ pub enum NanrError {
         frame_count: usize,
     },
     /// O tipo de propriedade da sequência não possui decodificador.
-    UnsupportedAnimationType { sequence_index: usize, animation_type: u16 },
+    UnsupportedAnimationType {
+        sequence_index: usize,
+        animation_type: u16,
+    },
 }
 
 impl Display for NanrError {
@@ -185,40 +188,81 @@ impl Display for NanrError {
             Self::MissingAnimationBankSection => {
                 formatter.write_str("seção KNBA (Animation Bank) ausente")
             }
-            Self::TruncatedAnimationBankHeader { available, required } => write!(
+            Self::TruncatedAnimationBankHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho KNBA truncado: {available} bytes disponíveis, {required} necessários"
             ),
-            Self::InvalidTableOffset { table, offset, minimum, available } => write!(
+            Self::InvalidTableOffset {
+                table,
+                offset,
+                minimum,
+                available,
+            } => write!(
                 formatter,
                 "offset da tabela NANR {table} inválido: {offset:#x}, mínimo {minimum:#x}, payload {available:#x}"
             ),
-            Self::TableOutOfBounds { table, offset, count, entry_size, available } => write!(
+            Self::TableOutOfBounds {
+                table,
+                offset,
+                count,
+                entry_size,
+                available,
+            } => write!(
                 formatter,
                 "tabela NANR {table} fora da seção: offset {offset:#x}, {count} entradas de {entry_size} bytes, payload {available:#x}"
             ),
-            Self::UnalignedSequenceFrameOffset { sequence_index, offset } => write!(
+            Self::UnalignedSequenceFrameOffset {
+                sequence_index,
+                offset,
+            } => write!(
                 formatter,
                 "offset de frames {offset:#x} desalinhado na sequência NANR {sequence_index}"
             ),
-            Self::SequenceFrameRangeOutOfBounds { sequence_index, first_frame, frame_count, total_frames } => write!(
+            Self::SequenceFrameRangeOutOfBounds {
+                sequence_index,
+                first_frame,
+                frame_count,
+                total_frames,
+            } => write!(
                 formatter,
                 "sequência NANR {sequence_index} usa frames {first_frame}..{} de uma tabela com {total_frames}",
                 (*first_frame).saturating_add(*frame_count)
             ),
-            Self::MisalignedFrameProperty { sequence_index, frame_index, offset, alignment } => write!(
+            Self::MisalignedFrameProperty {
+                sequence_index,
+                frame_index,
+                offset,
+                alignment,
+            } => write!(
                 formatter,
                 "propriedade NANR {sequence_index}:{frame_index} em {offset:#x} exige alinhamento de {alignment} bytes"
             ),
-            Self::FramePropertyOutOfBounds { sequence_index, frame_index, offset, property_size, available } => write!(
+            Self::FramePropertyOutOfBounds {
+                sequence_index,
+                frame_index,
+                offset,
+                property_size,
+                available,
+            } => write!(
                 formatter,
                 "propriedade NANR {sequence_index}:{frame_index} em {offset:#x} com {property_size} bytes excede {available} bytes"
             ),
-            Self::IndexOutOfRange { sequence_index, frame_index, sequence_count, frame_count } => write!(
+            Self::IndexOutOfRange {
+                sequence_index,
+                frame_index,
+                sequence_count,
+                frame_count,
+            } => write!(
                 formatter,
                 "índice NANR fora do limite: sequência {sequence_index}/{sequence_count}, frame {frame_index}/{frame_count}"
             ),
-            Self::UnsupportedAnimationType { sequence_index, animation_type } => write!(
+            Self::UnsupportedAnimationType {
+                sequence_index,
+                animation_type,
+            } => write!(
                 formatter,
                 "tipo de animação NANR {animation_type} não suportado na sequência {sequence_index}"
             ),
@@ -375,24 +419,32 @@ impl<'a> NanrFile<'a> {
         let unknown1 = read_u32_le(payload, 20);
 
         let sequence_range = checked_table_range(
-            payload, "sequences", sequence_offset, sequence_count, SEQUENCE_SIZE,
+            payload,
+            "sequences",
+            sequence_offset,
+            sequence_count,
+            SEQUENCE_SIZE,
         )?;
-        let frame_range = checked_table_range(
-            payload, "frames", frame_offset, frame_count, FRAME_SIZE,
-        )?;
+        let frame_range =
+            checked_table_range(payload, "frames", frame_offset, frame_count, FRAME_SIZE)?;
         let property_start = checked_payload_offset(
-            payload, "frame properties", properties_offset, ANIMATION_BANK_HEADER_SIZE,
+            payload,
+            "frame properties",
+            properties_offset,
+            ANIMATION_BANK_HEADER_SIZE,
         )?;
         let frame_properties = &payload[property_start..];
 
         let mut frames = Vec::new();
-        frames.try_reserve_exact(frame_count).map_err(|_| NanrError::TableOutOfBounds {
-            table: "frames allocation",
-            offset: frame_offset,
-            count: frame_count,
-            entry_size: FRAME_SIZE,
-            available: payload.len(),
-        })?;
+        frames
+            .try_reserve_exact(frame_count)
+            .map_err(|_| NanrError::TableOutOfBounds {
+                table: "frames allocation",
+                offset: frame_offset,
+                count: frame_count,
+                entry_size: FRAME_SIZE,
+                available: payload.len(),
+            })?;
         for entry in payload[frame_range].chunks_exact(FRAME_SIZE) {
             frames.push(NanrFrame {
                 property_offset: read_u32_le(entry, 0),
@@ -402,20 +454,21 @@ impl<'a> NanrFile<'a> {
         }
 
         let mut sequences = Vec::new();
-        sequences.try_reserve_exact(sequence_count).map_err(|_| NanrError::TableOutOfBounds {
-            table: "sequences allocation",
-            offset: sequence_offset,
-            count: sequence_count,
-            entry_size: SEQUENCE_SIZE,
-            available: payload.len(),
-        })?;
+        sequences
+            .try_reserve_exact(sequence_count)
+            .map_err(|_| NanrError::TableOutOfBounds {
+                table: "sequences allocation",
+                offset: sequence_offset,
+                count: sequence_count,
+                entry_size: SEQUENCE_SIZE,
+                available: payload.len(),
+            })?;
 
         for (sequence_index, entry) in payload[sequence_range]
             .chunks_exact(SEQUENCE_SIZE)
             .enumerate()
         {
-            let sequence_frame_count = usize::try_from(read_u32_le(entry, 0))
-                .unwrap_or(usize::MAX);
+            let sequence_frame_count = usize::try_from(read_u32_le(entry, 0)).unwrap_or(usize::MAX);
             let animation_type_raw = read_u16_le(entry, 4);
             let cell_type_raw = read_u16_le(entry, 6);
             let loop_mode_raw = read_u32_le(entry, 8);
@@ -430,13 +483,17 @@ impl<'a> NanrFile<'a> {
             let first_frame = (sequence_frames_offset as usize) / FRAME_SIZE;
             let end_frame = first_frame.checked_add(sequence_frame_count).ok_or(
                 NanrError::SequenceFrameRangeOutOfBounds {
-                    sequence_index, first_frame, frame_count: sequence_frame_count,
+                    sequence_index,
+                    first_frame,
+                    frame_count: sequence_frame_count,
                     total_frames: frames.len(),
                 },
             )?;
             if end_frame > frames.len() {
                 return Err(NanrError::SequenceFrameRangeOutOfBounds {
-                    sequence_index, first_frame, frame_count: sequence_frame_count,
+                    sequence_index,
+                    first_frame,
+                    frame_count: sequence_frame_count,
                     total_frames: frames.len(),
                 });
             }
@@ -462,26 +519,33 @@ impl<'a> NanrFile<'a> {
 
             if let Some(property_size) = animation_type.property_size() {
                 let alignment = animation_type.required_alignment();
-                for (local_frame_index, frame) in frames[first_frame..end_frame].iter().enumerate() {
-                    let property_offset = usize::try_from(frame.property_offset)
-                        .unwrap_or(usize::MAX);
+                for (local_frame_index, frame) in frames[first_frame..end_frame].iter().enumerate()
+                {
+                    let property_offset =
+                        usize::try_from(frame.property_offset).unwrap_or(usize::MAX);
                     if !property_offset.is_multiple_of(alignment) {
                         return Err(NanrError::MisalignedFrameProperty {
-                            sequence_index, frame_index: local_frame_index,
-                            offset: frame.property_offset, alignment,
+                            sequence_index,
+                            frame_index: local_frame_index,
+                            offset: frame.property_offset,
+                            alignment,
                         });
                     }
                     let property_end = property_offset.checked_add(property_size).ok_or(
                         NanrError::FramePropertyOutOfBounds {
-                            sequence_index, frame_index: local_frame_index,
-                            offset: frame.property_offset, property_size,
+                            sequence_index,
+                            frame_index: local_frame_index,
+                            offset: frame.property_offset,
+                            property_size,
                             available: frame_properties.len(),
                         },
                     )?;
                     if property_end > frame_properties.len() {
                         return Err(NanrError::FramePropertyOutOfBounds {
-                            sequence_index, frame_index: local_frame_index,
-                            offset: frame.property_offset, property_size,
+                            sequence_index,
+                            frame_index: local_frame_index,
+                            offset: frame.property_offset,
+                            property_size,
                             available: frame_properties.len(),
                         });
                     }
@@ -532,15 +596,24 @@ impl<'a> NanrFile<'a> {
     }
 
     /// Retorna um frame da sequência sem decodificar a propriedade.
-    pub fn frame(&self, sequence_index: usize, frame_index: usize) -> Result<&NanrFrame, NanrError> {
+    pub fn frame(
+        &self,
+        sequence_index: usize,
+        frame_index: usize,
+    ) -> Result<&NanrFrame, NanrError> {
         let Some(sequence) = self.sequences.get(sequence_index) else {
             return Err(NanrError::IndexOutOfRange {
-                sequence_index, frame_index, sequence_count: self.sequences.len(), frame_count: 0,
+                sequence_index,
+                frame_index,
+                sequence_count: self.sequences.len(),
+                frame_count: 0,
             });
         };
         if frame_index >= sequence.frame_count {
             return Err(NanrError::IndexOutOfRange {
-                sequence_index, frame_index, sequence_count: self.sequences.len(),
+                sequence_index,
+                frame_index,
+                sequence_count: self.sequences.len(),
                 frame_count: sequence.frame_count,
             });
         }
@@ -550,7 +623,9 @@ impl<'a> NanrFile<'a> {
 
     /// Decodifica as propriedades tipadas de um frame.
     pub fn frame_property(
-        &self, sequence_index: usize, frame_index: usize,
+        &self,
+        sequence_index: usize,
+        frame_index: usize,
     ) -> Result<NanrFrameProperty, NanrError> {
         let frame = self.frame(sequence_index, frame_index)?;
         let sequence = self.sequences[sequence_index];
@@ -573,41 +648,66 @@ impl<'a> NanrFile<'a> {
                 translate_x: read_i16_le(self.frame_properties, offset + 12),
                 translate_y: read_i16_le(self.frame_properties, offset + 14),
             }),
-            NanrAnimationType::Other(animation_type) => Err(
-                NanrError::UnsupportedAnimationType { sequence_index, animation_type }
-            ),
+            NanrAnimationType::Other(animation_type) => Err(NanrError::UnsupportedAnimationType {
+                sequence_index,
+                animation_type,
+            }),
         }
     }
 }
 
 fn checked_payload_offset(
-    payload: &[u8], table: &'static str, offset: u32, minimum: usize,
+    payload: &[u8],
+    table: &'static str,
+    offset: u32,
+    minimum: usize,
 ) -> Result<usize, NanrError> {
     let offset_usize = usize::try_from(offset).unwrap_or(usize::MAX);
     if offset_usize < minimum || offset_usize > payload.len() {
         return Err(NanrError::InvalidTableOffset {
-            table, offset, minimum, available: payload.len(),
+            table,
+            offset,
+            minimum,
+            available: payload.len(),
         });
     }
     Ok(offset_usize)
 }
 
 fn checked_table_range(
-    payload: &[u8], table: &'static str, offset: u32, count: usize, entry_size: usize,
+    payload: &[u8],
+    table: &'static str,
+    offset: u32,
+    count: usize,
+    entry_size: usize,
 ) -> Result<std::ops::Range<usize>, NanrError> {
     if count == 0 {
         return Ok(0..0);
     }
     let start = checked_payload_offset(payload, table, offset, ANIMATION_BANK_HEADER_SIZE)?;
-    let size = count.checked_mul(entry_size).ok_or(NanrError::TableOutOfBounds {
-        table, offset, count, entry_size, available: payload.len(),
-    })?;
+    let size = count
+        .checked_mul(entry_size)
+        .ok_or(NanrError::TableOutOfBounds {
+            table,
+            offset,
+            count,
+            entry_size,
+            available: payload.len(),
+        })?;
     let end = start.checked_add(size).ok_or(NanrError::TableOutOfBounds {
-        table, offset, count, entry_size, available: payload.len(),
+        table,
+        offset,
+        count,
+        entry_size,
+        available: payload.len(),
     })?;
     if end > payload.len() {
         return Err(NanrError::TableOutOfBounds {
-            table, offset, count, entry_size, available: payload.len(),
+            table,
+            offset,
+            count,
+            entry_size,
+            available: payload.len(),
         });
     }
     Ok(start..end)
@@ -620,10 +720,20 @@ fn read_i16_le(input: &[u8], offset: usize) -> i16 {
     i16::from_le_bytes([input[offset], input[offset + 1]])
 }
 fn read_u32_le(input: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([input[offset], input[offset + 1], input[offset + 2], input[offset + 3]])
+    u32::from_le_bytes([
+        input[offset],
+        input[offset + 1],
+        input[offset + 2],
+        input[offset + 3],
+    ])
 }
 fn read_i32_le(input: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes([input[offset], input[offset + 1], input[offset + 2], input[offset + 3]])
+    i32::from_le_bytes([
+        input[offset],
+        input[offset + 1],
+        input[offset + 2],
+        input[offset + 3],
+    ])
 }
 
 #[cfg(test)]
@@ -746,7 +856,10 @@ mod tests {
         assert_eq!(cell.cell_type(), NanrCellType::Cell);
         assert_eq!(cell.loop_mode(), NanrLoopMode::ForwardOnce);
         assert_eq!(cell.frame_count(), 1);
-        assert_eq!(nanr.frame_property(0, 0), Ok(NanrFrameProperty::CellIndex { cell_index: 7 }));
+        assert_eq!(
+            nanr.frame_property(0, 0),
+            Ok(NanrFrameProperty::CellIndex { cell_index: 7 })
+        );
 
         let translation = nanr.sequences()[1];
         assert_eq!(translation.animation_type(), NanrAnimationType::Translation);
@@ -754,7 +867,10 @@ mod tests {
         assert_eq!(
             nanr.frame_property(1, 0),
             Ok(NanrFrameProperty::Translation {
-                cell_index: 11, reserved: 0, translate_x: -3, translate_y: 5,
+                cell_index: 11,
+                reserved: 0,
+                translate_x: -3,
+                translate_y: 5,
             })
         );
 
@@ -765,8 +881,12 @@ mod tests {
         assert_eq!(
             nanr.frame_property(2, 0),
             Ok(NanrFrameProperty::Affine {
-                cell_index: 13, rotation: 0x4000, scale_x: 0x1000, scale_y: 0x0800,
-                translate_x: 2, translate_y: -2,
+                cell_index: 13,
+                rotation: 0x4000,
+                scale_x: 0x1000,
+                scale_y: 0x0800,
+                translate_x: 2,
+                translate_y: -2,
             })
         );
         assert_eq!(nanr.frame(2, 0).unwrap().duration_in_frames(), 6);
@@ -781,7 +901,10 @@ mod tests {
         write_u32(&mut bytes, sequence2 + 12, (FRAME_SIZE * 3) as u32);
         assert!(matches!(
             NanrFile::parse(&bytes),
-            Err(NanrError::SequenceFrameRangeOutOfBounds { sequence_index: 2, .. })
+            Err(NanrError::SequenceFrameRangeOutOfBounds {
+                sequence_index: 2,
+                ..
+            })
         ));
     }
 
@@ -793,14 +916,20 @@ mod tests {
         write_u32(&mut misaligned, frame2, 13);
         assert!(matches!(
             NanrFile::parse(&misaligned),
-            Err(NanrError::MisalignedFrameProperty { sequence_index: 2, .. })
+            Err(NanrError::MisalignedFrameProperty {
+                sequence_index: 2,
+                ..
+            })
         ));
 
         let mut out_of_bounds = synthetic_nanr();
         write_u32(&mut out_of_bounds, frame2, 0xFFFF_FFF0);
         assert!(matches!(
             NanrFile::parse(&out_of_bounds),
-            Err(NanrError::FramePropertyOutOfBounds { sequence_index: 2, .. })
+            Err(NanrError::FramePropertyOutOfBounds {
+                sequence_index: 2,
+                ..
+            })
         ));
     }
 
@@ -811,10 +940,16 @@ mod tests {
         let sequence2 = bank_start + BANK_HEADER_SIZE + SEQUENCE_SIZE * 2;
         write_u16(&mut bytes, sequence2 + 4, 0x7777);
         let nanr = NanrFile::parse(&bytes).expect("tipos desconhecidos são preservados");
-        assert_eq!(nanr.sequences()[2].animation_type(), NanrAnimationType::Other(0x7777));
+        assert_eq!(
+            nanr.sequences()[2].animation_type(),
+            NanrAnimationType::Other(0x7777)
+        );
         assert!(matches!(
             nanr.frame_property(2, 0),
-            Err(NanrError::UnsupportedAnimationType { sequence_index: 2, animation_type: 0x7777 })
+            Err(NanrError::UnsupportedAnimationType {
+                sequence_index: 2,
+                animation_type: 0x7777
+            })
         ));
     }
 
@@ -830,7 +965,11 @@ mod tests {
         let nanr = NanrFile::parse(&bytes).unwrap();
         assert!(matches!(
             nanr.frame_property(99, 0),
-            Err(NanrError::IndexOutOfRange { sequence_index: 99, sequence_count: 3, .. })
+            Err(NanrError::IndexOutOfRange {
+                sequence_index: 99,
+                sequence_count: 3,
+                ..
+            })
         ));
     }
 }

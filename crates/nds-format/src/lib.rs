@@ -12,9 +12,9 @@ mod compression;
 mod huffman;
 mod message_bank;
 mod module_params;
+mod nanr;
 mod narc;
 mod ncgr;
-mod nanr;
 mod nclr;
 mod nitro_resource;
 mod nitrofs;
@@ -69,12 +69,12 @@ pub use module_params::{
     PlatinumSdkTsDtcMemoryLayoutError, PlatinumSdkTsMainArenaLayout,
     PlatinumSdkTsMainMemoryBackingError,
 };
-pub use narc::{NarcArchive, NarcError, NarcPackError};
-pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nanr::{
     NanrAnimationType, NanrCellType, NanrError, NanrFile, NanrFrame, NanrFrameProperty,
     NanrLoopMode, NanrSequence,
 };
+pub use narc::{NarcArchive, NarcError, NarcPackError};
+pub use ncgr::{NcgrError, NcgrFile, NcgrPixelFormat, NcgrTileDimensions};
 pub use nclr::{
     NclrColor, NclrError, NclrFile, NclrLengthFieldMeaning, NclrPalette, NclrPaletteLayout,
 };
