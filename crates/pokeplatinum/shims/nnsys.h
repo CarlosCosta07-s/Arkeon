@@ -54,8 +54,8 @@ typedef struct NNSG2dImagePaletteProxy {
 /* Character (tile) data. W and H are in tiles; mappingType is a GXOBJVRamModeChar. */
 typedef struct NNSG2dCharacterData {
     uint32_t pixelFmt;
-    int16_t H;
-    int16_t W;
+    uint16_t H;
+    uint16_t W;
     uint32_t mappingType;
     uint32_t characterFmt;
     uint32_t szByte;
