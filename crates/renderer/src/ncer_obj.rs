@@ -79,9 +79,8 @@ impl Display for NcerObjRenderError {
             Self::NanrCellResolve(error) => {
                 write!(formatter, "falha ao resolver o frame NANR: {error}")
             }
-            Self::ZeroAffineScale => formatter.write_str(
-                "a transformação afim NANR possui escala horizontal ou vertical nula",
-            ),
+            Self::ZeroAffineScale => formatter
+                .write_str("a transformação afim NANR possui escala horizontal ou vertical nula"),
             Self::OutputSizeOverflow => {
                 formatter.write_str("tamanho do frame animado excede o limite host")
             }
