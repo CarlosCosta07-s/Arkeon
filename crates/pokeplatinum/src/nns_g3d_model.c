@@ -1593,6 +1593,121 @@ static int nns_fx_mul_checked(fx32 left, fx32 right, fx32 *output)
     return 1;
 }
 
+#define ARKEON_NNS_BTA_SAMPLE_SCALE_ONE (1u << 0)
+#define ARKEON_NNS_BTA_SAMPLE_ROTATION_ZERO (1u << 1)
+#define ARKEON_NNS_BTA_SAMPLE_TRANSLATION_ZERO (1u << 2)
+#define ARKEON_NNS_MATFLAG_SCALE_ONE 0x0002u
+#define ARKEON_NNS_MATFLAG_ROTATION_ZERO 0x0004u
+#define ARKEON_NNS_MATFLAG_TRANSLATION_ZERO 0x0008u
+
+/*
+ * Nitro's BTA evaluator preserves the NSBMD material SRT component when the
+ * corresponding animated channel is identity. effectData stores only the
+ * non-identity components in scale, rotation, translation order.
+ */
+static int nns_merge_bta_material_srt(
+    const NNSG3dResMatData *material,
+    ArkeonNnsBtaTexSrtSample *sample)
+{
+    const u8 *effect_data;
+    u32 offset = 0u;
+    u32 required_size = (u32)offsetof(NNSG3dResMatData, effectData);
+
+    if (material == NULL || sample == NULL || material->size < required_size) {
+        return 0;
+    }
+
+    if ((material->flag & ARKEON_NNS_MATFLAG_SCALE_ONE) == 0u) {
+        if (required_size > UINT32_MAX - 8u) return 0;
+        required_size += 8u;
+    }
+    if ((material->flag & ARKEON_NNS_MATFLAG_ROTATION_ZERO) == 0u) {
+        if (required_size > UINT32_MAX - 8u) return 0;
+        required_size += 8u;
+    }
+    if ((material->flag & ARKEON_NNS_MATFLAG_TRANSLATION_ZERO) == 0u) {
+        if (required_size > UINT32_MAX - 8u) return 0;
+        required_size += 8u;
+    }
+    if (required_size > material->size) {
+        return 0;
+    }
+
+    effect_data = (const u8 *)material + offsetof(NNSG3dResMatData, effectData);
+
+    if ((material->flag & ARKEON_NNS_MATFLAG_SCALE_ONE) == 0u) {
+        if ((sample->flags & ARKEON_NNS_BTA_SAMPLE_SCALE_ONE) != 0u) {
+            sample->scale_s = (s32)read_nitro_u32(effect_data + offset);
+            sample->scale_t = (s32)read_nitro_u32(effect_data + offset + 4u);
+        }
+        offset += 8u;
+    }
+
+    if ((material->flag & ARKEON_NNS_MATFLAG_ROTATION_ZERO) == 0u) {
+        if ((sample->flags & ARKEON_NNS_BTA_SAMPLE_ROTATION_ZERO) != 0u) {
+            sample->sin_r = (s32)read_nitro_u32(effect_data + offset);
+            sample->cos_r = (s32)read_nitro_u32(effect_data + offset + 4u);
+        }
+        offset += 8u;
+    }
+
+    if ((material->flag & ARKEON_NNS_MATFLAG_TRANSLATION_ZERO) == 0u
+        && (sample->flags & ARKEON_NNS_BTA_SAMPLE_TRANSLATION_ZERO) != 0u) {
+        sample->trans_s = (s32)read_nitro_u32(effect_data + offset);
+        sample->trans_t = (s32)read_nitro_u32(effect_data + offset + 4u);
+    }
+
+    return 1;
+}
+
+static int nns_bta_material_srt_merge_probe(void)
+{
+    union {
+        u32 alignment[32];
+        u8 bytes[128];
+    } storage = { { 0 } };
+    NNSG3dResMatData *material = (NNSG3dResMatData *)storage.bytes;
+    ArkeonNnsBtaTexSrtSample sample = {
+        ARKEON_NNS_FX32_ONE, ARKEON_NNS_FX32_ONE,
+        0, ARKEON_NNS_FX32_ONE, 0, 0,
+        ARKEON_NNS_BTA_SAMPLE_SCALE_ONE
+            | ARKEON_NNS_BTA_SAMPLE_ROTATION_ZERO
+            | ARKEON_NNS_BTA_SAMPLE_TRANSLATION_ZERO
+    };
+    u32 *effect_data = (u32 *)(storage.bytes
+        + offsetof(NNSG3dResMatData, effectData));
+
+    material->size = (u16)(offsetof(NNSG3dResMatData, effectData) + 24u);
+    material->flag = 0u;
+    effect_data[0] = 8192u;
+    effect_data[1] = 2048u;
+    effect_data[2] = 1024u;
+    effect_data[3] = 3072u;
+    effect_data[4] = 1536u;
+    effect_data[5] = (u32)-512;
+
+    if (!nns_merge_bta_material_srt(material, &sample)
+        || sample.scale_s != 8192 || sample.scale_t != 2048
+        || sample.sin_r != 1024 || sample.cos_r != 3072
+        || sample.trans_s != 1536 || sample.trans_t != -512) {
+        return 1;
+    }
+
+    material->flag = ARKEON_NNS_MATFLAG_SCALE_ONE
+        | ARKEON_NNS_MATFLAG_TRANSLATION_ZERO;
+    material->size = (u16)(offsetof(NNSG3dResMatData, effectData) + 8u);
+    sample.scale_s = ARKEON_NNS_FX32_ONE;
+    sample.scale_t = ARKEON_NNS_FX32_ONE;
+    sample.sin_r = 0;
+    sample.cos_r = ARKEON_NNS_FX32_ONE;
+    sample.trans_s = 0;
+    sample.trans_t = 0;
+    if (nns_merge_bta_material_srt(material, &sample)) {
+        return 2;
+    }
+    return 0;
+}
+
 /*
  * Builds the 2D SRT matrix expected by the DS texture-matrix unit.
  * MAYA and MAX are the two exporter conventions currently covered by the
@@ -1736,6 +1851,9 @@ static int nns_push_material_texture_matrix(
     if (sampled <= 0) {
         return sampled;
     }
+    if (!nns_merge_bta_material_srt(material_data, &sample)) {
+        return -1;
+    }
     if (!nns_build_bta_texture_matrix(
             resource->model->info.texMtxMode, material_data, &sample, matrix)) {
         return -1;
@@ -1800,6 +1918,9 @@ int Arkeon_NNS_G3dMaterialTextureMatrixProbe(void)
     if (nns_build_bta_texture_matrix(1u, &material, &sample, matrix)
         || nns_build_bta_texture_matrix(3u, &material, &sample, matrix)) {
         return 3;
+    }
+    if (nns_bta_material_srt_merge_probe() != 0) {
+        return 4;
     }
     return 0;
 }
