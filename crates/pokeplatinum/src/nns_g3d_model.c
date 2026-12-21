@@ -97,11 +97,13 @@ static ArkeonNnsG3dTextureWriteCallback sPaletteWriteCallback;
 
 typedef u32 (*ArkeonNnsGfdAllocCallback)(u32 size, u32 mode, u32 options);
 typedef int (*ArkeonNnsGfdFreeCallback)(u32 key);
+typedef int (*ArkeonNnsGfdConfigureCallback)(u32 textureBytes, u32 paletteBytes);
 
 static ArkeonNnsGfdAllocCallback sGfdAllocTextureCallback;
 static ArkeonNnsGfdFreeCallback sGfdFreeTextureCallback;
 static ArkeonNnsGfdAllocCallback sGfdAllocPaletteCallback;
 static ArkeonNnsGfdFreeCallback sGfdFreePaletteCallback;
+static ArkeonNnsGfdConfigureCallback sGfdConfigureVramLimitsCallback;
 
 /*
  * The C model adapter is also linked by the standalone pokeplatinum test
@@ -129,12 +131,22 @@ void Arkeon_NNS_GfdSetCallbacks(
     ArkeonNnsGfdAllocCallback allocTexture,
     ArkeonNnsGfdFreeCallback freeTexture,
     ArkeonNnsGfdAllocCallback allocPalette,
-    ArkeonNnsGfdFreeCallback freePalette)
+    ArkeonNnsGfdFreeCallback freePalette,
+    ArkeonNnsGfdConfigureCallback configureVramLimits)
 {
     sGfdAllocTextureCallback = allocTexture;
     sGfdFreeTextureCallback = freeTexture;
     sGfdAllocPaletteCallback = allocPalette;
     sGfdFreePaletteCallback = freePalette;
+    sGfdConfigureVramLimitsCallback = configureVramLimits;
+}
+
+int Arkeon_NNS_GfdConfigureVramLimits(u32 textureBytes, u32 paletteBytes)
+{
+    if (sGfdConfigureVramLimitsCallback == NULL) {
+        return 0;
+    }
+    return sGfdConfigureVramLimitsCallback(textureBytes, paletteBytes);
 }
 
 NNSGfdTexKey NNS_GfdAllocTexVram(u32 sizeBytes, BOOL compressed4x4, u32 options)
