@@ -926,13 +926,20 @@ mod tests {
         let status = with_active_session_mut(|active| super::read_u32(active, GX_STATUS))
             .flatten()
             .expect("GXSTAT deve continuar legível após o ACK");
-        assert_eq!((status >> 8) & 0x1F, 5, "position stack pointer is preserved");
-        assert_eq!((status >> 13) & 1, 0, "projection stack pointer is reset by ACK");
+        assert_eq!(
+            (status >> 8) & 0x1F,
+            5,
+            "position stack pointer is preserved"
+        );
+        assert_eq!(
+            (status >> 13) & 1,
+            0,
+            "projection stack pointer is reset by ACK"
+        );
         assert_eq!(status & (1 << 15), 0, "matrix stack error is acknowledged");
 
-        let reset_requested = with_active_session_mut(|active| {
-            active.take_geometry_matrix_stack_reset_request()
-        });
+        let reset_requested =
+            with_active_session_mut(|active| active.take_geometry_matrix_stack_reset_request());
         assert_eq!(reset_requested, Some(true));
 
         let entries = with_active_session_mut(|active| {
