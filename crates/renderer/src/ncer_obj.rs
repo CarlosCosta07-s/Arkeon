@@ -267,8 +267,8 @@ pub fn render_nanr_cell_frame(
 /// Aplica a transformação afim do frame NANR ao resultado OBJ já rasterizado.
 ///
 /// As escalas NANR usam 20.12; o ângulo percorre uma volta em 16 bits.
-/// O mapeamento inverso mantém o rasterizador determinístico e preserva a
-/// prioridade e a máscara OBJ window durante o reamostramento.
+/// O mapeamento inverso mantém prioridade e máscara OBJ window durante o
+/// reamostramento. A precisão deve ser comparada com cenas reais do jogo.
 fn affine_obj_render_result(
     frame: ObjRenderResult,
     width: u32,
