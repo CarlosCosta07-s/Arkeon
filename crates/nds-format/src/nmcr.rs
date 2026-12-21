@@ -327,14 +327,16 @@ impl<'a> NmcrFile<'a> {
         }
 
         let properties_start = usize::try_from(properties_offset).unwrap_or(usize::MAX);
-        if properties_start < MULTI_CELL_BANK_HEADER_SIZE || properties_start > payload.len() {
+        if properties_start != 0
+            && (properties_start < MULTI_CELL_BANK_HEADER_SIZE || properties_start > payload.len())
+        {
             return Err(NmcrError::InvalidPropertiesOffset {
                 offset: properties_offset,
                 minimum: MULTI_CELL_BANK_HEADER_SIZE,
                 available: payload.len(),
             });
         }
-        if table_end > properties_start {
+        if properties_start != 0 && table_end > properties_start {
             return Err(NmcrError::InvalidPropertiesOffset {
                 offset: properties_offset,
                 minimum: table_end,
@@ -394,6 +396,13 @@ impl<'a> NmcrFile<'a> {
                 continue;
             }
 
+            if properties_start == 0 {
+                return Err(NmcrError::InvalidPropertiesOffset {
+                    offset: properties_offset,
+                    minimum: MULTI_CELL_BANK_HEADER_SIZE,
+                    available: payload.len(),
+                });
+            }
             if property_start < properties_start {
                 return Err(NmcrError::PropertyOffsetBeforeDataArea {
                     multi_cell_index,
@@ -616,6 +625,53 @@ mod tests {
         assert_eq!(multi_cell.properties()[1].frame_mode, NmcrFrameMode::ContinueWhileHidden);
         assert_eq!(multi_cell.properties()[2].frame_mode, NmcrFrameMode::Other(0xFE));
         assert_eq!(multi_cell.properties()[2].unique_id, 2);
+    }
+
+    #[test]
+    fn accepts_empty_multicell_without_a_properties_table() {
+        let mut bytes = sample_nmcr(&[]);
+        let bank = FILE_HEADER_SIZE + SECTION_HEADER_SIZE;
+        write_u32(&mut bytes, bank + 8, 0);
+        let nmcr = NmcrFile::parse(&bytes).expect("área de propriedades vazia");
+        assert_eq!(nmcr.multi_cell_count(), 1);
+        assert_eq!(nmcr.multi_cell(0).unwrap().number_loaded_cells(), 0);
+        assert!(nmcr.multi_cell(0).unwrap().properties().is_empty());
+    }
+
+    #[test]
+    fn rejects_multicell_table_offsets_and_counts_outside_section() {
+        let mut bad_offset = sample_nmcr(&[(0, 0, 0, 0x20, 0)]);
+        let bank = FILE_HEADER_SIZE + SECTION_HEADER_SIZE;
+        write_u32(&mut bad_offset, bank + 4, 0x10);
+        assert!(matches!(
+            NmcrFile::parse(&bad_offset),
+            Err(NmcrError::InvalidMultiCellTableOffset { .. })
+        ));
+
+        let mut bad_count = sample_nmcr(&[(0, 0, 0, 0x20, 0)]);
+        write_u16(&mut bad_count, bank, 2);
+        assert!(matches!(
+            NmcrFile::parse(&bad_count),
+            Err(NmcrError::MultiCellTableOutOfBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_misaligned_and_pre_area_property_offsets() {
+        let mut misaligned = sample_nmcr(&[(0, 0, 0, 0x20, 0)]);
+        let record = FILE_HEADER_SIZE + SECTION_HEADER_SIZE + BANK_HEADER_SIZE;
+        write_u32(&mut misaligned, record + 4, 9);
+        assert!(matches!(
+            NmcrFile::parse(&misaligned),
+            Err(NmcrError::MisalignedPropertyOffset { .. })
+        ));
+
+        let mut before_area = sample_nmcr(&[(0, 0, 0, 0x20, 0)]);
+        write_u32(&mut before_area, record + 4, 0);
+        assert!(matches!(
+            NmcrFile::parse(&before_area),
+            Err(NmcrError::PropertyOffsetBeforeDataArea { .. })
+        ));
     }
 
     #[test]
