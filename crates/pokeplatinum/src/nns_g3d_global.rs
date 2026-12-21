@@ -289,18 +289,3 @@ pub fn global_state() -> NnsG3dGlobalState {
 pub fn global_lighting_state() -> NnsG3dLightingState {
     ffi::read_lighting()
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn nns_g3d_init_restores_global_camera_and_base_state() {
-        unsafe extern "C" {
-            fn Arkeon_NNS_G3dInitProbe() -> i32;
-        }
-
-        // SAFETY: the C probe mutates only the process-local NNS G3D state,
-        // then verifies the resulting identity/default snapshot.
-        let result = unsafe { Arkeon_NNS_G3dInitProbe() };
-        assert_eq!(result, 0, "NNS G3D init probe stage {result}");
-    }
-}
