@@ -11,8 +11,14 @@
 
 _Static_assert(sizeof(u32) == 4, "guest u32 must be four bytes");
 _Static_assert(sizeof(FSFileLink) == 8, "FSFileLink wire size changed");
-_Static_assert(sizeof(OSThreadQueue) == 8,
-               "thread queue wire size changed");
+_Static_assert(sizeof(FSOSThreadQueueWire) == 8,
+               "FS thread queue wire size changed");
+_Static_assert(_Alignof(FSOSThreadQueueWire) == 4,
+               "FS thread queue wire alignment changed");
+_Static_assert(sizeof(OSThreadQueue) == 2 * sizeof(void *),
+               "native Nitro thread queue must contain two host pointers");
+_Static_assert(_Alignof(OSThreadQueue) == _Alignof(void *),
+               "native Nitro thread queue alignment changed");
 _Static_assert(sizeof(FSDirPos) == 12, "FSDirPos wire size changed");
 _Static_assert(sizeof(FSFileID) == 8, "FSFileID wire size changed");
 _Static_assert(_Alignof(FSFileID) == 4, "FSFileID wire alignment changed");
