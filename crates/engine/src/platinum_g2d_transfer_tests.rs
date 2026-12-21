@@ -255,10 +255,11 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         sz_byte: 64,
         raw: tiles.as_mut_ptr().cast(),
     };
-    let mut colors: Vec<u8> = (0..32_u8).map(|v| 0xA0 ^ v).collect();
+    // PlttTransfer_RequestWholeRange recebe duas paletas de 16 cores u16: 64 bytes.
+    let mut colors: Vec<u8> = (0..64_u8).map(|v| 0xA0 ^ v).collect();
     let mut palette = PaletteData {
         fmt: 3,
-        sz_byte: 32,
+        sz_byte: 64,
         raw: colors.as_mut_ptr().cast(),
         extended: 0,
     };
@@ -315,7 +316,7 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         assert!(!pproxy.is_null());
         let pal_location = (*pproxy)[2]; // vramLocation[0]
         assert_ne!(pal_location, ADDR_NONE);
-        let mut pal = [0_u8; 32];
+        let mut pal = [0_u8; 64];
         read_guest(0x0500_0200 + pal_location, &mut pal);
         assert_eq!(
             &pal[..],
