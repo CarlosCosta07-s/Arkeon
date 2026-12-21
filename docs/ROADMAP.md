@@ -59,7 +59,7 @@ A matriz registra separadamente código vendorizado, compilado, integrado por br
 - [ ] Ponto de commit visual no VBlank (`signal_vblank_with_commit`): implementação e testes adicionados; validação CI ainda pendente.
 - [ ] Pacer DS em prazos absolutos e driver headless `step -> VBlank/commit -> render`: código e testes adicionados; falta validar CI e integrar o adaptador de tempo/espera da plataforma. O driver não substitui NitroMain/OS_WaitIrq no boot real de Platinum. Ver `docs/FRAME_EXECUTION.md`.
 - [ ] Ligar o evento real de VBlank do compositor/apresentador ao runtime e definir o ciclo de produtor/consumidor do loop original do jogo.
-- [x] Exportar os serviços host de flags, espera e contador (`OS_GetIrqCheckFlag`, `OS_ClearIrqCheckFlag`, `OS_SetIrqCheckFlag`, `OS_WaitIrq`, `OS_WaitVBlankIntr`, `OS_GetVBlankCount`), controle lógico IE/IME (`OS_GetIrqMask`, `OS_SetIrqMask`, `OS_EnableIrqMask`, `OS_DisableIrqMask`, `OS_EnableIrq`, `OS_DisableIrq`, `OS_RestoreIrq`) e tabela de ponteiros (`OS_InitIrqTable`, `OS_SetIrqFunction`, `OS_GetIrqFunction`). Fixtures C/Rust cobrem flags, consumo single-waiter de VBlank, contador/reset, retornos anteriores IE/IME e round-trip de ponteiro de função. As máscaras/IME são estado lógico host; o dispatcher chama callbacks registrados somente para fontes habilitadas e modela Timer0–Timer3 como one-shot. Os handlers internos DMA/Timer não estão presentes. Registradores físicos, dispatcher de hardware, produtor físico e scheduler Nitro permanecem pendentes.
+- [x] Exportar os serviços host de flags, espera e contador (`OS_GetIrqCheckFlag`, `OS_ClearIrqCheckFlag`, `OS_SetIrqCheckFlag`, `OS_WaitIrq`, `OS_WaitVBlankIntr`, `OS_GetVBlankCount`), controle lógico IE/IME (`OS_GetIrqMask`, `OS_SetIrqMask`, `OS_EnableIrqMask`, `OS_DisableIrqMask`, `OS_EnableIrq`, `OS_DisableIrq`, `OS_RestoreIrq`) e tabela de ponteiros (`OS_InitIrqTable`, `OS_SetIrqFunction`, `OS_GetIrqFunction`). Fixtures C/Rust cobrem flags, consumo single-waiter de VBlank, contador/reset, retornos anteriores IE/IME e round-trip de ponteiro de função. As máscaras/IME são estado lógico host; o dispatcher chama callbacks registrados somente para fontes habilitadas e modela Timer0–Timer3 como one-shot. Os handlers internos DMA/Timer e os registradores físicos ainda não estão completos. O scheduler host já possui run-token cooperativo, hook Idle/Halt e wrappers C de yield, reagendamento, bloqueio aninhado e sleep temporizado; a ABI C host-native de `OSThread*` e o worker GDS continuam pendentes.
 
 
 - [x] Camada MI ampliada: MIi_CpuCopy/Clear 16/32 e MI_CpuFill/Clear 16, com origem MIT e proveniência preservada.
@@ -233,8 +233,9 @@ A auditoria está concluída; o bootstrap executável ainda não está. A próxi
 - [x] Consultar o contrato NitroSDK de \`OS_Init\`, \`OS_InitArena\`, \`OS_InitThread\` e a semântica de registro de handlers.
 - [x] Confirmar no código Platinum que \`OS_InitTick\` é chamado separadamente depois de \`OS_Init\` e \`GX_Init\`.
 - [x] Registrar a cobertura de cada serviço e recusar um shim \`OS_Init\` parcial que declare sucesso com dependências ausentes.
-- [ ] Implementar o scheduler host original em Rust: launcher, idle, prioridade, estados executável/dormindo/encerrado e handoff de execução.
-- [ ] Ligar as primitivas scheduler às APIs C usadas por Platinum e aos waiters IRQ.
+- [x] Implementar o núcleo scheduler host em Rust: launcher, idle, prioridades, estados executável/dormindo/encerrado, run-token cooperativo e transferência entre workers host.
+- [x] Ligar as operações cooperativas `OS_Sleep`, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler`, `OS_EnableScheduler` e os waiters IRQ ao token da sessão, com testes Rust e fixtures C.
+- [ ] Completar a ABI C de threads de usuário (`OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, filas/join/destrutores e registro host-native de `OSThread*`).
 - [ ] Completar a composição das arenas/IRQ e dos demais serviços de \`OS_Init\` antes de exportar o símbolo \`OS_Init\`.
 
 A referência Eidos continua sendo consultada por comportamento. A implementação do scheduler, as estruturas e a ponte C serão próprias do Arkeon.
@@ -246,11 +247,13 @@ A referência Eidos continua sendo consultada por comportamento. A implementaç�
 - [x] Adicionar testes unitários sintéticos para as transições e publicar os limites em \`docs/OS_THREAD_SCHEDULER.md\`.
 - [x] Validar formatação, testes do workspace, SaveTable, ABI C/Rust, Clippy e ícone em Linux/Windows pela CI (run 2015).
 - [x] Cross-compilar runtime e crates de compatibilidade para Android arm64 pela CI (run 2015; compilação cruzada, não execução em dispositivo).
-- [ ] Implementar execução concorrente hospedeira e transferência efetiva do run token.
-- [ ] Ligar o loop idle ao Halt/VBlank e os waiters IRQ ao scheduler.
-- [ ] Exportar a ABI C Nitro de threads depois de comprovar os layouts e os contratos dos objetos.
+- [x] Implementar execução concorrente hospedeira e transferência efetiva do run-token por pontos cooperativos.
+- [x] Criar o hook host Idle/Halt e o `IdleFramePump` com produtor de display/VBlank independente e despacho de IRQs após o hook.
+- [x] Exportar a fatia C de scheduler usada sem ponteiros de thread: `OS_Sleep`, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler`.
+- [ ] Integrar o pump ao proprietário da sessão PC interativa e ao loop real de `NitroMain`.
+- [ ] Completar a ABI C de objetos `OSThread`/`OSThreadQueue`, criação/wakeup/saída e o ciclo de vida do worker GDS.
 
-Esta fatia é um núcleo de política, não um scheduler Nitro completo nem um boot jogável.
+O scheduler já transfere o run-token entre workers host em pontos cooperativos; ainda não é a ABI C Nitro completa e não comprova um boot jogável.
 
 ### Subetapa 1.3 — Filas de espera do scheduler (05/12/2026)
 
@@ -573,10 +576,11 @@ A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; 
 - [ ] Implementar `OSThreadInfo` C, medir ABI/layout host e publicar endereço guest válido em `OSSystemWork.threadinfo_mainp`.
 - [ ] Implementar estruturas C `OSThread`/`OSThreadQueue` e vínculo entre `OSThread*` e `OsThreadId`.
 - [ ] Implementar `OS_CreateThread`/`OS_WakeupThreadDirect` para o único callsite GDS de Platinum usando o run-token cooperativo.
-- [ ] Implementar `OS_Sleep` temporizado por tick/alarme sem manter o run-token durante a espera; requisito do worker GDS.
-- [ ] Ligar o idle halt pump a eventos reais de frame/VBlank/IRQ antes de iniciar threads de jogo.
+- [x] Implementar `OS_Sleep` temporizado por ticks DS, devolvendo o run-token durante a espera.
+- [x] Exportar `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler` com validação do binding/token Nitro e fixtures C.
+- [ ] Ligar o idle halt pump ao proprietário da sessão PC interativa antes de iniciar a execução contínua do jogo.
 
-O prefixo `OS_InitThread` está implementado como estado host por sessão. A ABI completa de threads de usuário e o worker GDS permanecem bloqueados pelo layout C e por `OS_Sleep` temporizado; ver seção 18.26 de `NATIVE_BOOTSTRAP_AUDIT.md`.
+O scheduler host agora exporta também a fatia cooperativa de yield, reagendamento, bloqueio aninhado e sleep temporizado. A ABI completa de threads de usuário e o worker GDS permanecem bloqueados pelo registro host-native de `OSThread*`, criação/wakeup/saída e filas C; ver seção 18.26 de `NATIVE_BOOTSTRAP_AUDIT.md`.
 
 A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
 
@@ -682,10 +686,10 @@ O teste de integração confirma a ordem reset → restauração de registradore
 
 ### Subetapa 1.29 — Contrato wire ARM9 de OSThread e OSThreadInfo (10/12/2026)
 
-O NitroSDK fixado em ntrtwl/NitroSDK na revisão eaae40f199c0a8827947afbc33227b6ba2f9d45c declara SDK_VERSION_MAJOR = 4; portanto, SDK_THREAD_INFINITY está ativo. O layout precisa usar endereços guest de 32 bits, não ponteiros nativos do host. O contexto ARM9 inclui o CPContext e exige alinhamento AAPCS de 8 bytes.
+O NitroSDK fixado em ntrtwl/NitroSDK na revisão eaae40f199c0a8827947afbc33227b6ba2f9d45c declara SDK_VERSION_MAJOR = 4; portanto, SDK_THREAD_INFINITY está ativo. O layout precisa usar endereços guest de 32 bits, não ponteiros nativos do host. No wire Nitro ARM9, o CPContext ocupa 0x1C bytes e o OSContext 0x64 bytes, com alinhamento de palavra de 4 bytes; usar `u64` host com alinhamento de 8 bytes desloca incorretamente `OSThread.state`.
 
 - [x] Definir os tipos wire Rust OsCpContextWire, OsContextWire, OsThreadWire, OsThreadInfoWire, OsThreadLinkWire, OsThreadQueueWire e OsMutexQueueWire, com ponteiros guest como u32.
-- [x] Medir o contrato ARM9 AAPCS com OSContext = 104/8, OSThread = 200/8 e OSThreadInfo = 16/4 (tamanho/alinhamento).
+- [x] Medir o contrato wire guest com fixture C11 e Rust: CPContext = 28/4, OSContext = 100/4, OSThread = 192/4 e OSThreadInfo = 16/4 (tamanho/alinhamento).
 - [x] Adicionar fixture C11 com assertions e comparação de 56 valores sizeof/_Alignof/offsetof contra Rust.
 - [ ] Reservar e manter um OSThreadInfoWire em endereço guest real e publicar esse endereço no campo OSSystemWork.thread_info_mainp da sessão.
 - [ ] Implementar OS_CreateThread e OS_WakeupThreadDirect sobre a sessão, associando o endereço guest de OSThread ao OsThreadHostTask e preservando o ciclo de vida.
@@ -693,7 +697,7 @@ O NitroSDK fixado em ntrtwl/NitroSDK na revisão eaae40f199c0a8827947afbc33227b6
 - [ ] Implementar o retorno/encerramento da thread por ABI e recolher o worker somente depois do estado Nitro Terminated.
 - [ ] Exercitar o único callsite Platinum do worker GDS (OS_CreateThread → OS_WakeupThreadDirect → OS_Sleep) numa sessão persistente com VBlank/IRQ, antes de habilitar esse caminho em NitroMain.
 
-A medição de layout não implementa troca de contexto ARM, preempção nem a ABI das funções de criação/wakeup. O worker host continua executando código C compilado para o host sob o run-token cooperativo do Arkeon; a stack nativa do SO não é a stack guest de 0x800 bytes fornecida pelo GDS.
+O wire mede o layout guest de 32 bits, não a estrutura C nativa usada por código Platinum compilado para host x64. Ele não implementa troca de contexto ARM nem a ABI das funções de criação/wakeup. O scheduler host transfere o token cooperativamente entre workers; a stack nativa do SO continua distinta da stack guest de 0x800 bytes fornecida pelo GDS.
 
 
 
