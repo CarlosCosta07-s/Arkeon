@@ -1695,7 +1695,7 @@ static int nns_bta_material_srt_merge_probe(void)
 
     material->flag = ARKEON_NNS_MATFLAG_SCALE_ONE
         | ARKEON_NNS_MATFLAG_TRANSLATION_ZERO;
-    material->size = (u16)(offsetof(NNSG3dResMatData, effectData) + 8u);
+    material->size = (u16)offsetof(NNSG3dResMatData, effectData);
     sample.scale_s = ARKEON_NNS_FX32_ONE;
     sample.scale_t = ARKEON_NNS_FX32_ONE;
     sample.sin_r = 0;
