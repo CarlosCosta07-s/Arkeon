@@ -1098,6 +1098,124 @@ mod tests {
     }
 
     #[test]
+    fn g3x_render_state_apis_write_expected_mmio_fields() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+
+        let seeded = with_active_session_mut(|active| {
+            super::write_u16(active, super::DISP3DCNT, 0x8001)
+        });
+        assert_eq!(seeded, Some(true));
+
+        super::g3x_set_shading(1);
+        super::g3x_alpha_test(1, 17);
+        super::g3x_alpha_blend(1);
+        super::g3x_antialias(1);
+        super::g3x_edge_marking(1);
+        super::g3x_set_fog(1, 1, 4, 0x1234);
+        super::g3x_set_clear_color(0x1234, 17, 0x5678, 42, 1);
+        super::g3x_set_fog_color(0x2345, 23);
+
+        let state = with_active_session_mut(|active| {
+            (
+                super::read_u16(active, super::DISP3DCNT),
+                super::read_u16(active, super::ALPHA_TEST_REF),
+                super::read_u16(active, super::FOG_OFFSET),
+                super::read_u32(active, super::CLEAR_COLOR),
+                super::read_u16(active, super::CLEAR_DEPTH),
+                super::read_u32(active, super::FOG_COLOR),
+            )
+        })
+        .expect("sessão guest deve continuar vinculada");
+
+        let control = state.0.expect("DISP3DCNT deve permanecer legível");
+        assert_eq!(control & 0x8001, 0x8001, "bits não relacionados são preservados");
+        assert_eq!(
+            control
+                & (super::DISP3DCNT_SHADING_HIGHLIGHT
+                    | super::DISP3DCNT_ALPHA_TEST
+                    | super::DISP3DCNT_ALPHA_BLEND
+                    | super::DISP3DCNT_ANTIALIAS
+                    | super::DISP3DCNT_EDGE_MARKING
+                    | super::DISP3DCNT_FOG_ALPHA
+                    | super::DISP3DCNT_FOG_ENABLE
+                    | super::DISP3DCNT_FOG_SLOPE_MASK),
+            super::DISP3DCNT_SHADING_HIGHLIGHT
+                | super::DISP3DCNT_ALPHA_TEST
+                | super::DISP3DCNT_ALPHA_BLEND
+                | super::DISP3DCNT_ANTIALIAS
+                | super::DISP3DCNT_EDGE_MARKING
+                | super::DISP3DCNT_FOG_ALPHA
+                | super::DISP3DCNT_FOG_ENABLE
+                | (4 << 8)
+        );
+        assert_eq!(state.1, Some(17));
+        assert_eq!(state.2, Some(0x1234));
+        assert_eq!(state.3, Some(0x2A11_9234));
+        assert_eq!(state.4, Some(0x5678));
+        assert_eq!(state.5, Some(0x0017_2345));
+    }
+
+    #[test]
+    fn g3_viewport_is_sent_through_the_indirect_geometry_fifo() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = super::gx_api_failure_count();
+
+        super::g3_viewport(0, 0, 255, 191);
+
+        let entry = with_active_session_mut(|active| {
+            active.take_geometry_fifo_pipe_entry()
+        })
+        .flatten()
+        .expect("viewport deve gerar uma entrada GX");
+        assert_eq!(entry.opcode, 0x60);
+        assert_eq!(entry.parameter, 0xBFFF_0000);
+        assert_eq!(super::gx_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn g3x_render_state_apis_reject_invalid_fields_without_mutating_registers() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let seeded = with_active_session_mut(|active| {
+            super::write_u16(active, super::DISP3DCNT, 0x0001)
+                && super::write_u16(active, super::ALPHA_TEST_REF, 9)
+        });
+        assert_eq!(seeded, Some(true));
+        let failures_before = super::gx_api_failure_count();
+
+        super::g3x_set_shading(2);
+        super::g3x_alpha_test(1, 32);
+        super::g3x_set_fog(1, 2, 4, 0x1234);
+        super::g3x_set_clear_color(0xFFFF, 17, 0x5678, 42, 1);
+        super::g3x_set_fog_color(0x2345, 32);
+        super::g3_viewport(0, 0, 256, 191);
+
+        let state = with_active_session_mut(|active| {
+            (
+                super::read_u16(active, super::DISP3DCNT),
+                super::read_u16(active, super::ALPHA_TEST_REF),
+                active.take_geometry_fifo_pipe_entry(),
+            )
+        })
+        .expect("sessão guest deve continuar vinculada");
+        assert_eq!(state.0, Some(0x0001));
+        assert_eq!(state.1, Some(9));
+        assert_eq!(state.2, None);
+        assert_eq!(super::gx_api_failure_count(), failures_before + 6);
+    }
+
+    #[test]
     fn original_g3x_init_mtx_stack_resets_all_matrix_modes_in_order() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
