@@ -25,9 +25,9 @@ PrivilegesRequired=admin
 CloseApplications=yes
 
 [Files]
-Source: "..\\dist\\arkeon-window-host.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\\dist\\arkeon.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\\dist\\README-TESTE.txt"; DestDir: "{app}"; Flags: isreadme
+Source: "..\dist\arkeon-window-host.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\arkeon.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\README-TESTE.txt"; DestDir: "{app}"; Flags: isreadme
 
 [Icons]
 Name: "{group}\Arkeon - Janela de diagnóstico"; Filename: "{app}\arkeon-window-host.exe"
