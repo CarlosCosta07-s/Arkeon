@@ -232,8 +232,8 @@ mod ffi {
 mod tests {
     use super::{
         MtxFx44, mtx_copy44_to43, mtx_identity22, mtx_identity33, mtx_identity43, mtx_identity44,
-        mtx_rot33_vec, mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33,
-        mtx_rot22, mtx_scale43,
+        mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_rot22, mtx_rot33_vec,
+        mtx_scale43,
     };
     use crate::{VecFx32, fx_cos_idx, fx_mul, fx_sin_idx};
 
