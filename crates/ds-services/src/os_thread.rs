@@ -1797,6 +1797,18 @@ impl OsThreadHostRuntime {
             .ok_or(OsThreadSchedulerError::NoCurrentThread)
     }
 
+    /// Executa OS_YieldThread pela identidade vinculada à thread host atual.
+    ///
+    /// Fora de uma thread Nitro vinculada retorna None, permitindo que a ABI C
+    /// recuse a chamada sem acessar estado global de outra sessão.
+    pub fn yield_bound_current_thread() -> Result<Option<OsThreadId>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding.runtime.yield_current(binding.thread_id).map(Some)
+    }
+
     /// Encerra a thread corrente e entrega o token à próxima identidade pronta.
     ///
     /// O host deve encerrar a função da thread após esta chamada retornar.
