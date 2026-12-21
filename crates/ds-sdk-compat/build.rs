@@ -71,6 +71,7 @@ fn main() {
     println!("cargo:rerun-if-changed=include/arkeon_mtx.h");
     println!("cargo:rerun-if-changed=include/arkeon_fx_trig.h");
     println!("cargo:rerun-if-changed=include/arkeon_fx_arith.h");
+    println!("cargo:rerun-if-changed=include/arkeon_fx_vec.h");
 
     let output_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo defines OUT_DIR"));
     let table_source = output_dir.join("fx_sincos_table.c");
