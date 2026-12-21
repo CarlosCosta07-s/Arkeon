@@ -68,6 +68,7 @@ extern void *Arkeon_NNS_G3dBtaCreate(
     u32 animation_index
 );
 extern u32 Arkeon_NNS_G3dBtaMaterialCount(const void *handle);
+extern int32_t Arkeon_NNS_G3dBtaGetNumFrame(const void *handle);
 extern int32_t Arkeon_NNS_G3dBtaCopyMaterialName(
     const void *handle,
     u32 material_index,
