@@ -41,7 +41,10 @@ pub enum UnitGlobalReset {
 pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // C host-native Nitro thread info and its static launcher/idle records.
     ("OSi_ThreadInfo", UnitGlobalReset::ClearedByMachineReset),
-    ("arkeon_launcher_thread", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "arkeon_launcher_thread",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     ("arkeon_idle_thread", UnitGlobalReset::ClearedByMachineReset),
     // system.c original.
     ("gSystem", UnitGlobalReset::ClearedByMachineReset),
