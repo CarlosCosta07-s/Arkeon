@@ -231,9 +231,9 @@ mod tests {
 
         os_yield_thread();
 
+        worker.join().expect("recolher worker encerrado");
         assert!(worker.is_finished(), "worker deve terminar após a retomada");
         assert!(worker_ran.load(Ordering::Acquire));
-        worker.join().expect("recolher worker encerrado");
     }
 
     #[test]
