@@ -42,6 +42,11 @@ static int nns_modify_model_material_flag(
     NNSG3dResMdl *model,
     u32 flag,
     BOOL is_on);
+static int nns_push_material_texture_matrix(
+    NNSG3dRenderObj *render_object,
+    ArkeonNnsG3dResource *resource,
+    u32 material_index);
+static void nns_pop_material_texture_matrix(void);
 static int nns_modify_model_polygon_attr_mask(
     NNSG3dResMdl *model,
     u32 mask,
@@ -715,6 +720,9 @@ static void draw_model_shape(
             && !nns_model_apply_current_billboard(world, billboard_mode)) {
             record_model_failure();
             NNS_G3dGePopMtx(1);
+            if (texture_matrix_pushed != 0) {
+                nns_pop_material_texture_matrix();
+            }
             return;
         }
         for (row = 0; row < 4; row++) {
