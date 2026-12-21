@@ -1,6 +1,6 @@
 # Plano PC-first: primeiro boot visual de Pokémon Platinum
 
-**Data de revisão:** 16/12/2026  
+**Data de revisão:** 20/12/2026  
 **Alvo imediato:** Windows x64. Linux x64 permanece no escopo PC, mas a primeira validação interativa será Windows. Android não será ampliado enquanto o caminho PC não estiver conectado.
 
 ## Objetivo
@@ -23,6 +23,15 @@ Abrir o Arkeon no PC, selecionar uma cópia local suportada de Pokémon Platinum
 | Save e dados | `SaveDataInitSession` chama o caminho original para backup vazio/válido; `--run-save-init` exercita InitSystem → InitVRAM/Input → `sub_0202419C` → InitRTC → SaveData_Init com backup flash 4 Mbit e offset civil explícito. O `GameRuntime` agora impede executar RTC antes da rotina original de estado de cena. | Validar o comando com cartucho/save local em Windows; conectar a inicialização ao caminho de `NitroMain`; integrar os writes do jogo e persistência de save sem stubs. |
 
 O executável `arkeon-window-host` ainda é um diagnóstico de plataforma: abre uma janela e pode limpar a superfície para preto, mas não inicia Platinum. O binário CLI principal continua oferecendo validação e diagnósticos de cartucho. Essa distinção deve permanecer explícita até o primeiro frame real.
+## Incremento de 20/12/2026 — scheduler Nitro e ABI de threads
+
+O `OS_Init` original já alcança `initialize_platinum_os_thread_host` e cria as identidades launcher/idle na mesma `GuestMemorySession`. Nas chamadas C síncronas posteriores, `GameRuntime::with_platinum_system_bindings` vincula temporariamente por TLS a identidade que detém o run-token do scheduler. Isso cobre o escopo das operações de cena, RTC e chamadas posteriores de sistema; não transforma a closure em um executor seguro para o loop permanente de `NitroMain`.
+
+A ABI host de thread agora contempla `OS_InitThread`, `OS_IsThreadAvailable`, `OS_Sleep`, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler`. As operações de yield/reagendamento e as alterações de profundidade exigem a identidade vinculada e o token corrente. A fixture C cobre o contador aninhado de disable/enable e a chamada de reagendamento sem thread de prioridade superior pronta.
+
+O layout `OsThreadWire` é somente a representação guest de endereços de 32 bits: `CPContext=0x1C`, `OSContext=0x64`, `OSThread=0xC0` e `OSThreadInfo=0x10`, todos com alinhamento de palavra de 4 bytes. O par C/Rust de teste compara tamanhos, alinhamentos e offsets. Esse wire **não** pode ser passado como `OSThread*` para código C compilado no host x64: ainda falta um registro C host-native com ponteiros host e uma tabela lateral que o associe ao `OsThreadId`.
+
+Continuam bloqueados `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, a ABI de filas/join/destrutores e `OS_SetThreadPriority` por ponteiro. O único callsite de criação identificado na revisão Platinum está no worker de rede GDS; o caminho PC offline não deve ativá-lo. Mesmo com esse incremento, o primeiro boot visual permanece pendente: `NitroMain` ainda não foi chamado pelo runtime interativo, o worker de frame não lê a sessão guest em fatias protegidas pelo token e o compositor/janela ainda não estão conectados ao loop do jogo.
 
 ## Incremento verificado em 15/12/2026 — diagnóstico de SaveData
 

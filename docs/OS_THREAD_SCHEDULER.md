@@ -34,11 +34,11 @@ Este núcleo **não**:
 - O núcleo determinístico isolado não transfere o token entre threads reais; essa responsabilidade é do coordenador host descrito abaixo.
 - executa a thread idle nem liga o Halt ao produtor VBlank;
 - define o layout C de \`OSThread\`/ \`OSThreadQueue\`;
-- ainda não exporta `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`; o prefixo `OS_InitThread`/`OS_IsThreadAvailable` foi adicionado depois e está descrito na seção final deste documento;
+- ainda não exporta `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, `OS_SetThreadPriority` por ponteiro nem as filas C de sleep/wakeup/join. `OS_Sleep` temporizado, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler` já possuem wrappers host; o prefixo `OS_InitThread`/`OS_IsThreadAvailable` é descrito na seção final deste documento;
 - Não substitui a ABI C completa de OS_WaitIrq; a integração cooperativa da espera IRQ para threads vinculadas está descrita abaixo.
 - declara \`OS_Init\` operacional.
 
-A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento é a ABI C `OSThread` orientada ao único worker GDS encontrado em Platinum, junto com `OS_Sleep` temporizado; só depois o idle pump poderá ser ligado ao produtor de VBlank/IRQ e o restante de `OS_Init` poderá ser encadeado.
+A integração real deve manter uma única thread do jogo executando por vez, entregar interrupções em pontos permitidos e acordar as threads corretas por prioridade. O próximo incremento é o registro host-native de `OSThread*` e a ABI C de criação/wakeup/saída/fila, preservando a estrutura wire guest de 32 bits. O idle pump e o produtor de VBlank/IRQ precisam então ser ligados ao loop de jogo.
 
 ## Validação CI da primeira fatia
 
@@ -134,7 +134,7 @@ O commit de código `7f746ecc70ac` passou em Linux e Windows (formatação, test
 
 ## Incremento de 20/12/2026 — ABI de yield, prioridade e bloqueio aninhado
 
-O binding host exporta agora `OS_YieldThread`, `OS_DisableScheduler` e `OS_EnableScheduler`. As três operações consultam a identidade Nitro vinculada por TLS e recusam chamadas sem token/identidade válidos. O yield cede o token e aguarda a retomada; o disable/enable mantêm a profundidade de bloqueio no scheduler da sessão. As funções C de enable/disable retornam a profundidade anterior, incluindo o caso de `OS_EnableScheduler` sem bloqueio ativo, que retorna zero sem underflow. A fixture C verifica a sequência de profundidades `0 → 1 → 2 → 1 → 0` e uma chamada adicional no estado zero.
+O binding host exporta agora `OS_YieldThread`, `OS_DisableScheduler` e `OS_EnableScheduler` e `OS_RescheduleThread`. As três operações consultam a identidade Nitro vinculada por TLS e recusam chamadas sem token/identidade válidos. O yield cede o token e aguarda a retomada; o disable/enable mantêm a profundidade de bloqueio no scheduler da sessão. As funções C de enable/disable retornam a profundidade anterior, incluindo o caso de `OS_EnableScheduler` sem bloqueio ativo, que retorna zero sem underflow. A fixture C verifica a sequência de profundidades `0 → 1 → 2 → 1 → 0` e uma chamada adicional no estado zero.
 
 A operação host `set_thread_priority` também passou a validar o chamador, atualizar a fila e aguardar a retomada se a nova prioridade causar preempção. O worker idle continua protegido contra mudança de prioridade.
 
@@ -149,3 +149,21 @@ Esse tipo é exclusivamente o wire de endereços guest de 32 bits. O host PC de 
 O único callsite atual encontrado para `OS_CreateThread`/`OS_WakeupThreadDirect` em Platinum está no worker de rede GDS (`ov61_0222D54C`); o fluxo inicial PC usa o adaptador offline e não deve ativar esse worker de rede. O callsite continua sem ABI host: não é suficiente criar um `std::thread`, pois a função C deve receber as bindings guest/NitroFS/IRQ e o token de execução da sessão correta. `OS_ExitThread`, filas/join/destrutores e o lifetime do objeto C precisam ser integrados juntos antes de liberar essa chamada.
 
 A barreira maior para executar `NitroMain` permanece a posse da memória guest: a closure atual de bindings de sistema mantém uma referência mutável exclusiva durante a chamada C, enquanto o worker de display e o compositor Winit precisam acessar a mesma sessão em fronteiras curtas. A próxima arquitetura precisa permitir bindings TLS por thread apoiados em acesso exclusivo de curta duração, sincronizado com o run-token, sem manter um empréstimo de `GuestMemorySession` pelo tempo de vida do loop infinito. Até isso existir, o `NitroMain` não deve ser chamado dentro do host window.
+
+
+## Incremento de 20/12/2026 — layout guest e wrappers de scheduler
+
+O `OS_Init` original inicializa o scheduler host através de `OS_InitThread`; o `GameRuntime` vincula a identidade corrente por TLS para chamadas C síncronas posteriores sob `with_platinum_system_bindings`. O runtime exporta agora:
+
+- `OS_YieldThread`: cede o token e aguarda que a thread seja selecionada novamente.
+- `OS_RescheduleThread`: reavalia a fila e só troca quando há uma thread pronta de prioridade superior.
+- `OS_DisableScheduler`/`OS_EnableScheduler`: contador aninhado; a ABI retorna a profundidade anterior, e um enable adicional no estado zero retorna zero sem underflow.
+- `OS_Sleep`: espera temporizada e devolve o token durante a suspensão.
+
+A fixture C exercita as profundidades `0 → 1 → 2 → 1 → 0` e chama `OS_RescheduleThread` sem waiter de prioridade superior. Essas funções recusam operação sem TLS/thread Nitro vinculada válida.
+
+O wire guest foi corrigido para usar alinhamento de 4 bytes em host x64: `OsCpContextWire=0x1C`, `OsContextWire=0x64`, `OsThreadWire=0xC0` e `OsThreadInfoWire=0x10`. A fixture C e os tipos Rust comparam também os offsets de campos como `state=0x64`, `link=0x7C`, `joinQueue=0x9C` e `systemErrno=0xBC`.
+
+**Separação obrigatória:** `OsThreadWire` guarda endereços guest de 32 bits e serve para validar o mapa DS. Ele não é um `OSThread*` nativo no host x64. O próximo estágio precisa de uma estrutura C host-native com ponteiros host e uma tabela de lifetime/identidade para associá-la ao scheduler Rust. Enquanto isso não existir, não se deve exportar uma implementação superficial de `OS_CreateThread`/`OS_WakeupThreadDirect`.
+
+O `GameRuntime` também instala o binding TLS da identidade que possui o token durante operações C síncronas posteriores a InitSystem. Isso não resolve a execução de `NitroMain`: uma closure longa manteria a memória guest emprestada enquanto o compositor e o worker de frame precisam acessá-la. A futura execução contínua exige fronteiras de acesso protegidas pelo run-token, com snapshots de display publicados quando a thread de jogo cede a execução.
