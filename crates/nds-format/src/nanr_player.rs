@@ -424,8 +424,8 @@ impl<'bank, 'data> NanrPlayer<'bank, 'data> {
 
     /// Resolve o cell_index do frame atual contra um banco NCER.
     ///
-    /// Sequências que usam multicélulas retornam UnsupportedCellType e devem
-    /// ser resolvidas futuramente por um parser NMCR.
+    /// Sequências que usam multicélulas retornam UnsupportedCellType; use
+    /// current_nmcr_multi_cell para resolvê-las contra um banco NMCR.
     pub fn current_ncer_cell<'cell_bank, 'cell_data>(
         &self,
         cell_bank: &'cell_bank NcerFile<'cell_data>,
