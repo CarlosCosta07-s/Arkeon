@@ -252,6 +252,42 @@ mod tests {
     }
 
     #[test]
+    fn easy3d_pipeline_lifecycle_is_session_bound_and_idempotent() {
+        unsafe extern "C" {
+            fn Arkeon_Easy3D_PipelineLifecycleProbe() -> i32;
+        }
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        gx_set_bank_for_tex(0x003); // VRAM A/B expose the 256 KiB texture window.
+        gx_set_bank_for_tex_pltt(0x010); // VRAM E exposes the palette window.
+
+        // SAFETY: the probe initializes and shuts down the original Easy3D
+        // pipeline synchronously under this live session, without retaining
+        // pointers to the session or to its guest VRAM.
+        let status = unsafe { Arkeon_Easy3D_PipelineLifecycleProbe() };
+        assert_eq!(status, 0, "Easy3D pipeline lifecycle failed at stage {status}");
+
+        let texture = nns_gfd_alloc_texture(0x40000, 0, 0);
+        assert_ne!(texture, 0, "Easy3D's configured texture window is available");
+        assert_eq!(
+            nns_gfd_alloc_texture(16, 0, 0),
+            0,
+            "texture allocations must remain inside Easy3D's configured window"
+        );
+        assert_eq!(nns_gfd_free_texture(texture), 1);
+
+        let palette = nns_gfd_alloc_palette(0x8000, 0, 0);
+        assert_ne!(palette, 0, "Easy3D's configured palette window is available");
+        assert_eq!(
+            nns_gfd_alloc_palette(8, 0, 0),
+            0,
+            "palette allocations must remain inside Easy3D's configured window"
+        );
+        assert_eq!(nns_gfd_free_palette(palette), 1);
+    }
+
+    #[test]
     fn gfd_callbacks_fail_closed_without_an_arm9_binding() {
         assert_eq!(nns_gfd_alloc_texture(32, 0, 0), 0);
         assert_eq!(nns_gfd_alloc_palette(8, 0, 0), 0);
