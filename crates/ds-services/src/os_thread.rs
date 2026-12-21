@@ -1468,10 +1468,7 @@ impl OsThreadHostRuntime {
     ///
     /// A ABI Nitro retorna o valor antes do incremento. O chamador precisa
     /// possuir o run-token; a operação não troca de thread enquanto bloqueada.
-    pub fn disable_scheduler(
-        &self,
-        caller: OsThreadId,
-    ) -> Result<u32, OsThreadSchedulerError> {
+    pub fn disable_scheduler(&self, caller: OsThreadId) -> Result<u32, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         let previous = scheduler.scheduler_disable_depth;
@@ -1483,10 +1480,7 @@ impl OsThreadHostRuntime {
     ///
     /// Retorna a profundidade anterior, como a ABI Nitro. Uma chamada sem
     /// bloqueio ativo retorna zero e não altera o scheduler.
-    pub fn enable_scheduler(
-        &self,
-        caller: OsThreadId,
-    ) -> Result<u32, OsThreadSchedulerError> {
+    pub fn enable_scheduler(&self, caller: OsThreadId) -> Result<u32, OsThreadSchedulerError> {
         let scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         let previous = scheduler.scheduler_disable_depth;
@@ -1893,7 +1887,10 @@ impl OsThreadHostRuntime {
         let Some(binding) = binding else {
             return Ok(None);
         };
-        binding.runtime.disable_scheduler(binding.thread_id).map(Some)
+        binding
+            .runtime
+            .disable_scheduler(binding.thread_id)
+            .map(Some)
     }
 
     /// Reabilita o scheduler na thread vinculada e aguarda se houver preempção.
@@ -1902,7 +1899,10 @@ impl OsThreadHostRuntime {
         let Some(binding) = binding else {
             return Ok(None);
         };
-        binding.runtime.enable_scheduler(binding.thread_id).map(Some)
+        binding
+            .runtime
+            .enable_scheduler(binding.thread_id)
+            .map(Some)
     }
 
     /// Encerra a thread corrente e entrega o token à próxima identidade pronta.
