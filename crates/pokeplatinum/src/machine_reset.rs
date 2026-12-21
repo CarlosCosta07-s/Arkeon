@@ -160,6 +160,10 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         "sGfdFreePaletteCallback",
         UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
     ),
+    (
+        "sGfdConfigureVramLimitsCallback",
+        UnitGlobalReset::HostProcessStatePreservedAcrossMachineReset,
+    ),
     // Buffers usados somente pelos probes de SendDL; ambos são BSS de teste.
     ("sNnsG3dCaptured", UnitGlobalReset::ClearedByMachineReset),
     (
