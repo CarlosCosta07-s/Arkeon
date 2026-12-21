@@ -1499,7 +1499,10 @@ impl OsThreadHostRuntime {
     ///
     /// Corresponde a OS_RescheduleThread: só ocorre preempção quando existe
     /// uma thread Ready com prioridade numericamente menor que a corrente.
-    pub fn reschedule_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
+    pub fn reschedule_current(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         let selected = scheduler.reschedule()?;
