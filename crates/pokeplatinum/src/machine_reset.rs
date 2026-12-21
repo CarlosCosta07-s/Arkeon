@@ -86,6 +86,25 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("sTaskManager", UnitGlobalReset::ClearedByMachineReset),
     // Views host de NCGR/NCLR; são liberadas com Heap_Free e no reset de máquina.
     ("sResourceViews", UnitGlobalReset::ClearedByMachineReset),
+    // graphics.c function-pointer tables are declared static const. ELF places
+    // relocated pointer tables in .data.rel.ro, which nm reports as D, but
+    // runtime code never mutates them and they become read-only after relocation.
+    (
+        "sDisplayObjectLoadFunc",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sImageLayoutLoadFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sImageLayoutLoadFuncs2",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
+    (
+        "sPaletteLoadFuncs",
+        UnitGlobalReset::NeverWrittenInitializedData,
+    ),
     // NNS g2d host (nns_g2d_host.c): contador de recusas, sombras de OAM e o
     // gerenciador de estados de transferência de células, todos BSS no DS.
     ("sOamManager", UnitGlobalReset::ClearedByMachineReset),
