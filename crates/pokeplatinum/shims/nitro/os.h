@@ -29,6 +29,7 @@ void OS_InitIrqTable(void);
 void OS_InitException(void);
 void OS_InitVAlarm(void);
 void OS_InitThread(void);
+void OS_YieldThread(void);
 void OS_InitReset(void);
 void OSi_WaitVCount0(void);
 void OS_GetLowEntropyData(u32 data[8]);
