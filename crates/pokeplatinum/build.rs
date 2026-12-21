@@ -7571,6 +7571,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nnsys.h");
     println!("cargo:rerun-if-changed=src/nns_g3d_model.c");
     println!("cargo:rerun-if-changed=external/pokeplatinum/src/easy3d_object.c");
+    println!("cargo:rerun-if-changed=src/easy3d_object_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_gfd_vram_transfer.c");
     println!("cargo:rerun-if-changed=src/vram_transfer_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_g2d_host.c");
@@ -8098,7 +8099,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // Original Platinum camera state and view/projection calculations.
         .file("src/camera_upstream.c")
         // Original Easy3D model, animation and render-object lifecycle used by title/opening.
-        .file(upstream_source_dir.join("easy3d_object.c"))
+        .file("src/easy3d_object_upstream.c")
         .file("src/title_screen_upstream.c")
         .file("src/game_start_upstream.c")
         // All five C translation units in Platinum's game_opening (ov77)
