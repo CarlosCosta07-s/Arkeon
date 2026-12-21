@@ -7,7 +7,7 @@ mod fx_arith;
 mod fx_trig;
 pub mod fx_vec;
 mod mtx;
-pub use fx_arith::{fx_div, fx_mul};
+pub use fx_arith::{fx_div, fx_mul, fx_sqrt};
 pub use fx_trig::{fx_cos_idx, fx_sin_idx};
 pub use fx_vec::{VecFx32, vec_add, vec_angle_between, vec_magnitude, vec_normalize, vec_subtract};
 pub use mtx::{
