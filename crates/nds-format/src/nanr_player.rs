@@ -674,7 +674,7 @@ mod tests {
             resolved.property,
             crate::NanrFrameProperty::CellIndex { cell_index: 0 }
         );
-        let object = resolved.objects.into_iter().next().unwrap();
+        let object = resolved.objects.next().unwrap();
         assert_eq!(object.tile_index(), 0x15);
         assert_eq!(object.position_x(), 9);
         assert_eq!(object.position_y(), 5);
