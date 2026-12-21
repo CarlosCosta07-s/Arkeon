@@ -510,6 +510,11 @@ void NNS_G3dGlbOrtho(
     fx32 farClip
 );
 
+/* NitroSystem G3D library/global-state initialization. */
+void NNS_G3dInit(void);
+void NNS_G3dGlbInit(void);
+int Arkeon_NNS_G3dInitProbe(void);
+
 /* Arkeon-owned snapshot/reset bridge for the host NNS G3D global state. */
 void Arkeon_NNS_G3dGlbReset(void);
 int Arkeon_NNS_G3dGlbGetLightingState(
