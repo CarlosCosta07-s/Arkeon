@@ -93,12 +93,40 @@ extern "C" fn nns_gfd_free_palette(key: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        nns_gfd_alloc_palette, nns_gfd_alloc_texture, nns_gfd_free_palette, nns_gfd_free_texture,
-        with_active_session_mut,
+        arkeon_gfd_configure_vram_limits, nns_gfd_alloc_palette, nns_gfd_alloc_texture,
+        nns_gfd_free_palette, nns_gfd_free_texture, with_active_session_mut,
     };
     use crate::ds_address_ffi::bind_ds_address_api;
     use crate::guest_memory::{GuestMemoryDomain, GuestMemorySession};
     use crate::gx_vram_ffi::{gx_set_bank_for_tex, gx_set_bank_for_tex_pltt};
+
+    #[test]
+    fn pipeline_vram_limits_are_applied_to_the_current_arm9_session() {
+        assert_eq!(arkeon_gfd_configure_vram_limits(0x40000, 0x8000), 0);
+
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        assert_eq!(arkeon_gfd_configure_vram_limits(0x40000, 0x8000), 1);
+
+        gx_set_bank_for_tex(0x003); // A/B texture slots expose 256 KiB.
+        gx_set_bank_for_tex_pltt(0x010); // E texture-palette slot exposes 64 KiB.
+
+        let texture = nns_gfd_alloc_texture(0x40000, 0, 0);
+        assert_ne!(texture, 0, "configured 256 KiB texture window is allocatable");
+        assert_eq!(
+            nns_gfd_alloc_texture(16, 0, 0),
+            0,
+            "texture allocation cannot cross the configured window"
+        );
+
+        let palette = nns_gfd_alloc_palette(0x8000, 0, 0);
+        assert_ne!(palette, 0, "configured palette window is allocatable");
+        assert_eq!(
+            nns_gfd_alloc_palette(8, 0, 0),
+            0,
+            "palette allocation cannot cross the configured window"
+        );
+    }
 
     #[test]
     fn gfd_callbacks_allocate_and_free_against_the_bound_session() {
