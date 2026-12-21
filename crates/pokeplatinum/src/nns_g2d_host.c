@@ -220,8 +220,8 @@ BOOL NNS_G2dGetUnpackedBGCharacterData(
         return FALSE;
     }
     view->data.character.pixelFmt = g2d_read_u32(payload + 4u);
-    view->data.character.H = (s16)g2d_read_u16(payload);
-    view->data.character.W = (s16)g2d_read_u16(payload + 2u);
+    view->data.character.H = g2d_read_u16(payload);
+    view->data.character.W = g2d_read_u16(payload + 2u);
     view->data.character.mappingType = g2d_read_u32(payload + 8u);
     view->data.character.characterFmt = g2d_read_u32(payload + 12u);
     view->data.character.szByte = data_size;
