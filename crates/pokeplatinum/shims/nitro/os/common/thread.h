@@ -1,6 +1,7 @@
 #ifndef ARKEON_NITRO_OS_COMMON_THREAD_HOST_H
 #define ARKEON_NITRO_OS_COMMON_THREAD_HOST_H
 
+#include <stddef.h>
 #include <nitro/types.h>
 #include <nitro/os/common/context.h>
 
@@ -80,6 +81,25 @@ typedef struct OSThreadInfo {
     OSThread *list;
     void *switchCallback;
 } OSThreadInfo;
+
+/* NitroSDK thread globals and read-only accessors used by Platinum C. */
+extern OSThreadInfo OSi_ThreadInfo;
+
+static inline OSThreadInfo *OS_GetThreadInfo(void)
+{
+    return &OSi_ThreadInfo;
+}
+
+static inline OSThread *OS_GetCurrentThread(void)
+{
+    return OS_GetThreadInfo()->current;
+}
+
+static inline void OS_InitThreadQueue(OSThreadQueue *queue)
+{
+    queue->head = NULL;
+    queue->tail = NULL;
+}
 
 #ifdef __cplusplus
 }

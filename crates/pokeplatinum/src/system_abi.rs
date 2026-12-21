@@ -18,6 +18,8 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_SystemPrefixLayout(values: *mut usize);
     fn Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values: *mut usize);
     fn Arkeon_Pokeplatinum_OsThreadHostAbiLayout(values: *mut usize);
+    fn Arkeon_Pokeplatinum_InitializeOsThreadHostState() -> i32;
+    fn Arkeon_Pokeplatinum_OsThreadHostState(values: *mut usize);
 }
 
 #[cfg(test)]
@@ -87,6 +89,28 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
     unsafe { Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values.as_mut_ptr()) };
     values
 }
+/// Initializes the native C launcher/idle OSThread records and OSi_ThreadInfo.
+///
+/// The records are process-global host C objects. The Rust scheduler remains
+/// session-owned; user-thread registration and synchronized current-pointer
+/// updates are not provided by this initializer.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn initialize_os_thread_host_state() -> bool {
+    // SAFETY: this no-argument C helper initializes its own static C records.
+    unsafe { Arkeon_Pokeplatinum_InitializeOsThreadHostState() == 1 }
+}
+
+/// Returns the initialized host C thread-info prefix and launcher/idle metadata.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn os_thread_host_state() -> [usize; 12] {
+    let mut values = [0_usize; 12];
+    // SAFETY: the C helper writes exactly twelve scalar metadata values.
+    unsafe { Arkeon_Pokeplatinum_OsThreadHostState(values.as_mut_ptr()) };
+    values
+}
+
 /// Returns the native C ABI of OSThread/OSThreadInfo as compiled for this host.
 ///
 /// This is deliberately separate from the 32-bit guest wire layout in

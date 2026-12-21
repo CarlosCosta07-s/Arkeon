@@ -1,8 +1,8 @@
 //! ABI host para OS_InitThread, OS_IsThreadAvailable, OS_DisableScheduler, OS_EnableScheduler, OS_RescheduleThread, OS_YieldThread e OS_Sleep.
 //!
-//! Esta camada inicializa o scheduler host por GuestMemorySession e as
-//! identidades launcher/idle. A criação de OSThread de usuário, a estrutura
-//! C OSThread/OSThreadInfo, wakeup C e o idle event pump continuam etapas posteriores.
+//! Esta camada inicializa o scheduler host por GuestMemorySession e publica
+//! os registros C host-native launcher/idle em OSi_ThreadInfo. A criação de
+//! OSThread de usuário, o wakeup C e o idle event pump continuam pendentes.
 
 use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
@@ -80,8 +80,15 @@ pub fn os_thread_api_failure_count() -> u64 {
 #[unsafe(export_name = "OS_InitThread")]
 pub extern "C" fn os_init_thread() {
     let result = with_active_session_mut(GuestMemorySession::initialize_os_thread_runtime_once);
-    if !matches!(result, Some(Ok(_))) {
-        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    match result {
+        Some(Ok(_)) => {
+            if !arkeon_pokeplatinum::system_abi::initialize_os_thread_host_state() {
+                API_FAILURES.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        _ => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -227,6 +234,12 @@ mod tests {
         assert_eq!(idle_state.priority, OsThreadPriority::IDLE);
         assert_eq!(idle_state.state, OsThreadState::Ready);
         assert_eq!(idle_state.id.get(), 1);
+
+        // O C original recebe objetos host-native, separados dos wires guest.
+        assert_eq!(
+            arkeon_pokeplatinum::system_abi::os_thread_host_state(),
+            [1, 1, 1, 1, 0, 16, 1, 1, 1, 32, 272, 32]
+        );
 
         // A segunda chamada não cria identidades adicionais.
         assert_eq!(runtime.thread_count(), 2);

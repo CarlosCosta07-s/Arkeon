@@ -1,7 +1,54 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <nitro/os/common/thread.h>
+
+/*
+ * One native Nitro thread-info domain is exposed per active Platinum process.
+ * The scheduler remains owned by GuestMemorySession; these C records are the
+ * host ABI objects that original C readers expect from OSi_ThreadInfo.
+ */
+OSThreadInfo OSi_ThreadInfo;
+
+static OSThread arkeon_launcher_thread;
+static OSThread arkeon_idle_thread;
+
+int Arkeon_Pokeplatinum_InitializeOsThreadHostState(void)
+{
+    memset(&OSi_ThreadInfo, 0, sizeof(OSi_ThreadInfo));
+    memset(&arkeon_launcher_thread, 0, sizeof(arkeon_launcher_thread));
+    memset(&arkeon_idle_thread, 0, sizeof(arkeon_idle_thread));
+
+    arkeon_launcher_thread.state = OS_THREAD_STATE_READY;
+    arkeon_launcher_thread.id = 0;
+    arkeon_launcher_thread.priority = OS_THREAD_LAUNCHER_PRIORITY;
+    arkeon_launcher_thread.next = &arkeon_idle_thread;
+
+    arkeon_idle_thread.state = OS_THREAD_STATE_READY;
+    arkeon_idle_thread.id = 1;
+    arkeon_idle_thread.priority = OS_THREAD_PRIORITY_MAX + 1u;
+
+    OSi_ThreadInfo.current = &arkeon_launcher_thread;
+    OSi_ThreadInfo.list = &arkeon_launcher_thread;
+    return OS_GetCurrentThread() == &arkeon_launcher_thread ? 1 : 0;
+}
+
+void Arkeon_Pokeplatinum_OsThreadHostState(size_t *values)
+{
+    values[0] = OS_GetThreadInfo() == &OSi_ThreadInfo;
+    values[1] = OS_GetCurrentThread() == &arkeon_launcher_thread;
+    values[2] = OSi_ThreadInfo.list == &arkeon_launcher_thread;
+    values[3] = arkeon_launcher_thread.state;
+    values[4] = arkeon_launcher_thread.id;
+    values[5] = arkeon_launcher_thread.priority;
+    values[6] = arkeon_launcher_thread.next == &arkeon_idle_thread;
+    values[7] = arkeon_idle_thread.state;
+    values[8] = arkeon_idle_thread.id;
+    values[9] = arkeon_idle_thread.priority;
+    values[10] = sizeof(OSThread);
+    values[11] = sizeof(OSThreadInfo);
+}
 
 /*
  * This probe measures the C type seen by native Platinum translation units.
