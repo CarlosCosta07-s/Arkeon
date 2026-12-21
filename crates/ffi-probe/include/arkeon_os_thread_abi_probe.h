@@ -14,6 +14,7 @@ int32_t OS_IsAlarmAvailable(void);
 void OS_Sleep(uint32_t milliseconds);
 uint32_t OS_DisableScheduler(void);
 uint32_t OS_EnableScheduler(void);
+void OS_RescheduleThread(void);
 
 /* C fixture entry point used by the Rust ABI test. */
 int32_t arkeon_os_thread_abi_probe(void);
