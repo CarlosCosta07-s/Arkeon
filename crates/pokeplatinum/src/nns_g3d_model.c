@@ -2455,6 +2455,46 @@ NNSG3dPlttKey NNS_G3dPlttReleasePlttKey(NNSG3dResTex *texture)
     return key;
 }
 
+/* Unit-test probe for the full Easy3D texture/palette key release contract. */
+int Arkeon_NNS_G3dTextureKeyReleaseProbe(void)
+{
+    NNSG3dResTex texture;
+    NNSG3dTexKey texture_key = 0u;
+    NNSG3dTexKey texture4x4_key = 0u;
+    NNSG3dPlttKey palette_key;
+
+    memset(&texture, 0, sizeof(texture));
+    texture.texInfo.vramKey = 0x00010004u;
+    texture.tex4x4Info.vramKey = 0x80020008u;
+    texture.plttInfo.vramKey = 0x00030010u;
+    texture.texInfo.flag = 0x0005u;
+    texture.tex4x4Info.flag = 0x0009u;
+    texture.plttInfo.flag = 0x0011u;
+
+    NNS_G3dTexReleaseTexKey(&texture, &texture_key, &texture4x4_key);
+    if (texture_key != 0x00010004u || texture4x4_key != 0x80020008u) {
+        return 1;
+    }
+    if (texture.texInfo.vramKey != 0u || texture.tex4x4Info.vramKey != 0u
+        || texture.texInfo.flag != 0x0004u || texture.tex4x4Info.flag != 0x0008u) {
+        return 2;
+    }
+
+    palette_key = NNS_G3dPlttReleasePlttKey(&texture);
+    if (palette_key != 0x00030010u || texture.plttInfo.vramKey != 0u
+        || texture.plttInfo.flag != 0x0010u) {
+        return 3;
+    }
+
+    texture_key = 99u;
+    texture4x4_key = 101u;
+    NNS_G3dTexReleaseTexKey(NULL, &texture_key, &texture4x4_key);
+    if (texture_key != 0u || texture4x4_key != 0u) {
+        return 4;
+    }
+    return 0;
+}
+
 
 /*
  * Host-side validation keeps the original Nitro offsets and flags, but refuses
