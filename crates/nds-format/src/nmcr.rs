@@ -649,7 +649,8 @@ mod tests {
     fn rejects_truncated_multicell_bank_header() {
         let mut bytes = sample_nmcr(&[]);
         bytes.truncate(FILE_HEADER_SIZE + SECTION_HEADER_SIZE + 8);
-        write_u32(&mut bytes, 8, bytes.len() as u32);
+        let truncated_file_size = bytes.len() as u32;
+        write_u32(&mut bytes, 8, truncated_file_size);
         write_u32(&mut bytes, FILE_HEADER_SIZE + 4, (SECTION_HEADER_SIZE + 8) as u32);
         assert!(matches!(
             NmcrFile::parse(&bytes),
