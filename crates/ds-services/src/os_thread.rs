@@ -1499,10 +1499,7 @@ impl OsThreadHostRuntime {
     ///
     /// Corresponde a OS_RescheduleThread: só ocorre preempção quando existe
     /// uma thread Ready com prioridade numericamente menor que a corrente.
-    pub fn reschedule_current(
-        &self,
-        caller: OsThreadId,
-    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+    pub fn reschedule_current(&self, caller: OsThreadId) -> Result<OsThreadId, OsThreadSchedulerError> {
         let mut scheduler = self.lock_scheduler();
         Self::require_current(&scheduler, caller)?;
         let selected = scheduler.reschedule()?;
@@ -1898,8 +1895,7 @@ impl OsThreadHostRuntime {
     }
 
     /// Reavalia o scheduler a partir da thread Nitro vinculada à thread host atual.
-    pub fn reschedule_bound_current_thread()
-    -> Result<Option<OsThreadId>, OsThreadSchedulerError> {
+    pub fn reschedule_bound_current_thread() -> Result<Option<OsThreadId>, OsThreadSchedulerError> {
         let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
         let Some(binding) = binding else {
             return Ok(None);
