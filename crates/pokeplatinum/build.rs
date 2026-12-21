@@ -6900,7 +6900,9 @@ fn write_graphics_host_source(
     const VRAM_SWITCH: &str = "            case NNS_G2D_VRAM_TYPE_2DSUB:\n                tiles->mappingType = GXS_GetOBJVRamModeChar();\n                break;\n            }\n\n            sImageLayoutLoadFuncs2[layout](tiles, baseAddr, vramType, imageProxy);";
     const VRAM_SWITCH_HOST: &str = "            case NNS_G2D_VRAM_TYPE_2DSUB:\n                tiles->mappingType = GXS_GetOBJVRamModeChar();\n                break;\n            default:\n                tiles = NULL;\n                break;\n            }\n\n            if (tiles != NULL) {\n                sImageLayoutLoadFuncs2[layout](tiles, baseAddr, vramType, imageProxy);\n            }";
     if host_source.matches(VRAM_SWITCH).count() != 1 {
-        return Err("graphics.c mudou os casos de VRAM em LoadImageMappingAndSetVramMode".to_owned());
+        return Err(
+            "graphics.c mudou os casos de VRAM em LoadImageMappingAndSetVramMode".to_owned(),
+        );
     }
     host_source = host_source.replacen(VRAM_SWITCH, VRAM_SWITCH_HOST, 1);
 
