@@ -6877,6 +6877,33 @@ fn write_graphics_host_source(
     }
     host_source = host_source.replacen(OBJECT_FUNCTION, OBJECT_FUNCTION_HOST, 1);
 
+    // Guard the ImageMappingLayout function tables and refuse unsupported
+    // 3D/BG-combined VRAM targets rather than dispatching an invalid transfer.
+    const IMAGE_MAPPING_FUNCTION: &str = "static u32 LoadImageMapping(void *ncgrBuffer, enum ImageMappingLayout layout, u32 size, NNS_G2D_VRAM_TYPE vramType, u32 baseAddr, NNSG2dImageProxy *imageProxy)\\n{\\n    u32 result = 0;\\n\\n    if (ncgrBuffer != NULL) {";
+    const IMAGE_MAPPING_FUNCTION_HOST: &str = "static u32 LoadImageMapping(void *ncgrBuffer, enum ImageMappingLayout layout, u32 size, NNS_G2D_VRAM_TYPE vramType, u32 baseAddr, NNSG2dImageProxy *imageProxy)\\n{\\n    u32 result = 0;\\n\\n    if (ncgrBuffer != NULL) {\\n        if ((u32)layout >= (u32)(sizeof(sImageLayoutLoadFuncs) / sizeof(sImageLayoutLoadFuncs[0]))) {\\n            Heap_Free(ncgrBuffer);\\n            return 0;\\n        }";
+    if host_source.matches(IMAGE_MAPPING_FUNCTION).count() != 1 {
+        return Err("graphics.c mudou a função LoadImageMapping".to_owned());
+    }
+    host_source = host_source.replacen(IMAGE_MAPPING_FUNCTION, IMAGE_MAPPING_FUNCTION_HOST, 1);
+
+    const IMAGE_MAPPING_MODE_FUNCTION: &str = "static void LoadImageMappingAndSetVramMode(void *ncgrBuffer, enum ImageMappingLayout layout, u32 size, NNS_G2D_VRAM_TYPE vramType, u32 baseAddr, NNSG2dImageProxy *imageProxy)\\n{\\n    if (ncgrBuffer != NULL) {";
+    const IMAGE_MAPPING_MODE_FUNCTION_HOST: &str = "static void LoadImageMappingAndSetVramMode(void *ncgrBuffer, enum ImageMappingLayout layout, u32 size, NNS_G2D_VRAM_TYPE vramType, u32 baseAddr, NNSG2dImageProxy *imageProxy)\\n{\\n    if (ncgrBuffer != NULL) {\\n        if ((u32)layout >= (u32)(sizeof(sImageLayoutLoadFuncs2) / sizeof(sImageLayoutLoadFuncs2[0]))) {\\n            Heap_Free(ncgrBuffer);\\n            return;\\n        }";
+    if host_source.matches(IMAGE_MAPPING_MODE_FUNCTION).count() != 1 {
+        return Err("graphics.c mudou a função LoadImageMappingAndSetVramMode".to_owned());
+    }
+    host_source = host_source.replacen(
+        IMAGE_MAPPING_MODE_FUNCTION,
+        IMAGE_MAPPING_MODE_FUNCTION_HOST,
+        1,
+    );
+
+    const VRAM_SWITCH: &str = "            case NNS_G2D_VRAM_TYPE_2DSUB:\\n                tiles->mappingType = GXS_GetOBJVRamModeChar();\\n                break;\\n            }\\n\\n            sImageLayoutLoadFuncs2[layout](tiles, baseAddr, vramType, imageProxy);";
+    const VRAM_SWITCH_HOST: &str = "            case NNS_G2D_VRAM_TYPE_2DSUB:\\n                tiles->mappingType = GXS_GetOBJVRamModeChar();\\n                break;\\n            default:\\n                tiles = NULL;\\n                break;\\n            }\\n\\n            if (tiles != NULL) {\\n                sImageLayoutLoadFuncs2[layout](tiles, baseAddr, vramType, imageProxy);\\n            }";
+    if host_source.matches(VRAM_SWITCH).count() != 1 {
+        return Err("graphics.c mudou os casos de VRAM em LoadImageMappingAndSetVramMode".to_owned());
+    }
+    host_source = host_source.replacen(VRAM_SWITCH, VRAM_SWITCH_HOST, 1);
+
     // Avoid leaking the compressed member if allocating its decoded buffer fails.
     let old_failure = "            if (uncompBuf) {\n                MI_UncompressLZ8(data, uncompBuf);\n                Heap_Free(data);\n            }\n\n            data = uncompBuf;";
     let new_failure = "            if (uncompBuf) {\n                MI_UncompressLZ8(data, uncompBuf);\n            }\n            Heap_Free(data);\n            data = uncompBuf;";
