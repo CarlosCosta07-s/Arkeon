@@ -100,7 +100,7 @@ pub struct OsMutexQueueWire {
 /// metadata only. It does not save or restore ARM registers and does not make a
 /// host worker use the guest stack.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[repr(C, align(8))]
+#[repr(C)]
 pub struct OsThreadWire {
     /// Guest CPU and coprocessor context.
     pub context: OsContextWire,
@@ -164,7 +164,9 @@ pub struct OsThreadInfoWire {
 // CPContext is 0x1C bytes and OSThread.state begins at 0x64, not 0x68.
 const _: () = {
     assert!(core::mem::size_of::<OsCpContextWire>() == 0x1C);
+    assert!(core::mem::align_of::<OsCpContextWire>() == 4);
     assert!(core::mem::size_of::<OsContextWire>() == 0x64);
+    assert!(core::mem::align_of::<OsContextWire>() == 4);
     assert!(core::mem::offset_of!(OsThreadWire, state) == 0x64);
     assert!(core::mem::offset_of!(OsThreadWire, next) == 0x68);
     assert!(core::mem::offset_of!(OsThreadWire, id) == 0x6C);
@@ -173,7 +175,9 @@ const _: () = {
     assert!(core::mem::offset_of!(OsThreadWire, join_queue) == 0x9C);
     assert!(core::mem::offset_of!(OsThreadWire, system_errno) == 0xBC);
     assert!(core::mem::size_of::<OsThreadWire>() == 0xC0);
+    assert!(core::mem::align_of::<OsThreadWire>() == 4);
     assert!(core::mem::size_of::<OsThreadInfoWire>() == 0x10);
+    assert!(core::mem::align_of::<OsThreadInfoWire>() == 4);
 };
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
