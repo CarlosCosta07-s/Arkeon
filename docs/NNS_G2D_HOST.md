@@ -162,3 +162,18 @@ O método render_nanr_cell_frame agora aplica as propriedades NANR Affine depois
 Os testes sintéticos verificam escala horizontal 2x combinada com translação e a recusa de escala nula. A implementação é uma primeira integração host do resultado afim: ainda precisa ser comparada com o comportamento de NitroSystem em cenas reais e com os limites de precisão/ordem de transformação do jogo.
 
 Limites: isso não implementa ainda a pilha de matrizes e os flags de override de sprite.c; também não conecta a animação à cena game_opening, não processa NMCR/multicélulas e não comprova primeiro boot jogável. Não foi executado build/teste local nesta alteração; o status de CI consultado para o commit ainda não retornou verificações.
+
+
+## 18. Incremento 11: parser NMCR e resolução do nível multicélula (21/12/2026)
+
+O crate `arkeon-cartridge` agora reconhece a assinatura RCMN como `NitroResourceKind::MultiCell` e interpreta a seção KBCM/MCBK. O parser usa o cabeçalho MCBK de 20 bytes, valida os offsets relativos ao payload, mede a tabela de registros de 8 bytes e resolve cada intervalo de propriedades de 8 bytes a partir do offset relativo ao registro MultiCell. Preserva os campos de cabeçalho ainda não interpretados, os contadores exibido/carregado, o offset original e valores desconhecidos de `frameMode`.
+
+As propriedades são decodificadas como `sequence_index`, translação X/Y assinada, `frameMode` e `uniqueID`. Os modos documentados `0x20` (reiniciar ao retomar) e `0x21` (continuar enquanto oculto) recebem variantes tipadas; outros valores permanecem em `Other(raw)`. O parser recusa IDs duplicados dentro da mesma multicélula, contadores exibidos maiores que os carregados, tabelas/intervalos fora da seção, offsets antes da área de dados e alinhamento inválido. Bancos vazios sem uma área de propriedades também são aceitos.
+
+`NanrPlayer::current_nmcr_multi_cell` agora valida que a sequência atual é do tipo multicélula, resolve o índice do frame para o banco NMCR e expõe as propriedades de sequência/posicionamento. Isso fornece a ponte de dados entre o relógio NANR e os recursos MCBK, sem assumir que as sequências-filhas já foram desenhadas.
+
+Origem: implementação própria do Arkeon; nenhum código ou asset do Eidos foi reutilizado. Referência funcional Eidos consultada em 21/12/2026: HEAD `330f1208166e2a4653d13ce599992c9c3037a9fe`; não há equivalência direta para o formato NitroSystem NMCR específico de Platinum. Estrutura MCBK conferida na especificação pública do Nitro Multi Cell Bank: https://ds-pokemon-hacking.github.io/docs/universal/resources/nitro/graphics_2d/section_mcbk/.
+
+Testes sintéticos adicionados para assinatura, campos de propriedade, modos conhecidos/desconhecidos, multicélulas vazias, offsets e contagens malformadas, IDs duplicados, cabeçalho truncado e resolução NANR→NMCR. Não foi possível executar `cargo fmt`, `cargo test` nem `cargo clippy` neste ambiente; estes testes estão escritos, mas ainda não foram executados.
+
+Limite: não há ainda composição dos filhos NANR em um único frame, execução real dos modos `0x20/0x21` com foco/ocultação, parsing NMAR nem integração com `sprite.c`/`NNS_G2dDrawMultiCellAnimation`. Isso não comprova o primeiro boot jogável nem o funcionamento nas plataformas Windows, Linux ou Android.
