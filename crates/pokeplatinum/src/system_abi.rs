@@ -170,45 +170,42 @@ mod tests {
 
         assert_eq!(pointer_size, core::mem::size_of::<usize>());
         assert_eq!(pointer_alignment, core::mem::align_of::<usize>());
-        assert_eq!(pointer_size, 8, "PC/Android native targets are 64-bit");
+        assert_eq!(pointer_size, 8);
 
-        assert_eq!(layout[6], 0, "OSThread begins with OSContext");
-        assert_eq!(layout[7], layout[2], "state follows native OSContext");
-        assert_eq!(layout[8] % pointer_alignment, 0, "next pointer is aligned");
-        assert_eq!(layout[9], layout[8] + pointer_size, "id follows next pointer");
-        assert_eq!(layout[10], layout[9] + 4, "priority follows id");
-        assert_eq!(layout[11] % pointer_alignment, 0, "profiler pointer is aligned");
-        assert_eq!(layout[12] % pointer_alignment, 0, "queue pointer is aligned");
-        assert_eq!(layout[13] % pointer_alignment, 0, "link is pointer-aligned");
-        assert_eq!(layout[14] % pointer_alignment, 0, "mutex pointer is aligned");
-        assert_eq!(layout[15] % pointer_alignment, 0, "mutex queue is aligned");
-        assert_eq!(layout[16] % 4, 0, "stackTop is a u32 field");
+        assert_eq!(layout[6], 0);
+        assert_eq!(layout[7], layout[2]);
+        assert_eq!(layout[8] % pointer_alignment, 0);
+        assert_eq!(layout[9], layout[8] + pointer_size);
+        assert_eq!(layout[10], layout[9] + 4);
+        assert_eq!(layout[11] % pointer_alignment, 0);
+        assert_eq!(layout[12] % pointer_alignment, 0);
+        assert_eq!(layout[13] % pointer_alignment, 0);
+        assert_eq!(layout[14] % pointer_alignment, 0);
+        assert_eq!(layout[15] % pointer_alignment, 0);
+        assert_eq!(layout[16] % 4, 0);
         assert_eq!(layout[17], layout[16] + 4);
         assert_eq!(layout[18], layout[17] + 4);
-        assert_eq!(layout[19] % pointer_alignment, 0, "join queue is aligned");
-        assert_eq!(layout[20] % pointer_alignment, 0, "specific array is aligned");
-        assert_eq!(layout[21] % pointer_alignment, 0, "alarm pointer is aligned");
-        assert_eq!(layout[22] % pointer_alignment, 0, "destructor pointer is aligned");
-        assert_eq!(layout[23] % pointer_alignment, 0, "user parameter is aligned");
-        assert_eq!(layout[24] % 4, 0, "systemErrno is an i32 field");
-        assert_eq!(layout[4] % layout[5], 0, "OSThread size is aligned");
+        assert_eq!(layout[19] % pointer_alignment, 0);
+        assert_eq!(layout[20] % pointer_alignment, 0);
+        assert_eq!(layout[21] % pointer_alignment, 0);
+        assert_eq!(layout[22] % pointer_alignment, 0);
+        assert_eq!(layout[23] % pointer_alignment, 0);
+        assert_eq!(layout[24] % 4, 0);
+        assert_eq!(layout[4] % layout[5], 0);
         assert_eq!(layout[5], pointer_alignment);
-        assert_eq!(layout[25] % pointer_alignment, 0, "OSThreadInfo size is aligned");
+        assert_eq!(layout[25] % pointer_alignment, 0);
         assert_eq!(layout[26], pointer_alignment);
-        assert_eq!(layout[27], 0, "isNeedRescheduling begins at offset zero");
-        assert_eq!(layout[28], 2, "irqDepth follows the first u16");
-        assert_eq!(layout[29] % pointer_alignment, 0, "current pointer is aligned");
-        assert_eq!(layout[30] % pointer_alignment, 0, "list pointer is aligned");
-        assert_eq!(layout[31] % pointer_alignment, 0, "switch callback is aligned");
-        assert_eq!(layout[32], pointer_size * 2, "OSThreadQueue is two host pointers");
+        assert_eq!(layout[27], 0);
+        assert_eq!(layout[28], 2);
+        assert_eq!(layout[29] % pointer_alignment, 0);
+        assert_eq!(layout[30] % pointer_alignment, 0);
+        assert_eq!(layout[31] % pointer_alignment, 0);
+        assert_eq!(layout[32], pointer_size * 2);
         assert_eq!(layout[33], pointer_alignment);
-        assert_eq!(layout[34], pointer_size * 2, "OSThreadLink is two host pointers");
-        assert_eq!(layout[35], pointer_size * 2, "OSMutexQueue is two host pointers");
+        assert_eq!(layout[34], pointer_size * 2);
+        assert_eq!(layout[35], pointer_size * 2);
         assert!(layout[4] > layout[2]);
-        assert!(
-            layout[36] == 0 || layout[36] == 1,
-            "SDK_ARM9 compile flag is reported as a boolean"
-        );
+        assert!(layout[36] <= 1);
     }
 
     #[test]
