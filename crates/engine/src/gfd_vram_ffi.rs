@@ -252,19 +252,71 @@ mod tests {
     }
 
     #[test]
+    #[allow(unsafe_code)]
     fn easy3d_pipeline_lifecycle_is_session_bound_and_idempotent() {
+        use arkeon_ds_services::os_arena_ffi::{
+            Arkeon_ConfigurePlatinumMainArena, OS_InitArena, bind_platinum_main_arena_backing,
+        };
+        use arkeon_ds_services::platinum_arm9_memory::{
+            PLATINUM_ARM9_MAIN_ARENA_HI, PLATINUM_ARM9_MAIN_RAM_BASE,
+            PLATINUM_ARM9_MAIN_RAM_END,
+        };
+        use arkeon_ds_services::platinum_heap_ffi::Arkeon_InitializePlatinumHeapSystem;
+
         unsafe extern "C" {
             fn Arkeon_Easy3D_PipelineLifecycleProbe() -> i32;
         }
 
-        let mut session = GuestMemorySession::new(4096, 4096);
+        // Easy3D allocates G3DPipelineBuffers from HEAP_ID_SYSTEM. Recreate the
+        // same prerequisites as the real startup path: a four-MiB guest Main
+        // RAM region, Main Arena aliasing that exact backing, and Platinum's
+        // root ExpHeaps. The previous 4-KiB-only fixture omitted all of this.
+        let _global_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // SAFETY: the shared test lock guarantees there is no active Platinum
+        // worker, IRQ callback or outstanding arena pointer from another test.
+        unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
+
+        let main_ram_bytes = (PLATINUM_ARM9_MAIN_RAM_END - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let mut session = GuestMemorySession::new(main_ram_bytes, main_ram_bytes);
+        let main_ram_region = session
+            .allocate_arm9_main_ram()
+            .expect("allocate full ARM9 Main RAM for Easy3D");
+        let main_ram_backing = session
+            .shared_backing(GuestMemoryDomain::Arm9, main_ram_region)
+            .expect("share the exact guest Main RAM backing");
+
+        let main_arena_low = 0x0210_0000;
+        let arena_offset = (main_arena_low - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
+        let arena_capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_arena_low) as usize;
+        assert_eq!(
+            Arkeon_ConfigurePlatinumMainArena(
+                main_arena_low,
+                PLATINUM_ARM9_MAIN_ARENA_HI,
+                32,
+            ),
+            1,
+            "configure the Platinum Main Arena"
+        );
+        assert!(bind_platinum_main_arena_backing(
+            main_ram_backing
+                .subrange(arena_offset, arena_capacity)
+                .expect("Main Arena is a subrange of guest Main RAM")
+        ));
+        OS_InitArena();
+        assert_eq!(
+            Arkeon_InitializePlatinumHeapSystem(0),
+            1,
+            "initialize Platinum's four root heaps before Easy3D"
+        );
+
         let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
         gx_set_bank_for_tex(0x003); // VRAM A/B expose the 256 KiB texture window.
         gx_set_bank_for_tex_pltt(0x010); // VRAM E exposes the palette window.
 
         // SAFETY: the probe initializes and shuts down the original Easy3D
-        // pipeline synchronously under this live session, without retaining
-        // pointers to the session or to its guest VRAM.
+        // pipeline synchronously under the fully initialized ARM9 session.
         let status = unsafe { Arkeon_Easy3D_PipelineLifecycleProbe() };
         assert_eq!(
             status, 0,
@@ -294,6 +346,11 @@ mod tests {
             "palette allocations must remain inside Easy3D's configured window"
         );
         assert_eq!(nns_gfd_free_palette(palette), 1);
+
+        drop(_binding);
+        // SAFETY: the probe has freed its pipeline allocation, the explicit
+        // GFD keys above are released, and no C code retains a heap pointer.
+        unsafe { crate::platinum_machine_reset::reset_platinum_machine_globals() };
     }
 
     #[test]
