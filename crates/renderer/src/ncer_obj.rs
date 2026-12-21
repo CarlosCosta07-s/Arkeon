@@ -268,6 +268,8 @@ pub fn render_nanr_cell_frame(
 /// As escalas NANR usam 20.12; o ângulo percorre uma volta em 16 bits.
 /// O mapeamento inverso mantém prioridade e máscara OBJ window durante o
 /// reamostramento. A precisão deve ser comparada com cenas reais do jogo.
+// The arguments mirror the fields of a single NANR affine property and its target frame.
+#[allow(clippy::too_many_arguments)]
 fn affine_obj_render_result(
     frame: ObjRenderResult,
     width: u32,
