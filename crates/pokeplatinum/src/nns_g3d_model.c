@@ -1822,7 +1822,7 @@ static int nns_build_bta_texture_matrix(
     return 1;
 }
 
-/* Return 1 when a BTA matrix was installed, 0 when this material is static. */
+/* Return 1 when a material texture matrix was installed, 0 when untextured. */
 static int nns_push_material_texture_matrix(
     NNSG3dRenderObj *render_object,
     ArkeonNnsG3dResource *resource,
@@ -1831,7 +1831,17 @@ static int nns_push_material_texture_matrix(
     NNSG3dResMat *material;
     NNSG3dResMatData *material_data;
     ArkeonNnsDictView material_dictionary;
-    ArkeonNnsBtaTexSrtSample sample;
+    ArkeonNnsBtaTexSrtSample sample = {
+        ARKEON_NNS_FX32_ONE,
+        ARKEON_NNS_FX32_ONE,
+        0,
+        ARKEON_NNS_FX32_ONE,
+        0,
+        0,
+        ARKEON_NNS_BTA_SAMPLE_SCALE_ONE
+            | ARKEON_NNS_BTA_SAMPLE_ROTATION_ZERO
+            | ARKEON_NNS_BTA_SAMPLE_TRANSLATION_ZERO
+    };
     u32 material_size;
     u32 texture_mode = 3u;
     u32 position_mode = 2u;
@@ -1858,12 +1868,16 @@ static int nns_push_material_texture_matrix(
     if (material_name == NULL || material_data == NULL) {
         return -1;
     }
+    if (material_data->origWidth == 0u || material_data->origHeight == 0u) {
+        return 0;
+    }
 
     sampled = Arkeon_NNS_G3dBtaSampleForMaterial(
         render_object, material_name, &sample);
-    if (sampled <= 0) {
-        return sampled;
+    if (sampled < 0) {
+        return -1;
     }
+    /* No matching animation means the identity sample resolves to NSBMD SRT. */
     if (!nns_merge_bta_material_srt(material_data, &sample)) {
         return -1;
     }
