@@ -17,6 +17,7 @@ use crate::obj::{
 const OAM_ENTRY_BYTES: usize = 8;
 const OAM_ENTRY_COUNT: usize = 128;
 const AFFINE_MATRIX_COUNT: usize = 32;
+const _: () = assert!(OAM_BYTES % OAM_ENTRY_BYTES == 0);
 
 /// Erros ao preparar ou rasterizar uma célula NCER.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,10 +141,10 @@ pub fn render_ncer_cell(
     tiles: &[u8],
     mapping: ObjMapping,
     affine_matrices: &[(u8, ObjAffineMatrix)],
-    width: u32,
-    height: u32,
+    frame_size: (u32, u32),
     mosaic: MosaicSize,
 ) -> Result<ObjRenderResult, NcerObjRenderError> {
+    let (width, height) = frame_size;
     let cell = cell_bank.cell(cell_index)?;
     let object_count = cell.number_objects();
     if object_count > OAM_ENTRY_COUNT {
@@ -166,7 +167,7 @@ pub fn render_ncer_cell(
 
     let mut oam = vec![0_u8; OAM_BYTES];
     // OAM 0x0200 esconde uma entrada não-afim sem alterar os outros registros.
-    for entry in oam.chunks_exact_mut(OAM_ENTRY_BYTES) {
+    for entry in oam.as_mut_slice().as_chunks_mut::<OAM_ENTRY_BYTES>().0 {
         entry[..2].copy_from_slice(&0x0200_u16.to_le_bytes());
     }
 
@@ -221,10 +222,10 @@ pub fn render_nanr_cell_frame(
     tiles: &[u8],
     mapping: ObjMapping,
     affine_matrices: &[(u8, ObjAffineMatrix)],
-    width: u32,
-    height: u32,
+    frame_size: (u32, u32),
     mosaic: MosaicSize,
 ) -> Result<ObjRenderResult, NcerObjRenderError> {
+    let (width, height) = frame_size;
     let animated_cell = player.current_ncer_cell(cell_bank)?;
     let frame = render_ncer_cell(
         cell_bank,
@@ -232,8 +233,7 @@ pub fn render_nanr_cell_frame(
         tiles,
         mapping,
         affine_matrices,
-        width,
-        height,
+        frame_size,
         mosaic,
     )?;
 
@@ -440,8 +440,7 @@ mod tests {
             &tiles,
             ObjMapping::OneDimensional { boundary_shift: 0 },
             &[],
-            8,
-            8,
+            (8, 8),
             MosaicSize::one(),
         )
         .unwrap();
@@ -470,8 +469,7 @@ mod tests {
             &tiles,
             ObjMapping::OneDimensional { boundary_shift: 0 },
             &[],
-            8,
-            8,
+            (8, 8),
             MosaicSize::one(),
         )
         .unwrap();
@@ -499,8 +497,7 @@ mod tests {
                 &tiles,
                 ObjMapping::OneDimensional { boundary_shift: 0 },
                 &[],
-                8,
-                8,
+                (8, 8),
                 MosaicSize::one(),
             ),
             Err(NcerObjRenderError::MissingAffineMatrix(index)) if index == affine_index
@@ -512,8 +509,7 @@ mod tests {
             &tiles,
             ObjMapping::OneDimensional { boundary_shift: 0 },
             &[(affine_index, identity)],
-            8,
-            8,
+            (8, 8),
             MosaicSize::one(),
         )
         .unwrap();
@@ -535,8 +531,7 @@ mod tests {
                 &tiles,
                 ObjMapping::OneDimensional { boundary_shift: 0 },
                 &[(2, identity), (2, identity)],
-                8,
-                8,
+                (8, 8),
                 MosaicSize::one(),
             ),
             Err(NcerObjRenderError::DuplicateAffineMatrix(2))
@@ -548,8 +543,7 @@ mod tests {
                 &tiles,
                 ObjMapping::OneDimensional { boundary_shift: 0 },
                 &[(32, identity)],
-                8,
-                8,
+                (8, 8),
                 MosaicSize::one(),
             ),
             Err(NcerObjRenderError::InvalidAffineMatrixIndex(32))
