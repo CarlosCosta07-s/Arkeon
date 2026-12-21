@@ -16,10 +16,8 @@ fn parses_and_samples_every_bta_material_curve_in_the_local_rom() {
         env::var_os("ARKEON_PLATINUM_ROM")
             .expect("set ARKEON_PLATINUM_ROM to a local Platinum .nds file"),
     );
-    let mut filesystem = NitroFs::open(
-        File::open(&rom_path).expect("open local Platinum ROM"),
-    )
-    .expect("parse Platinum NitroFS");
+    let mut filesystem = NitroFs::open(File::open(&rom_path).expect("open local Platinum ROM"))
+        .expect("parse Platinum NitroFS");
 
     let archive_paths = filesystem
         .files()
@@ -27,7 +25,10 @@ fn parses_and_samples_every_bta_material_curve_in_the_local_rom() {
         .filter(|file| file.path().to_ascii_lowercase().ends_with(".narc"))
         .map(|file| file.path().to_owned())
         .collect::<Vec<_>>();
-    assert!(!archive_paths.is_empty(), "Platinum ROM must contain NARC archives");
+    assert!(
+        !archive_paths.is_empty(),
+        "Platinum ROM must contain NARC archives"
+    );
 
     let mut resource_count = 0_usize;
     let mut animation_count = 0_usize;
@@ -40,8 +41,8 @@ fn parses_and_samples_every_bta_material_curve_in_the_local_rom() {
             .read_file(&archive_path)
             .expect("read NitroFS archive")
             .unwrap_or_else(|| panic!("NARC listed in FNT but missing from FAT: {archive_path}"));
-        let archive =
-            NarcArchive::parse(&archive_bytes).unwrap_or_else(|error| panic!("{archive_path}: {error}"));
+        let archive = NarcArchive::parse(&archive_bytes)
+            .unwrap_or_else(|error| panic!("{archive_path}: {error}"));
 
         for (member_index, member) in archive.members().enumerate() {
             if !member.starts_with(b"BTA0") {
@@ -97,7 +98,10 @@ fn parses_and_samples_every_bta_material_curve_in_the_local_rom() {
         resource_count > 0,
         "no BTA0 resources were found in the local Platinum NARCs",
     );
-    assert!(animation_count > 0, "BTA0 resources contained no SRT animations");
+    assert!(
+        animation_count > 0,
+        "BTA0 resources contained no SRT animations"
+    );
 
     eprintln!(
         "Real Platinum BTA audit: {resource_count} resources, {animation_count} animations, {material_track_count} material tracks, {sampled_curve_frames} material/frame samples; texture matrix modes 0..3 = {matrix_modes:?}.",
