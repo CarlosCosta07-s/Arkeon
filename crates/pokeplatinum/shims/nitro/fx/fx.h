@@ -63,6 +63,19 @@ typedef struct MtxFx33 {
     fx32 _22;
 } MtxFx33;
 
+/* NitroSDK 3x3 matrix helpers supplied by Arkeon's audited fixed-point layer. */
+void MTX_Identity33_(MtxFx33 *destination);
+void MTX_RotX33_(MtxFx33 *destination, fx32 sinValue, fx32 cosValue);
+void MTX_RotY33_(MtxFx33 *destination, fx32 sinValue, fx32 cosValue);
+void MTX_RotZ33_(MtxFx33 *destination, fx32 sinValue, fx32 cosValue);
+void MTX_Concat33_(const MtxFx33 *left, const MtxFx33 *right, MtxFx33 *result);
+#define MTX_Identity33 MTX_Identity33_
+#define MTX_RotX33 MTX_RotX33_
+#define MTX_RotY33 MTX_RotY33_
+#define MTX_RotZ33 MTX_RotZ33_
+#define MTX_Concat33 MTX_Concat33_
+
+
 /* NitroSDK fixed-point functions used by screen_fade_funcs.c. */
 fx32 FX_Mul(fx32 left, fx32 right);
 fx32 FX_Div(fx32 numerator, fx32 denominator);
