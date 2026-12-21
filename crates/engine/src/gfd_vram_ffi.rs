@@ -14,10 +14,7 @@ static NNS_GFD_CALLBACKS: Once = Once::new();
 /// Applies a G3DPipeline VRAM window to the currently bound ARM9 session.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "Arkeon_GfdConfigureVramLimits")]
-pub extern "C" fn arkeon_gfd_configure_vram_limits(
-    texture_bytes: u32,
-    palette_bytes: u32,
-) -> i32 {
+pub extern "C" fn arkeon_gfd_configure_vram_limits(texture_bytes: u32, palette_bytes: u32) -> i32 {
     let configured = with_active_session_mut(|session, domain| {
         domain == GuestMemoryDomain::Arm9
             && session.gfd_configure_vram_limits(texture_bytes, palette_bytes)
@@ -112,7 +109,10 @@ mod tests {
         gx_set_bank_for_tex_pltt(0x010); // E texture-palette slot exposes 64 KiB.
 
         let texture = nns_gfd_alloc_texture(0x40000, 0, 0);
-        assert_ne!(texture, 0, "configured 256 KiB texture window is allocatable");
+        assert_ne!(
+            texture, 0,
+            "configured 256 KiB texture window is allocatable"
+        );
         assert_eq!(
             nns_gfd_alloc_texture(16, 0, 0),
             0,
