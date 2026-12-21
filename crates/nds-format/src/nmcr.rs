@@ -10,7 +10,7 @@ use std::fmt::{self, Display, Formatter};
 use crate::{NitroResourceError, NitroResourceFile, NitroResourceKind};
 
 const MULTI_CELL_BANK_SECTION_MAGIC: [u8; 4] = *b"KBCM";
-const MULTI_CELL_BANK_HEADER_SIZE: usize = 0x18;
+const MULTI_CELL_BANK_HEADER_SIZE: usize = 0x14;
 const MULTI_CELL_RECORD_SIZE: usize = 0x08;
 const MULTI_CELL_PROPERTY_SIZE: usize = 0x08;
 
@@ -264,7 +264,7 @@ pub struct NmcrFile<'a> {
     multi_cell_table_offset: u32,
     properties_offset: u32,
     unknown_header_fields: [u16; 1],
-    unknown_header_words: [u32; 3],
+    unknown_header_words: [u32; 2],
 }
 
 impl<'a> NmcrFile<'a> {
@@ -292,11 +292,7 @@ impl<'a> NmcrFile<'a> {
         let unknown_header = read_u16_le(payload, 2);
         let multi_cell_table_offset = read_u32_le(payload, 4);
         let properties_offset = read_u32_le(payload, 8);
-        let unknown_header_words = [
-            read_u32_le(payload, 12),
-            read_u32_le(payload, 16),
-            read_u32_le(payload, 20),
-        ];
+        let unknown_header_words = [read_u32_le(payload, 12), read_u32_le(payload, 16)];
 
         let table_start = usize::try_from(multi_cell_table_offset).unwrap_or(usize::MAX);
         if table_start < MULTI_CELL_BANK_HEADER_SIZE || table_start > payload.len() {
@@ -537,7 +533,7 @@ impl<'a> NmcrFile<'a> {
 
     /// Words desconhecidos do cabeçalho MCBK, preservados sem interpretação.
     #[must_use]
-    pub const fn unknown_header_words(&self) -> [u32; 3] {
+    pub const fn unknown_header_words(&self) -> [u32; 2] {
         self.unknown_header_words
     }
 }
@@ -566,7 +562,7 @@ mod tests {
 
     const FILE_HEADER_SIZE: usize = 0x10;
     const SECTION_HEADER_SIZE: usize = 0x08;
-    const BANK_HEADER_SIZE: usize = 0x18;
+    const BANK_HEADER_SIZE: usize = 0x14;
     const MULTI_CELL_SIZE: usize = 0x08;
     const PROPERTY_SIZE: usize = 0x08;
 
