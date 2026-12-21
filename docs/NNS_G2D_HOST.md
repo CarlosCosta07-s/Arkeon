@@ -122,3 +122,18 @@ O modulo `arkeon-renderer::ncer_obj` agora expoe `render_nanr_cell_frame`. A cha
 As propriedades `CellIndex` e `Translation` sao renderizadas. A translacao desloca tanto o buffer de pixels quanto a mascara OBJ Window e recorta os pixels fora do quadro. O teste de integracao usa arquivos NANR/NCER sinteticos independentes e verifica o deslocamento aplicado ao pixel indexado, banco de paleta e prioridade.
 
 Limites explicitos: propriedades `Affine` retornam erro ate a integracao da pilha de matrizes de sprite; sequencias `MultiCell` continuam recusadas ate existir parser NMCR. O chamador ainda controla o avanco do `NanrPlayer` pelo relogio do jogo. Esta API nao foi ligada a `sprite.c`, a `game_opening` nem a uma cena executavel, e nao constitui evidencia de primeiro boot jogavel.
+
+
+## 15. Views binárias NCGR/NSCR/NCLR no host
+
+O incremento atual implementa os quatro acessos NNS que transformam recursos gráficos Nitro em estruturas consumíveis pelo renderer:
+
+- `NNS_G2dGetUnpackedBGCharacterData` e `NNS_G2dGetUnpackedCharacterData` validam RGCN/RAHC, dimensões, formato de pixel, tamanho e offset dos bytes CHAR. Como o offset do arquivo é relativo e o host usa ponteiros de 64 bits, a função cria uma view temporária `NNSG2dCharacterData` sem modificar o payload original.
+- `NNS_G2dGetUnpackedScreenData` valida RCSN/NRCS e retorna a view inline NSCR com dimensões, formato e área de tilemap.
+- `NNS_G2dGetUnpackedPaletteData` valida RLCN/TTLP, os quatro layouts de paleta conhecidos, a faixa de dados BGR555 e o comprimento físico ou complementar; a view host aponta para os bytes originais e não copia as cores.
+
+O parser comum limita o contêiner a 64 MiB e 64 blocos, valida byte order, tamanho do cabeçalho, tamanho de cada bloco e os limites de cada payload. Recursos desconhecidos, offsets sobrepostos e dados truncados são recusados.
+
+As views host de NCGR/NCLR são associadas ao endereço do buffer original. O observador compartilhado de `Heap_Free` chama a limpeza G3D e G2D antes de liberar o recurso; o reset completo da máquina também descarta todas as views temporárias. O teste C/Rust usa NCGR, NSCR e NCLR sintéticos, valida campos/pointers e verifica rejeição de blocos truncados.
+
+Limites: ainda não conectei `graphics.c` original a essas funções; não há expansão LZ dentro desses quatro acessos, PMCP/NCLR palette remapping, paletas OBJ estendidas nem execução de cena. O carregamento de NARC e a descompressão permanecem responsabilidade do caminho de archive/graphics acima destes parsers.
