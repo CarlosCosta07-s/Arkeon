@@ -12,9 +12,7 @@ use crate::guest_memory::GuestMemoryDomain;
 static NNS_GFD_CALLBACKS: Once = Once::new();
 
 /// Applies a G3DPipeline VRAM window to the currently bound ARM9 session.
-#[allow(non_snake_case)]
-#[unsafe(export_name = "Arkeon_GfdConfigureVramLimits")]
-pub extern "C" fn arkeon_gfd_configure_vram_limits(texture_bytes: u32, palette_bytes: u32) -> i32 {
+extern "C" fn arkeon_gfd_configure_vram_limits(texture_bytes: u32, palette_bytes: u32) -> i32 {
     let configured = with_active_session_mut(|session, domain| {
         domain == GuestMemoryDomain::Arm9
             && session.gfd_configure_vram_limits(texture_bytes, palette_bytes)
@@ -32,6 +30,7 @@ pub(crate) fn install_nns_gfd_callbacks() {
                 free_texture: extern "C" fn(u32) -> i32,
                 alloc_palette: extern "C" fn(u32, u32, u32) -> u32,
                 free_palette: extern "C" fn(u32) -> i32,
+                configure_vram_limits: extern "C" fn(u32, u32) -> i32,
             );
         }
 
@@ -44,6 +43,7 @@ pub(crate) fn install_nns_gfd_callbacks() {
                 nns_gfd_free_texture,
                 nns_gfd_alloc_palette,
                 nns_gfd_free_palette,
+                arkeon_gfd_configure_vram_limits,
             );
         }
     });
