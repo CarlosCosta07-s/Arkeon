@@ -394,8 +394,9 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     nclr[12] = 16u; nclr[14] = 1u;
     memcpy(nclr + 16u, "TTLP", 4u);
     nclr[20] = 56u;
-    nclr[24] = 4u; nclr[28] = 32u; nclr[32] = 16u;
-    nclr[48] = 0x12u; nclr[49] = 0x34u;
+    nclr[24] = 4u; nclr[26] = 0x0Au;
+    nclr[32] = 32u; nclr[36] = 16u;
+    nclr[40] = 0x12u; nclr[41] = 0x34u;
 
     if (!NNS_G2dGetUnpackedBGCharacterData(ncgr, &character)
         || character == NULL
@@ -420,7 +421,7 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         || palette == NULL
         || palette->fmt != GX_TEXFMT_PLTT16
         || palette->szByte != 32u
-        || palette->pRawData != (void *)(nclr + 48u)) {
+        || palette->pRawData != (void *)(nclr + 40u)) {
         Arkeon_NNS_G2dResourceFreed(nclr);
         return 3;
     }
