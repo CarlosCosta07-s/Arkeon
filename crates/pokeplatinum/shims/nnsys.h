@@ -112,6 +112,8 @@ typedef struct NNSG2dSVec2 {
  * are pointer-only declarations here. */
 typedef u32 NNSGfdTexKey;
 typedef u32 NNSGfdPlttKey;
+typedef NNSGfdTexKey NNSG3dTexKey;
+typedef NNSGfdPlttKey NNSG3dPlttKey;
 
 #define NNS_GFD_ALLOC_ERROR_TEXKEY ((u32)0x00000000)
 #define NNS_GFD_ALLOC_ERROR_PLTTKEY ((u32)0x00000000)
@@ -441,6 +443,12 @@ void NNS_G3dTexSetTexKey(
     NNSGfdTexKey texture4x4Key
 );
 void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey);
+void NNS_G3dTexReleaseTexKey(
+    NNSG3dResTex *texture,
+    NNSG3dTexKey *textureKey,
+    NNSG3dTexKey *texture4x4Key
+);
+NNSG3dPlttKey NNS_G3dPlttReleasePlttKey(NNSG3dResTex *texture);
 void NNS_G3dAnmObjInit(
     NNSG3dAnmObj *object,
     void *animation,
