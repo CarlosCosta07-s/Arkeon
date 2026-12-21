@@ -17,7 +17,7 @@ use crate::obj::{
 const OAM_ENTRY_BYTES: usize = 8;
 const OAM_ENTRY_COUNT: usize = 128;
 const AFFINE_MATRIX_COUNT: usize = 32;
-const _: () = assert!(OAM_BYTES % OAM_ENTRY_BYTES == 0);
+const _: () = assert!(OAM_BYTES.is_multiple_of(OAM_ENTRY_BYTES));
 
 /// Erros ao preparar ou rasterizar uma célula NCER.
 #[derive(Debug, Clone, PartialEq, Eq)]
