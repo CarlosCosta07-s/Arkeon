@@ -118,6 +118,16 @@ typedef NNSGfdPlttKey NNSG3dPlttKey;
 #define NNS_GFD_ALLOC_ERROR_TEXKEY ((u32)0x00000000)
 #define NNS_GFD_ALLOC_ERROR_PLTTKEY ((u32)0x00000000)
 
+/* NitroSystem G3D resource flags from the pinned SDK contract. */
+#define NNS_G3D_RESTEX_LOADED 0x0001u
+#define NNS_G3D_RESTEX4x4_LOADED 0x0001u
+#define NNS_G3D_RESPLTT_USEPLTT4 0x8000u
+
+/* The upstream NNS null assertion maps to the host's fail-fast assertion. */
+#ifndef NNS_G3D_NULL_ASSERT
+#define NNS_G3D_NULL_ASSERT(pointer) GF_ASSERT((pointer) != NULL)
+#endif
+
 /* NitroSystem G3D binary resource headers/containers used by title_screen. */
 typedef struct NNSG3dResFileHeader_ {
     union { char signature[4]; u32 sigVal; };
