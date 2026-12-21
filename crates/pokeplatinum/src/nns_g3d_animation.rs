@@ -767,6 +767,17 @@ mod tests {
     }
 
     #[test]
+    fn bta_c_animation_bridge_samples_a_named_material_from_the_active_render_object() {
+        unsafe extern "C" {
+            fn Arkeon_NNS_G3dBtaMaterialSampleProbe() -> i32;
+        }
+        // SAFETY: the C probe owns a bounded synthetic BTA resource and a
+        // stack-local render object/sidecar for the duration of the call.
+        let result = unsafe { Arkeon_NNS_G3dBtaMaterialSampleProbe() };
+        assert_eq!(result, 0, "BTA C bridge probe stage {result}");
+    }
+
+    #[test]
     fn bca_pose_restoration_returns_every_bone_to_its_nsbmd_bind_matrix() {
         let animation = bca_state();
         let mut model_pose = [identity(), identity()];
