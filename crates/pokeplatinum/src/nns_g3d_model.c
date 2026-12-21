@@ -1694,6 +1694,7 @@ static int nns_bta_material_srt_merge_probe(void)
     }
 
     material->flag = ARKEON_NNS_MATFLAG_SCALE_ONE
+        | ARKEON_NNS_MATFLAG_ROTATION_ZERO
         | ARKEON_NNS_MATFLAG_TRANSLATION_ZERO;
     material->size = (u16)offsetof(NNSG3dResMatData, effectData);
     sample.scale_s = ARKEON_NNS_FX32_ONE;
@@ -1702,8 +1703,20 @@ static int nns_bta_material_srt_merge_probe(void)
     sample.cos_r = ARKEON_NNS_FX32_ONE;
     sample.trans_s = 0;
     sample.trans_t = 0;
-    if (nns_merge_bta_material_srt(material, &sample)) {
+    if (!nns_merge_bta_material_srt(material, &sample)) {
         return 2;
+    }
+
+    material->flag = ARKEON_NNS_MATFLAG_SCALE_ONE
+        | ARKEON_NNS_MATFLAG_TRANSLATION_ZERO;
+    sample.scale_s = ARKEON_NNS_FX32_ONE;
+    sample.scale_t = ARKEON_NNS_FX32_ONE;
+    sample.sin_r = 0;
+    sample.cos_r = ARKEON_NNS_FX32_ONE;
+    sample.trans_s = 0;
+    sample.trans_t = 0;
+    if (nns_merge_bta_material_srt(material, &sample)) {
+        return 3;
     }
     return 0;
 }
