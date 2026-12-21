@@ -30,6 +30,7 @@ void OS_InitException(void);
 void OS_InitVAlarm(void);
 void OS_InitThread(void);
 void OS_YieldThread(void);
+void OS_RescheduleThread(void);
 u32 OS_DisableScheduler(void);
 u32 OS_EnableScheduler(void);
 void OS_InitReset(void);
