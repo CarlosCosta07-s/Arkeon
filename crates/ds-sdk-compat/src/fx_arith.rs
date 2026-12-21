@@ -18,11 +18,21 @@ pub fn fx_div(numerator: i32, denominator: i32) -> i32 {
     ffi::div(numerator, denominator)
 }
 
+/// Calculates a non-negative 20.12 fixed-point square root.
+///
+/// Values less than or equal to zero return zero. The rounding matches the
+/// Nintendo DS NitroSDK coprocessor result, using an integer host implementation.
+#[must_use]
+pub fn fx_sqrt(value: i32) -> i32 {
+    ffi::sqrt(value)
+}
+
 #[allow(unsafe_code)]
 mod ffi {
     unsafe extern "C" {
         fn FX_MulFunc(left: i32, right: i32) -> i32;
         fn FX_Div(numerator: i32, denominator: i32) -> i32;
+        fn FX_Sqrt(value: i32) -> i32;
     }
 
     pub(super) fn mul(left: i32, right: i32) -> i32 {
@@ -33,6 +43,11 @@ mod ffi {
     pub(super) fn div(numerator: i32, denominator: i32) -> i32 {
         // SAFETY: a função recebe dois inteiros de largura fixa e não retém ponteiros.
         unsafe { FX_Div(numerator, denominator) }
+    }
+
+    pub(super) fn sqrt(value: i32) -> i32 {
+        // SAFETY: recebe um valor fx32 e não retém ponteiros.
+        unsafe { FX_Sqrt(value) }
     }
 }
 
@@ -48,6 +63,19 @@ mod tests {
             -(((-rounded) + 4095) / 4096)
         };
         shifted as i32
+    }
+
+    #[test]
+    fn fixed_point_square_root_matches_nitro_coprocessor_rounding() {
+        use super::fx_sqrt;
+
+        assert_eq!(fx_sqrt(-1), 0);
+        assert_eq!(fx_sqrt(0), 0);
+        assert_eq!(fx_sqrt(1), 64);
+        assert_eq!(fx_sqrt(0x0400), 0x0800);
+        assert_eq!(fx_sqrt(0x1000), 0x1000);
+        assert_eq!(fx_sqrt(0x2400), 0x1800);
+        assert_eq!(fx_sqrt(0x4000), 0x2000);
     }
 
     #[test]
