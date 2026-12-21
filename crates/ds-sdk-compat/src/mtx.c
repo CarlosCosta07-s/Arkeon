@@ -23,6 +23,7 @@
 
 #include "arkeon_mtx.h"
 #include "arkeon_fx_arith.h"
+#include "arkeon_fx_trig.h"
 
 #define FX32_ONE 0x1000u
 
@@ -110,6 +111,30 @@ void MTX_Concat33_(const MtxFx33 *left, const MtxFx33 *right, MtxFx33 *result)
         }
     }
     memcpy(result->elements, output, sizeof(output));
+}
+
+void MTX_Rot33Vec(MtxFx33 *outRot, ArkeonVecFx32 *angles)
+{
+    MtxFx33 temporary;
+
+    if (outRot == NULL || angles == NULL) {
+        return;
+    }
+
+    MTX_RotX33_(
+        outRot,
+        FX_SinIdx((uint16_t)angles->x),
+        FX_CosIdx((uint16_t)angles->x));
+    MTX_RotY33_(
+        &temporary,
+        FX_SinIdx((uint16_t)angles->y),
+        FX_CosIdx((uint16_t)angles->y));
+    MTX_Concat33_(outRot, &temporary, outRot);
+    MTX_RotZ33_(
+        &temporary,
+        FX_SinIdx((uint16_t)angles->z),
+        FX_CosIdx((uint16_t)angles->z));
+    MTX_Concat33_(outRot, &temporary, outRot);
 }
 
 void MTX_RotY43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value)
