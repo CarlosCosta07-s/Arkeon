@@ -684,7 +684,7 @@ mod tests {
         DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT,
         g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_get_vcount,
         gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_vblank_intr,
-        gxs_disp_on, gxs_set_visible_plane,
+        g3x_init_mtx_stack, gxs_disp_on, gxs_set_visible_plane,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::gx_bg_ffi::{
@@ -900,6 +900,89 @@ mod tests {
     #[test]
     fn gx_power_readback_is_bounded_to_the_four_control_bits() {
         assert!(gx_power_state() & !0x0F == 0);
+    }
+
+
+
+    #[test]
+    fn original_g3x_init_mtx_stack_resets_all_matrix_modes_in_order() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+
+        let seeded = with_active_session_mut(|active| {
+            active.set_geometry_matrix_status(5, 1, false, true);
+        });
+        assert_eq!(seeded, Some(()));
+
+        g3x_init_mtx_stack();
+
+        let status = with_active_session_mut(|active| super::read_u32(active, GX_STATUS))
+            .flatten()
+            .expect("GXSTAT deve continuar legível após o ACK");
+        assert_eq!((status >> 8) & 0x1F, 5, "position stack pointer is preserved");
+        assert_eq!((status >> 13) & 1, 0, "projection stack pointer is reset by ACK");
+        assert_eq!(status & (1 << 15), 0, "matrix stack error is acknowledged");
+
+        let reset_requested = with_active_session_mut(|active| {
+            active.take_geometry_matrix_stack_reset_request()
+        });
+        assert_eq!(reset_requested, Some(true));
+
+        let entries = with_active_session_mut(|active| {
+            let mut entries = Vec::new();
+            while let Some(entry) = active.take_geometry_fifo_pipe_entry() {
+                entries.push((entry.opcode, entry.parameter));
+            }
+            entries
+        })
+        .expect("sessão GX deve continuar vinculada");
+        assert_eq!(
+            entries,
+            [
+                (0x10, 3), // texture matrix mode
+                (0x15, 0), // texture identity
+                (0x10, 0), // projection matrix mode
+                (0x15, 0), // projection identity (ACK already cleared its level)
+                (0x10, 2), // position/vector matrix mode
+                (0x12, 5), // pop the saved position/vector depth
+                (0x15, 0), // position/vector identity
+            ]
+        );
+        assert_eq!(gx_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn g3x_init_mtx_stack_fails_closed_while_stack_is_busy() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let failures_before = gx_api_failure_count();
+
+        let seeded = with_active_session_mut(|active| {
+            active.set_geometry_matrix_status(4, 0, true, false);
+        });
+        assert_eq!(seeded, Some(()));
+
+        g3x_init_mtx_stack();
+
+        assert_eq!(gx_api_failure_count(), failures_before + 1);
+        assert_eq!(
+            with_active_session_mut(|active| active.take_geometry_matrix_stack_reset_request()),
+            Some(false),
+            "a busy stack must not receive a partial reset"
+        );
+        assert!(
+            with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+                .flatten()
+                .is_none(),
+            "a busy stack must not enqueue matrix commands"
+        );
     }
 
     #[test]
