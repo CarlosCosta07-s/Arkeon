@@ -273,13 +273,18 @@ mod tests {
         assert!(compressed_allocator.configure_limits(Some(0x40000), Some(0x8000)));
         assert!(
             compressed_allocator
-                .allocate_texture(0x20000, true, |_, _| true)
+                .allocate_texture(16, true, |_, _| true)
+                .is_some()
+        );
+        assert!(
+            compressed_allocator
+                .allocate_texture(0x1FFF0, true, |_, _| true)
                 .is_some()
         );
         assert!(
             compressed_allocator
                 .allocate_texture(16, true, |_, _| true)
-                .is_some()
+                .is_none()
         );
 
         let palette = normal_allocator.allocate_palette(0x8000, false, |_, _| true);
