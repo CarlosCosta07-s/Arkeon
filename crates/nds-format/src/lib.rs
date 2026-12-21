@@ -77,8 +77,8 @@ pub use nanr::{
     NanrLoopMode, NanrSequence,
 };
 pub use nanr_player::{
-    NanrCellFrame, NanrCellResolveError, NanrPlaybackDirection, NanrPlaybackPosition, NanrPlayer,
-    NanrPlayerError,
+    NanrCellFrame, NanrCellResolveError, NanrMultiCellFrame, NanrPlaybackDirection,
+    NanrPlaybackPosition, NanrPlayer, NanrPlayerError,
 };
 pub use nmcr::{NmcrError, NmcrFile, NmcrFrameMode, NmcrMultiCell, NmcrMultiCellProperty};
 pub use narc::{NarcArchive, NarcError, NarcPackError};
