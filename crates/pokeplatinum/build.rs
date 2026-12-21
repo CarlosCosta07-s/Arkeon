@@ -6866,9 +6866,7 @@ fn write_graphics_host_source(
     const PALETTE_FUNCTION: &str = "static void LoadPaletteWithSrcOffset(void *nclrBuffer, enum PaletteLoadLocation loadLocation, u32 srcOffset, u32 offset, u32 size)\n{\n    if (nclrBuffer != NULL) {";
     const PALETTE_FUNCTION_HOST: &str = "static void LoadPaletteWithSrcOffset(void *nclrBuffer, enum PaletteLoadLocation loadLocation, u32 srcOffset, u32 offset, u32 size)\n{\n    if (nclrBuffer != NULL) {\n        if ((u32)loadLocation >= (u32)(sizeof(sPaletteLoadFuncs) / sizeof(sPaletteLoadFuncs[0]))) {\n            Heap_Free(nclrBuffer);\n            return;\n        }";
     if host_source.matches(PALETTE_FUNCTION).count() != 1 {
-        return Err(
-            "graphics.c mudou o ponto de validação de PaletteLoadLocation".to_owned(),
-        );
+        return Err("graphics.c mudou o ponto de validação de PaletteLoadLocation".to_owned());
     }
     host_source = host_source.replacen(PALETTE_FUNCTION, PALETTE_FUNCTION_HOST, 1);
 
