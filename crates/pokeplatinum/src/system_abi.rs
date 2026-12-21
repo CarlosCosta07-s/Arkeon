@@ -17,6 +17,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_SystemAddress() -> usize;
     fn Arkeon_Pokeplatinum_SystemPrefixLayout(values: *mut usize);
     fn Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values: *mut usize);
+    fn Arkeon_Pokeplatinum_OsThreadHostAbiLayout(values: *mut usize);
 }
 
 #[cfg(test)]
@@ -86,6 +87,19 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
     unsafe { Arkeon_Pokeplatinum_SystemTaskManagerAddresses(values.as_mut_ptr()) };
     values
 }
+/// Returns the native C ABI of OSThread/OSThreadInfo as compiled for this host.
+///
+/// This is deliberately separate from the 32-bit guest wire layout in
+/// arkeon-ds-services. The returned slots are documented by the probe test.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn os_thread_host_abi_layout() -> [usize; 37] {
+    let mut values = [0_usize; 37];
+    // SAFETY: the C helper writes exactly 37 sizeof/alignof/offsetof values.
+    unsafe { Arkeon_Pokeplatinum_OsThreadHostAbiLayout(values.as_mut_ptr()) };
+    values
+}
+
 /// Registers the engine-owned callback invoked from the original `InitSystem`.
 ///
 /// This keeps `arkeon-pokeplatinum` independent of the service crate that
@@ -144,6 +158,57 @@ mod tests {
         CALLBACK_CALLS.fetch_add(1, Ordering::Relaxed);
         LAST_SYSTEM_ADDRESS.store(system as usize, Ordering::Relaxed);
         if system.is_null() { 0 } else { 1 }
+    }
+
+    #[test]
+    fn native_osthread_host_abi_is_measured_separately_from_guest_wire() {
+        use super::os_thread_host_abi_layout;
+
+        let layout = os_thread_host_abi_layout();
+        let pointer_size = layout[0];
+        let pointer_alignment = layout[1];
+
+        assert_eq!(pointer_size, core::mem::size_of::<usize>());
+        assert_eq!(pointer_alignment, core::mem::align_of::<usize>());
+        assert_eq!(pointer_size, 8, "PC/Android native targets are 64-bit");
+
+        assert_eq!(layout[6], 0, "OSThread begins with OSContext");
+        assert_eq!(layout[7], layout[2], "state follows native OSContext");
+        assert_eq!(layout[8] % pointer_alignment, 0, "next pointer is aligned");
+        assert_eq!(layout[9], layout[8] + pointer_size, "id follows next pointer");
+        assert_eq!(layout[10], layout[9] + 4, "priority follows id");
+        assert_eq!(layout[11] % pointer_alignment, 0, "profiler pointer is aligned");
+        assert_eq!(layout[12] % pointer_alignment, 0, "queue pointer is aligned");
+        assert_eq!(layout[13] % pointer_alignment, 0, "link is pointer-aligned");
+        assert_eq!(layout[14] % pointer_alignment, 0, "mutex pointer is aligned");
+        assert_eq!(layout[15] % pointer_alignment, 0, "mutex queue is aligned");
+        assert_eq!(layout[16] % 4, 0, "stackTop is a u32 field");
+        assert_eq!(layout[17], layout[16] + 4);
+        assert_eq!(layout[18], layout[17] + 4);
+        assert_eq!(layout[19] % pointer_alignment, 0, "join queue is aligned");
+        assert_eq!(layout[20] % pointer_alignment, 0, "specific array is aligned");
+        assert_eq!(layout[21] % pointer_alignment, 0, "alarm pointer is aligned");
+        assert_eq!(layout[22] % pointer_alignment, 0, "destructor pointer is aligned");
+        assert_eq!(layout[23] % pointer_alignment, 0, "user parameter is aligned");
+        assert_eq!(layout[24] % 4, 0, "systemErrno is an i32 field");
+        assert_eq!(layout[4] % layout[5], 0, "OSThread size is aligned");
+        assert_eq!(layout[5], pointer_alignment);
+        assert_eq!(layout[25] % pointer_alignment, 0, "OSThreadInfo size is aligned");
+        assert_eq!(layout[26], pointer_alignment);
+        assert_eq!(layout[27], 0, "isNeedRescheduling begins at offset zero");
+        assert_eq!(layout[28], 2, "irqDepth follows the first u16");
+        assert_eq!(layout[29] % pointer_alignment, 0, "current pointer is aligned");
+        assert_eq!(layout[30] % pointer_alignment, 0, "list pointer is aligned");
+        assert_eq!(layout[31] % pointer_alignment, 0, "switch callback is aligned");
+        assert_eq!(layout[32], pointer_size * 2, "OSThreadQueue is two host pointers");
+        assert_eq!(layout[33], pointer_alignment);
+        assert_eq!(layout[34], pointer_size * 2, "OSThreadLink is two host pointers");
+        assert_eq!(layout[35], pointer_size * 2, "OSMutexQueue is two host pointers");
+        assert!(layout[4] > layout[2]);
+        assert!(
+            layout[36] == 0 || layout[36] == 1,
+            "SDK_ARM9 compile flag is reported as a boolean"
+        );
     }
 
     #[test]

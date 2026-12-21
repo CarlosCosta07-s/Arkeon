@@ -8057,6 +8057,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/coins_upstream.c")
         .file("src/party_upstream.c")
         .file("src/system_upstream.c")
+        // Measure the native host ABI of Nitro OSThread as seen by original Platinum C.
+        .file("src/os_thread_host_abi.c")
         .file("src/system_task_binding_hook.c")
         .file("src/system_global_upstream.c")
         // Compile the original NitroMain as an isolated archive member. The
