@@ -56,6 +56,8 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ),
     // camera.c original: ponteiro para a câmera ativa, inicialmente NULL.
     ("sActiveCamera", UnitGlobalReset::ClearedByMachineReset),
+    // easy3d.c original: the active G3D pipeline handle is BSS on the DS.
+    ("sPipelineBuffers", UnitGlobalReset::ClearedByMachineReset),
     // vram_transfer.c original: ponteiro do gerenciador, inicialmente NULL (BSS).
     (
         "sTransferTaskManager",
