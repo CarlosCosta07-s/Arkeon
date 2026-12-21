@@ -27,3 +27,16 @@ pub extern "C" fn Arkeon_NNS_G3dEnsureHeapFreeObserver() -> i32 {
         -1
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bta_fixed_point_texture_matrix_supports_maya_and_max_modes() {
+        unsafe extern "C" {
+            fn Arkeon_NNS_G3dMaterialTextureMatrixProbe() -> i32;
+        }
+        // SAFETY: the probe uses only stack-local synthetic material/sample data.
+        let result = unsafe { Arkeon_NNS_G3dMaterialTextureMatrixProbe() };
+        assert_eq!(result, 0, "BTA texture-matrix probe stage {result}");
+    }
+}
