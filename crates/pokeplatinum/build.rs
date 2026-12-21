@@ -7570,6 +7570,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro/hw/ARM9/mmap_global.h");
     println!("cargo:rerun-if-changed=shims/nnsys.h");
     println!("cargo:rerun-if-changed=src/nns_g3d_model.c");
+    println!("cargo:rerun-if-changed=src/g3d_pipeline_host.c");
     println!("cargo:rerun-if-changed=external/pokeplatinum/src/easy3d_object.c");
     println!("cargo:rerun-if-changed=src/easy3d_object_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_gfd_vram_transfer.c");
@@ -8083,6 +8084,8 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         .file("src/nns_g3d_global.c")
         // Eidos-backed single-model NNS resource and render-object adapter.
         .file("src/nns_g3d_model.c")
+        // Session-aware host replacement for Platinum's G3DPipeline_InitEx.
+        .file("src/g3d_pipeline_host.c")
         // Host NitroSystem Gfd VRAM transfer queue and the original Platinum
         // vram_transfer.c that drives it.
         .file("src/nns_gfd_vram_transfer.c")
