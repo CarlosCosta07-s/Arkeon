@@ -667,7 +667,7 @@ mod tests {
         let ncer = crate::NcerFile::parse(&ncer_bytes).unwrap();
         let player = NanrPlayer::new(&nanr, 0).unwrap();
 
-        let resolved = player.current_ncer_cell(&ncer).unwrap();
+        let mut resolved = player.current_ncer_cell(&ncer).unwrap();
         assert_eq!(resolved.cell_index, 0);
         assert_eq!(resolved.cell.number_objects(), 1);
         assert_eq!(
