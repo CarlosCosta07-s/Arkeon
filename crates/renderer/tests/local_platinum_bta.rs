@@ -1,3 +1,5 @@
+//! Auditoria opcional de recursos BTA0 reais em uma ROM Platinum local.
+
 use std::env;
 use std::fs::File;
 use std::path::PathBuf;
