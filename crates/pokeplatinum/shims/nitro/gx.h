@@ -105,6 +105,7 @@ void GXS_DispOff(void);
 void GX_SetDispSelect(GXDispSelect select);
 s32 GX_VBlankIntr(BOOL enable);
 s32 GX_HBlankIntr(BOOL enable);
+void G3X_InitMtxStack(void);
 void G3X_Reset(void);
 void G3_SwapBuffers(GXSortMode sort_mode, GXBufferMode buffer_mode);
 
