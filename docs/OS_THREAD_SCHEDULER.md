@@ -130,3 +130,22 @@ Continuam pendentes: layout C `OSThread`/`OSThreadQueue`/`OSThreadInfo`, publica
 ## Validação CI do prefixo OS_InitThread
 
 O commit de código `7f746ecc70ac` passou em Linux e Windows (formatação, testes do workspace, SaveTable, ABI C/Rust e Clippy), SDL3/OpenGL host e compilação cruzada Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Essa aprovação valida o prefixo host e a prova C/Rust; não valida OS_CreateThread, OS_Sleep, o idle pump nem o boot do jogo.
+
+
+## Incremento de 20/12/2026 — ABI de yield, prioridade e bloqueio aninhado
+
+O binding host exporta agora `OS_YieldThread`, `OS_DisableScheduler` e `OS_EnableScheduler`. As três operações consultam a identidade Nitro vinculada por TLS e recusam chamadas sem token/identidade válidos. O yield cede o token e aguarda a retomada; o disable/enable mantêm a profundidade de bloqueio no scheduler da sessão. As funções C de enable/disable retornam a profundidade anterior, incluindo o caso de `OS_EnableScheduler` sem bloqueio ativo, que retorna zero sem underflow. A fixture C verifica a sequência de profundidades `0 → 1 → 2 → 1 → 0` e uma chamada adicional no estado zero.
+
+A operação host `set_thread_priority` também passou a validar o chamador, atualizar a fila e aguardar a retomada se a nova prioridade causar preempção. O worker idle continua protegido contra mudança de prioridade.
+
+## Layout wire de OSThread
+
+O wire guest da revisão Nitro v4 agora usa alinhamento de palavra de 4 bytes. O `CPContext` é representado por pares `u32` para os três valores de 64 bits, mantendo tamanho `0x1C`; `OSContext` mede `0x64`; `OSThread` mede `0xC0`; e `OSThreadInfo` mede `0x10`. Asserções Rust e a fixture C compartilham a verificação dos offsets conhecidos, incluindo `state=0x64`, `link=0x7C`, `joinQueue=0x9C` e `systemErrno=0xBC`.
+
+Esse tipo é exclusivamente o wire de endereços guest de 32 bits. O host PC de 64 bits ainda precisa de um registro C host-native separado, com ponteiros host e tabela lateral para associá-lo à identidade do scheduler. Não passe um `OsThreadWire*` de 32 bits como `OSThread*` host-native.
+
+## Próximo limite real
+
+O único callsite atual encontrado para `OS_CreateThread`/`OS_WakeupThreadDirect` em Platinum está no worker de rede GDS (`ov61_0222D54C`); o fluxo inicial PC usa o adaptador offline e não deve ativar esse worker de rede. O callsite continua sem ABI host: não é suficiente criar um `std::thread`, pois a função C deve receber as bindings guest/NitroFS/IRQ e o token de execução da sessão correta. `OS_ExitThread`, filas/join/destrutores e o lifetime do objeto C precisam ser integrados juntos antes de liberar essa chamada.
+
+A barreira maior para executar `NitroMain` permanece a posse da memória guest: a closure atual de bindings de sistema mantém uma referência mutável exclusiva durante a chamada C, enquanto o worker de display e o compositor Winit precisam acessar a mesma sessão em fronteiras curtas. A próxima arquitetura precisa permitir bindings TLS por thread apoiados em acesso exclusivo de curta duração, sincronizado com o run-token, sem manter um empréstimo de `GuestMemorySession` pelo tempo de vida do loop infinito. Até isso existir, o `NitroMain` não deve ser chamado dentro do host window.
