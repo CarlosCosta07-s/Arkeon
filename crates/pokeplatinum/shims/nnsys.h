@@ -404,11 +404,26 @@ typedef struct NNSG3dRenderObj {
     NNSG3dAnmObj *anmVis;
 } NNSG3dRenderObj;
 
+/* Output of the host-side BTA material SRT sampler. */
+typedef struct ArkeonNnsBtaTexSrtSample {
+    s32 scale_s;
+    s32 scale_t;
+    s32 sin_r;
+    s32 cos_r;
+    s32 trans_s;
+    s32 trans_t;
+    u32 flags;
+} ArkeonNnsBtaTexSrtSample;
+
 /*
  * NitroSystem NNSG3dAnmObj lifecycle APIs used by the title screen. The host
- * implements the BCA skeleton-animation path; BTA material evaluation remains
- * a separate integration stage.
+ * implements BCA skeleton animation and BTA material SRT sampling.
  */
+int Arkeon_NNS_G3dBtaSampleForMaterial(
+    const NNSG3dRenderObj *renderObject,
+    const u8 *materialName,
+    ArkeonNnsBtaTexSrtSample *output
+);
 NNSG3dAnmObj *NNS_G3dAllocAnmObj(
     NNSFndAllocator *allocator,
     const void *animation,
@@ -519,6 +534,7 @@ BOOL NNS_G3dBindMdlPltt(NNSG3dResMdl *model, const NNSG3dResTex *texture);
 BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *modelSet, const NNSG3dResTex *texture);
 void NNS_G3dDraw(NNSG3dRenderObj *renderObject);
 void NNS_G3dDraw1Mat1Shp(NNSG3dResMdl *model, u32 materialIndex, u32 shapeIndex, BOOL sendMaterial);
+int Arkeon_NNS_G3dMaterialTextureMatrixProbe(void);
 void NNSi_G3dModifyMatFlag(NNSG3dResMdl *model, BOOL isOn, u32 flag);
 void NNSi_G3dModifyPolygonAttrMask(NNSG3dResMdl *model, BOOL isOn, u32 mask);
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model);
