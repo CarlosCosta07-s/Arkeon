@@ -653,6 +653,7 @@ static int nns_model_apply_current_billboard(fx32 node_world[16], u32 billboard_
 }
 
 static void draw_model_shape(
+    NNSG3dRenderObj *render_object,
     ArkeonNnsG3dResource *resource,
     u32 draw_index,
     int apply_node_matrix)
@@ -670,6 +671,7 @@ static void draw_model_shape(
     u32 row;
     u32 column;
     u32 mode = 2u;
+    int texture_matrix_pushed = 0;
 
     if (arkeon_eidos_model_draw_item_info(
             resource->eidos_model, draw_index, &shape, &node, world) != 0
@@ -697,6 +699,13 @@ static void draw_model_shape(
         if (material_state == 2) {
             return; /* Nitro marks alpha-zero material as hidden. */
         }
+    }
+
+    texture_matrix_pushed = nns_push_material_texture_matrix(
+        render_object, resource, material);
+    if (texture_matrix_pushed < 0) {
+        record_model_failure();
+        texture_matrix_pushed = 0;
     }
 
     NNS_G3dGeBufferOP_N(0x10, &mode, 1);
@@ -732,6 +741,9 @@ static void draw_model_shape(
     }
     NNS_G3dGeSendDL(display_list, display_list_size);
     NNS_G3dGePopMtx(1);
+    if (texture_matrix_pushed != 0) {
+        nns_pop_material_texture_matrix();
+    }
 }
 
 /*
@@ -768,7 +780,7 @@ void NNS_G3dDraw(NNSG3dRenderObj *renderObject)
         return;
     }
     for (draw_index = 0; draw_index < draw_count; draw_index++) {
-        draw_model_shape(resource, draw_index, 1);
+        draw_model_shape(renderObject, resource, draw_index, 1);
     }
     NNS_G3dGeFlushBuffer();
 }
@@ -1526,6 +1538,262 @@ static int nns_compose_material_registers(
     output[2] = (global_polygon_attr & ~material_data->polyAttrMask)
         | (material_data->polyAttr & material_data->polyAttrMask);
     return 1;
+}
+
+#define ARKEON_NNS_FX32_ONE 4096
+#define ARKEON_NNS_FX32_HALF 2048
+
+static int nns_fx_add_checked(fx32 left, fx32 right, fx32 *output)
+{
+    int64_t value = (int64_t)left + right;
+    if (output == NULL || value > INT32_MAX || value < INT32_MIN) {
+        return 0;
+    }
+    *output = (fx32)value;
+    return 1;
+}
+
+static int nns_fx_sub_checked(fx32 left, fx32 right, fx32 *output)
+{
+    int64_t value = (int64_t)left - right;
+    if (output == NULL || value > INT32_MAX || value < INT32_MIN) {
+        return 0;
+    }
+    *output = (fx32)value;
+    return 1;
+}
+
+static int nns_fx_mul_checked(fx32 left, fx32 right, fx32 *output)
+{
+    int64_t product = (int64_t)left * right;
+    int64_t value;
+
+    if (output == NULL) {
+        return 0;
+    }
+    /* Explicit arithmetic-shift rounding, independent of C division rules. */
+    if (product >= 0) {
+        value = product / ARKEON_NNS_FX32_ONE;
+    } else {
+        value = -(((-product) + ARKEON_NNS_FX32_ONE - 1)
+            / ARKEON_NNS_FX32_ONE);
+    }
+    if (value > INT32_MAX || value < INT32_MIN) {
+        return 0;
+    }
+    *output = (fx32)value;
+    return 1;
+}
+
+/*
+ * Builds the 2D SRT matrix expected by the DS texture-matrix unit.
+ * MAYA and MAX are the two exporter conventions currently covered by the
+ * independent NNS material parser. SI3D/XSI are rejected rather than guessed.
+ */
+static int nns_build_bta_texture_matrix(
+    u8 texture_matrix_mode,
+    const NNSG3dResMatData *material,
+    const ArkeonNnsBtaTexSrtSample *sample,
+    u32 output[16])
+{
+    fx32 tex_scale_s;
+    fx32 tex_scale_t;
+    fx32 matrix_a;
+    fx32 matrix_b;
+    fx32 matrix_c;
+    fx32 matrix_d;
+    fx32 translation_s;
+    fx32 translation_t;
+    fx32 temporary_a;
+    fx32 temporary_b;
+    fx32 temporary_c;
+    fx32 temporary_d;
+
+    if (material == NULL || sample == NULL || output == NULL
+        || material->origWidth == 0u || material->origHeight == 0u
+        || (texture_matrix_mode != 0u && texture_matrix_mode != 2u)) {
+        return 0;
+    }
+
+    tex_scale_s = ARKEON_NNS_FX32_ONE / (fx32)material->origWidth;
+    tex_scale_t = ARKEON_NNS_FX32_ONE / (fx32)material->origHeight;
+
+    if (!nns_fx_mul_checked(tex_scale_s, sample->scale_s, &temporary_a)
+        || !nns_fx_mul_checked(temporary_a, sample->cos_r, &matrix_a)
+        || !nns_fx_mul_checked(tex_scale_s, sample->scale_t, &temporary_a)
+        || !nns_fx_mul_checked(temporary_a, sample->sin_r, &matrix_b)
+        || !nns_fx_sub_checked(0, matrix_b, &matrix_b)
+        || !nns_fx_mul_checked(tex_scale_t, sample->scale_s, &temporary_a)
+        || !nns_fx_mul_checked(temporary_a, sample->sin_r, &matrix_c)
+        || !nns_fx_mul_checked(tex_scale_t, sample->scale_t, &temporary_a)
+        || !nns_fx_mul_checked(temporary_a, sample->cos_r, &matrix_d)) {
+        return 0;
+    }
+
+    if (texture_matrix_mode == 0u) {
+        /* Maya: rotate/scale about the center, then apply UV translation. */
+        if (!nns_fx_mul_checked(ARKEON_NNS_FX32_HALF, sample->cos_r, &temporary_a)
+            || !nns_fx_mul_checked(ARKEON_NNS_FX32_HALF, sample->sin_r, &temporary_b)
+            || !nns_fx_sub_checked(temporary_b, ARKEON_NNS_FX32_HALF, &temporary_c)
+            || !nns_fx_sub_checked(0, temporary_a, &temporary_d)
+            || !nns_fx_sub_checked(temporary_d, temporary_c, &temporary_d)
+            || !nns_fx_sub_checked(temporary_d, sample->trans_s, &translation_s)
+            || !nns_fx_mul_checked(sample->scale_s, translation_s, &translation_s)) {
+            return 0;
+        }
+
+        if (!nns_fx_sub_checked(0, temporary_a, &temporary_d)
+            || !nns_fx_add_checked(temporary_d, temporary_c, &temporary_d)
+            || !nns_fx_add_checked(temporary_d, sample->trans_t, &temporary_d)
+            || !nns_fx_mul_checked(sample->scale_t, temporary_d, &translation_t)
+            || !nns_fx_add_checked(translation_t, ARKEON_NNS_FX32_ONE, &translation_t)) {
+            return 0;
+        }
+    } else {
+        /* 3D Studio Max: translate around the half-texel origin. */
+        fx32 negative_cos;
+        fx32 trans_s_half;
+        fx32 trans_t_half;
+
+        if (!nns_fx_sub_checked(0, sample->cos_r, &negative_cos)
+            || !nns_fx_add_checked(sample->trans_s, ARKEON_NNS_FX32_HALF, &trans_s_half)
+            || !nns_fx_sub_checked(sample->trans_t, ARKEON_NNS_FX32_HALF, &trans_t_half)
+            || !nns_fx_mul_checked(sample->scale_s, negative_cos, &temporary_a)
+            || !nns_fx_mul_checked(temporary_a, trans_s_half, &temporary_a)
+            || !nns_fx_mul_checked(sample->scale_s, sample->sin_r, &temporary_b)
+            || !nns_fx_mul_checked(temporary_b, trans_t_half, &temporary_b)
+            || !nns_fx_add_checked(temporary_a, temporary_b, &translation_s)
+            || !nns_fx_add_checked(translation_s, ARKEON_NNS_FX32_HALF, &translation_s)
+            || !nns_fx_mul_checked(sample->scale_t, sample->sin_r, &temporary_a)
+            || !nns_fx_mul_checked(temporary_a, trans_s_half, &temporary_a)
+            || !nns_fx_mul_checked(sample->scale_t, sample->cos_r, &temporary_b)
+            || !nns_fx_mul_checked(temporary_b, trans_t_half, &temporary_b)
+            || !nns_fx_add_checked(temporary_a, temporary_b, &translation_t)
+            || !nns_fx_add_checked(translation_t, ARKEON_NNS_FX32_HALF, &translation_t)) {
+            return 0;
+        }
+    }
+
+    memset(output, 0, sizeof(u32) * 16u);
+    output[0] = (u32)matrix_a;
+    output[1] = (u32)matrix_b;
+    output[4] = (u32)matrix_c;
+    output[5] = (u32)matrix_d;
+    output[10] = ARKEON_NNS_FX32_ONE;
+    output[12] = (u32)translation_s;
+    output[13] = (u32)translation_t;
+    output[15] = ARKEON_NNS_FX32_ONE;
+    return 1;
+}
+
+/* Return 1 when a BTA matrix was installed, 0 when this material is static. */
+static int nns_push_material_texture_matrix(
+    NNSG3dRenderObj *render_object,
+    ArkeonNnsG3dResource *resource,
+    u32 material_index)
+{
+    NNSG3dResMat *material;
+    NNSG3dResMatData *material_data;
+    ArkeonNnsDictView material_dictionary;
+    ArkeonNnsBtaTexSrtSample sample;
+    u32 material_size;
+    u32 texture_mode = 3u;
+    u32 position_mode = 2u;
+    u32 matrix[16];
+    const u8 *material_name;
+    int sampled;
+
+    if (render_object == NULL || resource == NULL || resource->model == NULL) {
+        return -1;
+    }
+    material = nns_model_material_block(resource->model, &material_size);
+    if (material == NULL
+        || !nns_dict_view(
+            (const u8 *)material,
+            material_size,
+            &material->dict,
+            sizeof(u32),
+            &material_dictionary)) {
+        return -1;
+    }
+    material_name = nns_dict_name(&material_dictionary, material_index);
+    material_data = nns_material_data_by_index(
+        material, material_size, &material_dictionary, material_index);
+    if (material_name == NULL || material_data == NULL) {
+        return -1;
+    }
+
+    sampled = Arkeon_NNS_G3dBtaSampleForMaterial(
+        render_object, material_name, &sample);
+    if (sampled <= 0) {
+        return sampled;
+    }
+    if (!nns_build_bta_texture_matrix(
+            resource->model->info.texMtxMode, material_data, &sample, matrix)) {
+        return -1;
+    }
+
+    /* Save the previous texture matrix, install SRT for this draw, then
+     * return to position mode before the NSBMD shape display list is sent. */
+    NNS_G3dGeBufferOP_N(0x10, &texture_mode, 1u);
+    NNS_G3dGePushMtx();
+    NNS_G3dGeBufferOP_N(0x16, matrix, 16u);
+    NNS_G3dGeBufferOP_N(0x10, &position_mode, 1u);
+    return 1;
+}
+
+static void nns_pop_material_texture_matrix(void)
+{
+    u32 texture_mode = 3u;
+    u32 position_mode = 2u;
+    NNS_G3dGeBufferOP_N(0x10, &texture_mode, 1u);
+    NNS_G3dGePopMtx(1);
+    NNS_G3dGeBufferOP_N(0x10, &position_mode, 1u);
+}
+
+/* Internal deterministic check for the fixed-point BTA-to-GX matrix bridge. */
+int Arkeon_NNS_G3dMaterialTextureMatrixProbe(void)
+{
+    NNSG3dResMatData material = { 0 };
+    ArkeonNnsBtaTexSrtSample sample = { 0 };
+    u32 matrix[16];
+
+    material.origWidth = 64u;
+    material.origHeight = 32u;
+    sample.scale_s = ARKEON_NNS_FX32_ONE;
+    sample.scale_t = ARKEON_NNS_FX32_ONE;
+    sample.sin_r = ARKEON_NNS_FX32_ONE;
+    sample.cos_r = 0;
+    sample.trans_s = 1024;
+    sample.trans_t = -2048;
+
+    if (!nns_build_bta_texture_matrix(0u, &material, &sample, matrix)
+        || (s32)matrix[0] != 0
+        || (s32)matrix[1] != -64
+        || (s32)matrix[4] != 128
+        || (s32)matrix[5] != 0
+        || (s32)matrix[12] != -1024
+        || (s32)matrix[13] != 2048
+        || (s32)matrix[10] != ARKEON_NNS_FX32_ONE
+        || (s32)matrix[15] != ARKEON_NNS_FX32_ONE) {
+        return 1;
+    }
+
+    if (!nns_build_bta_texture_matrix(2u, &material, &sample, matrix)
+        || (s32)matrix[0] != 0
+        || (s32)matrix[1] != -64
+        || (s32)matrix[4] != 128
+        || (s32)matrix[5] != 0
+        || (s32)matrix[12] != -2048
+        || (s32)matrix[13] != 5120) {
+        return 2;
+    }
+
+    if (nns_build_bta_texture_matrix(1u, &material, &sample, matrix)
+        || nns_build_bta_texture_matrix(3u, &material, &sample, matrix)) {
+        return 3;
+    }
+    return 0;
 }
 
 static int nns_send_material_state_by_index(
