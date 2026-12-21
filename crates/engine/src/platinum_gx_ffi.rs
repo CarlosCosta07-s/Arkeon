@@ -105,8 +105,7 @@ fn write_gx_indirect_command(
     let Some(address) = (u32::from(opcode) - 0x10)
         .checked_mul(4)
         .and_then(|offset| {
-            arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE
-                .checked_add(offset)
+            arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE.checked_add(offset)
         })
     else {
         return false;
@@ -451,8 +450,7 @@ pub extern "C" fn g3x_init_mtx_stack() {
             return false;
         }
 
-        let position_level =
-            (status_after_ack & GXSTAT_MATRIX_STACK_POINTER_MASK) >> 8;
+        let position_level = (status_after_ack & GXSTAT_MATRIX_STACK_POINTER_MASK) >> 8;
         let projection_level = if status_after_ack & GXSTAT_PROJECTION_STACK_POINTER != 0 {
             1
         } else {
@@ -467,9 +465,7 @@ pub extern "C" fn g3x_init_mtx_stack() {
         {
             return false;
         }
-        if projection_level != 0
-            && !write_gx_indirect_command(session, 0x12, &[projection_level])
-        {
+        if projection_level != 0 && !write_gx_indirect_command(session, 0x12, &[projection_level]) {
             return false;
         }
         if !write_gx_indirect_command(session, 0x15, &[])
@@ -685,9 +681,9 @@ mod tests {
     use super::{
         DISPCNT_MODE_GRAPHICS, DISPCNT_MODE_MASK, DISPSTAT, DISPSTAT_HBLANK_IRQ,
         DISPSTAT_HBLANK_STATUS, DISPSTAT_VBLANK_IRQ, GX_STATUS, MAIN_DISPCNT, SUB_DISPCNT,
-        g3_swap_buffers, g3x_reset, gx_api_failure_count, gx_disp_on, gx_get_vcount,
-        gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane, gx_vblank_intr,
-        g3x_init_mtx_stack, gxs_disp_on, gxs_set_visible_plane,
+        g3_swap_buffers, g3x_init_mtx_stack, g3x_reset, gx_api_failure_count, gx_disp_on,
+        gx_get_vcount, gx_hblank_intr, gx_is_hblank, gx_power_state, gx_set_visible_plane,
+        gx_vblank_intr, gxs_disp_on, gxs_set_visible_plane,
     };
     use crate::guest_memory::{GuestAddress, GuestMemoryDomain, GuestMemorySession};
     use crate::gx_bg_ffi::{
@@ -904,8 +900,6 @@ mod tests {
     fn gx_power_readback_is_bounded_to_the_four_control_bits() {
         assert!(gx_power_state() & !0x0F == 0);
     }
-
-
 
     #[test]
     fn original_g3x_init_mtx_stack_resets_all_matrix_modes_in_order() {
