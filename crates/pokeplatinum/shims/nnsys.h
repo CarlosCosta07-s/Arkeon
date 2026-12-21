@@ -78,6 +78,8 @@ typedef struct NNSG2dScreenData {
  * `pRawData` (the colour words) and nothing else; the loader that fills it is
  * Arkeon's own NNS g2d implementation, so the layout is not a DS ABI.
  */
+typedef struct NNSG2dPaletteCompressInfo NNSG2dPaletteCompressInfo;
+
 typedef struct NNSG2dPaletteData {
     uint32_t fmt;
     uint32_t szByte;
@@ -668,6 +670,12 @@ BOOL NNS_G2dGetUnpackedBGCharacterData(void *resource, NNSG2dCharacterData **out
 BOOL NNS_G2dGetUnpackedCharacterData(void *resource, NNSG2dCharacterData **output);
 BOOL NNS_G2dGetUnpackedScreenData(void *resource, NNSG2dScreenData **output);
 BOOL NNS_G2dGetUnpackedPaletteData(void *resource, NNSG2dPaletteData **output);
+BOOL NNS_G2dGetUnpackedCellBank(void *resource, NNSG2dCellDataBank **output);
+BOOL NNS_G2dGetUnpackedAnimBank(void *resource, NNSG2dAnimBankData **output);
+BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *resource, NNSG2dPaletteCompressInfo **output);
+void NNS_G2dLoadPaletteEx(const NNSG2dPaletteData *data,
+    const NNSG2dPaletteCompressInfo *compressInfo, u32 baseAddr,
+    NNS_G2D_VRAM_TYPE type, NNSG2dImagePaletteProxy *proxy);
 void Arkeon_NNS_G2dResourceFreed(void *memory);
 void Arkeon_NNS_G2dResourceReset(void);
 int Arkeon_NNS_G2dUnpackedResourceProbe(void);
