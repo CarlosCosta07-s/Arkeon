@@ -258,8 +258,7 @@ mod tests {
             Arkeon_ConfigurePlatinumMainArena, OS_InitArena, bind_platinum_main_arena_backing,
         };
         use arkeon_ds_services::platinum_arm9_memory::{
-            PLATINUM_ARM9_MAIN_ARENA_HI, PLATINUM_ARM9_MAIN_RAM_BASE,
-            PLATINUM_ARM9_MAIN_RAM_END,
+            PLATINUM_ARM9_MAIN_ARENA_HI, PLATINUM_ARM9_MAIN_RAM_BASE, PLATINUM_ARM9_MAIN_RAM_END,
         };
         use arkeon_ds_services::platinum_heap_ffi::Arkeon_InitializePlatinumHeapSystem;
 
@@ -291,11 +290,7 @@ mod tests {
         let arena_offset = (main_arena_low - PLATINUM_ARM9_MAIN_RAM_BASE) as usize;
         let arena_capacity = (PLATINUM_ARM9_MAIN_ARENA_HI - main_arena_low) as usize;
         assert_eq!(
-            Arkeon_ConfigurePlatinumMainArena(
-                main_arena_low,
-                PLATINUM_ARM9_MAIN_ARENA_HI,
-                32,
-            ),
+            Arkeon_ConfigurePlatinumMainArena(main_arena_low, PLATINUM_ARM9_MAIN_ARENA_HI, 32,),
             1,
             "configure the Platinum Main Arena"
         );
