@@ -36,6 +36,7 @@ printf '%s\n' \
     '/src/tv_segment.c' \
     '/src/math_util.c' \
     '/src/camera.c' \
+    '/src/easy3d_object.c' \
     '/src/vram_transfer.c' \
     '/src/char_transfer.c' \
     '/src/pltt_transfer.c' \
