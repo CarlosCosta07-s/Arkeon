@@ -22,6 +22,9 @@ const DISP3DCNT_RENDER_ENABLE: u16 = 1 << 12;
 const GX_STATUS: u32 = 0x0400_0600;
 const GXSTAT_GEOMETRY_BUSY: u32 = 1 << 27;
 const GXSTAT_MATRIX_STACK_ACK: u32 = 1 << 15;
+const GXSTAT_MATRIX_STACK_BUSY: u32 = 1 << 14;
+const GXSTAT_MATRIX_STACK_POINTER_MASK: u32 = 0x1F << 8;
+const GXSTAT_PROJECTION_STACK_POINTER: u32 = 1 << 13;
 const GX_POLYGON_ATTR_PORT: u32 = 0x0400_04A4;
 const GX_TEXIMAGE_PARAM_PORT: u32 = 0x0400_04A8;
 const GX_TEXPLTT_BASE_PORT: u32 = 0x0400_04AC;
@@ -85,6 +88,39 @@ fn write_u32(
     session
         .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
         .is_ok()
+}
+
+fn write_gx_indirect_command(
+    session: &mut crate::guest_memory::GuestMemorySession,
+    opcode: u8,
+    parameters: &[u32],
+) -> bool {
+    let Some(expected) = arkeon_ds_services::geometry_fifo::gx_opcode_parameter_count(opcode)
+    else {
+        return false;
+    };
+    if usize::from(expected) != parameters.len() || opcode < 0x10 {
+        return false;
+    }
+    let Some(address) = (u32::from(opcode) - 0x10)
+        .checked_mul(4)
+        .and_then(|offset| {
+            arkeon_ds_services::geometry_fifo::GX_COMMAND_PORTS_ADDRESS_BASE
+                .checked_add(offset)
+        })
+    else {
+        return false;
+    };
+
+    if parameters.is_empty() {
+        return write_u32(session, address, 0);
+    }
+    for parameter in parameters {
+        if !write_u32(session, address, *parameter) {
+            return false;
+        }
+    }
+    true
 }
 
 fn set_visible_planes(address: u32, planes: i32) -> bool {
@@ -386,6 +422,65 @@ pub extern "C" fn gx_get_vcount() -> i32 {
             record_failure();
             0
         }
+    }
+}
+
+/// Reconstrói as pilhas de textura, projeção e posição/vetor como NitroSDK.
+///
+/// O ACK W1C é aplicado à sessão primeiro (ele zera o ponteiro de projeção
+/// neste backend); em seguida, os comandos MTX são colocados na FIFO, em ordem.
+/// Ao contrário do busy-wait do hardware, a versão host falha fechada se o bit
+/// de acesso à pilha estiver ativo, em vez de bloquear a thread do jogo.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_InitMtxStack")]
+pub extern "C" fn g3x_init_mtx_stack() {
+    let result = with_active_session_mut(|session| {
+        let Some(status) = read_u32(session, GX_STATUS) else {
+            return false;
+        };
+        if status & GXSTAT_MATRIX_STACK_BUSY != 0 {
+            return false;
+        }
+        if !write_u32(session, GX_STATUS, status | GXSTAT_MATRIX_STACK_ACK) {
+            return false;
+        }
+        let Some(status_after_ack) = read_u32(session, GX_STATUS) else {
+            return false;
+        };
+        if status_after_ack & GXSTAT_MATRIX_STACK_BUSY != 0 {
+            return false;
+        }
+
+        let position_level =
+            (status_after_ack & GXSTAT_MATRIX_STACK_POINTER_MASK) >> 8;
+        let projection_level =
+            u32::from(status_after_ack & GXSTAT_PROJECTION_STACK_POINTER != 0);
+
+        // Texture stack -> identity.
+        if !write_gx_indirect_command(session, 0x10, &[3])
+            || !write_gx_indirect_command(session, 0x15, &[])
+            // Projection stack -> pop its current depth, then identity.
+            || !write_gx_indirect_command(session, 0x10, &[0])
+        {
+            return false;
+        }
+        if projection_level != 0
+            && !write_gx_indirect_command(session, 0x12, &[projection_level])
+        {
+            return false;
+        }
+        if !write_gx_indirect_command(session, 0x15, &[])
+            // Position/vector stack -> pop its current depth, then identity.
+            || !write_gx_indirect_command(session, 0x10, &[2])
+            || !write_gx_indirect_command(session, 0x12, &[position_level])
+            || !write_gx_indirect_command(session, 0x15, &[])
+        {
+            return false;
+        }
+        true
+    });
+    if result != Some(true) {
+        record_failure();
     }
 }
 
