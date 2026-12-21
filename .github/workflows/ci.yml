@@ -209,7 +209,6 @@ jobs:
 
   windows-test-installer:
     name: Windows x64 diagnostic installer
-    needs: checks
     runs-on: windows-latest
     steps:
       - name: Check out source with SHA-256 Git objects
