@@ -35,6 +35,7 @@ void MTX_RotY43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_Scale43_(MtxFx43 *destination, int32_t x, int32_t y, int32_t z);
 void MTX_Identity22_(MtxFx22 *destination);
 void MTX_Identity33_(MtxFx33 *destination);
+void MTX_Concat33_(const MtxFx33 *left, const MtxFx33 *right, MtxFx33 *result);
 void MTX_Identity43_(MtxFx43 *destination);
 void MTX_Identity44_(MtxFx44 *destination);
 void MTX_RotX43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value);
