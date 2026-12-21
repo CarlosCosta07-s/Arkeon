@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 typedef struct {
-    uint64_t div_numer;
-    uint64_t div_denom;
-    uint64_t sqrt;
+    uint32_t div_numer[2];
+    uint32_t div_denom[2];
+    uint32_t sqrt[2];
     uint16_t div_mode;
     uint16_t sqrt_mode;
 } ArkeonNitroCpContextWire;
@@ -66,13 +66,13 @@ typedef struct {
     uint32_t switch_callback;
 } ArkeonNitroOsThreadInfoWire;
 
-_Static_assert(sizeof(ArkeonNitroCpContextWire) == 32, "Nitro CPContext size");
-_Static_assert(_Alignof(ArkeonNitroCpContextWire) == 8, "Nitro CPContext alignment");
+_Static_assert(sizeof(ArkeonNitroCpContextWire) == 28, "Nitro CPContext size");
+_Static_assert(_Alignof(ArkeonNitroCpContextWire) == 4, "Nitro CPContext alignment");
 _Static_assert(offsetof(ArkeonNitroCpContextWire, div_mode) == 24, "CPContext.div_mode");
 _Static_assert(offsetof(ArkeonNitroCpContextWire, sqrt_mode) == 26, "CPContext.sqrt_mode");
 
-_Static_assert(sizeof(ArkeonNitroOsContextWire) == 104, "Nitro ARM9 OSContext size");
-_Static_assert(_Alignof(ArkeonNitroOsContextWire) == 8, "Nitro ARM9 OSContext alignment");
+_Static_assert(sizeof(ArkeonNitroOsContextWire) == 100, "Nitro ARM9 OSContext size");
+_Static_assert(_Alignof(ArkeonNitroOsContextWire) == 4, "Nitro ARM9 OSContext alignment");
 _Static_assert(offsetof(ArkeonNitroOsContextWire, r) == 4, "OSContext.r");
 _Static_assert(offsetof(ArkeonNitroOsContextWire, sp) == 56, "OSContext.sp");
 _Static_assert(offsetof(ArkeonNitroOsContextWire, sp_svc) == 68, "OSContext.sp_svc");
@@ -85,24 +85,24 @@ _Static_assert(_Alignof(ArkeonNitroOsThreadQueueWire) == 4, "OSThreadQueue align
 _Static_assert(sizeof(ArkeonNitroOsMutexQueueWire) == 8, "OSMutexQueue size");
 _Static_assert(_Alignof(ArkeonNitroOsMutexQueueWire) == 4, "OSMutexQueue alignment");
 
-_Static_assert(sizeof(ArkeonNitroOsThreadWire) == 200, "Nitro ARM9 OSThread size");
-_Static_assert(_Alignof(ArkeonNitroOsThreadWire) == 8, "Nitro ARM9 OSThread alignment");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, state) == 104, "OSThread.state");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, next) == 108, "OSThread.next");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, id) == 112, "OSThread.id");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, priority) == 116, "OSThread.priority");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, queue) == 124, "OSThread.queue");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, link) == 128, "OSThread.link");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, mutex_queue) == 140, "OSThread.mutexQueue");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, stack_top) == 148, "OSThread.stackTop");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, stack_bottom) == 152, "OSThread.stackBottom");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, stack_warning_offset) == 156, "OSThread.stackWarningOffset");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, join_queue) == 160, "OSThread.joinQueue");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, specific) == 168, "OSThread.specific");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, alarm_for_sleep) == 180, "OSThread.alarmForSleep");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, destructor) == 184, "OSThread.destructor");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, user_parameter) == 188, "OSThread.userParameter");
-_Static_assert(offsetof(ArkeonNitroOsThreadWire, system_errno) == 192, "OSThread.systemErrno");
+_Static_assert(sizeof(ArkeonNitroOsThreadWire) == 192, "Nitro ARM9 OSThread size");
+_Static_assert(_Alignof(ArkeonNitroOsThreadWire) == 4, "Nitro ARM9 OSThread alignment");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, state) == 100, "OSThread.state");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, next) == 104, "OSThread.next");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, id) == 108, "OSThread.id");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, priority) == 112, "OSThread.priority");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, queue) == 120, "OSThread.queue");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, link) == 124, "OSThread.link");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, mutex_queue) == 136, "OSThread.mutexQueue");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, stack_top) == 144, "OSThread.stackTop");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, stack_bottom) == 148, "OSThread.stackBottom");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, stack_warning_offset) == 152, "OSThread.stackWarningOffset");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, join_queue) == 156, "OSThread.joinQueue");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, specific) == 164, "OSThread.specific");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, alarm_for_sleep) == 176, "OSThread.alarmForSleep");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, destructor) == 180, "OSThread.destructor");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, user_parameter) == 184, "OSThread.userParameter");
+_Static_assert(offsetof(ArkeonNitroOsThreadWire, system_errno) == 188, "OSThread.systemErrno");
 
 _Static_assert(sizeof(ArkeonNitroOsThreadInfoWire) == 16, "Nitro ARM9 OSThreadInfo size");
 _Static_assert(_Alignof(ArkeonNitroOsThreadInfoWire) == 4, "Nitro ARM9 OSThreadInfo alignment");
