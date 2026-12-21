@@ -99,7 +99,7 @@ impl From<NanrError> for NanrPlayerError {
     }
 }
 
-/// Erros ao resolver o frame de uma animação contra um banco NCER.
+/// Erros ao resolver o frame de uma animação contra um banco de células.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NanrCellResolveError {
     /// O relógio ou a propriedade NANR atual não pôde ser lida.
@@ -108,7 +108,7 @@ pub enum NanrCellResolveError {
     CellBank(NcerError),
     /// O índice da multicélula não existe no banco NMCR fornecido.
     MultiCellBank(NmcrError),
-    /// A sequência referencia multicélulas, que exigem um banco NMCR.
+    /// O tipo da sequência não corresponde ao banco de células fornecido.
     UnsupportedCellType(NanrCellType),
 }
 
@@ -120,7 +120,7 @@ impl Display for NanrCellResolveError {
             Self::MultiCellBank(error) => write!(formatter, "erro no banco NMCR: {error}"),
             Self::UnsupportedCellType(cell_type) => write!(
                 formatter,
-                "tipo de célula NANR {:?} exige um banco NMCR",
+                "tipo de célula NANR {:?} incompatível com o banco fornecido",
                 cell_type
             ),
         }
@@ -797,6 +797,22 @@ mod tests {
             resolved.property,
             crate::NanrFrameProperty::CellIndex { cell_index: 0 }
         );
+    }
+
+    #[test]
+    fn current_nanr_cell_sequence_is_not_mistaken_for_nmcr() {
+        let nanr_bytes = sample_nanr(1, [2, 1, 3]);
+        let nanr = crate::NanrFile::parse(&nanr_bytes).unwrap();
+        let nmcr_bytes = sample_nmcr_with_one_property();
+        let nmcr = crate::NmcrFile::parse(&nmcr_bytes).unwrap();
+        let player = NanrPlayer::new(&nanr, 0).unwrap();
+
+        assert!(matches!(
+            player.current_nmcr_multi_cell(&nmcr),
+            Err(super::NanrCellResolveError::UnsupportedCellType(
+                crate::NanrCellType::Cell
+            ))
+        ));
     }
 
     #[test]
