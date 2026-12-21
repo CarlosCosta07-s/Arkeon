@@ -261,6 +261,8 @@ impl From<NitroResourceError> for NmcrError {
 pub struct NmcrFile<'a> {
     container: NitroResourceFile<'a>,
     multi_cells: Vec<NmcrMultiCell>,
+    multi_cell_table_offset: u32,
+    properties_offset: u32,
     unknown_header_fields: [u16; 1],
     unknown_header_words: [u32; 3],
 }
@@ -480,6 +482,8 @@ impl<'a> NmcrFile<'a> {
         Ok(Self {
             container,
             multi_cells,
+            multi_cell_table_offset,
+            properties_offset,
             unknown_header_fields: [unknown_header],
             unknown_header_words,
         })
@@ -511,6 +515,18 @@ impl<'a> NmcrFile<'a> {
                 index,
                 count: self.multi_cells.len(),
             })
+    }
+
+    /// Offset da tabela de multicélulas relativo ao início do payload MCBK.
+    #[must_use]
+    pub const fn multi_cell_table_offset(&self) -> u32 {
+        self.multi_cell_table_offset
+    }
+
+    /// Offset global da área de propriedades relativo ao payload MCBK.
+    #[must_use]
+    pub const fn properties_offset(&self) -> u32 {
+        self.properties_offset
     }
 
     /// Campo halfword desconhecido do cabeçalho MCBK.
@@ -614,6 +630,8 @@ mod tests {
 
         assert_eq!(nmcr.container().kind(), NitroResourceKind::MultiCell);
         assert_eq!(nmcr.multi_cell_count(), 1);
+        assert_eq!(nmcr.multi_cell_table_offset(), BANK_HEADER_SIZE as u32);
+        assert_eq!(nmcr.properties_offset(), (BANK_HEADER_SIZE + MULTI_CELL_SIZE) as u32);
         let multi_cell = nmcr.multi_cell(0).unwrap();
         assert_eq!(multi_cell.number_displayed_cells(), 3);
         assert_eq!(multi_cell.number_loaded_cells(), 3);
@@ -625,6 +643,18 @@ mod tests {
         assert_eq!(multi_cell.properties()[1].frame_mode, NmcrFrameMode::ContinueWhileHidden);
         assert_eq!(multi_cell.properties()[2].frame_mode, NmcrFrameMode::Other(0xFE));
         assert_eq!(multi_cell.properties()[2].unique_id, 2);
+    }
+
+    #[test]
+    fn rejects_truncated_multicell_bank_header() {
+        let mut bytes = sample_nmcr(&[]);
+        bytes.truncate(FILE_HEADER_SIZE + SECTION_HEADER_SIZE + 8);
+        write_u32(&mut bytes, 8, bytes.len() as u32);
+        write_u32(&mut bytes, FILE_HEADER_SIZE + 4, (SECTION_HEADER_SIZE + 8) as u32);
+        assert!(matches!(
+            NmcrFile::parse(&bytes),
+            Err(NmcrError::TruncatedMultiCellBankHeader { .. })
+        ));
     }
 
     #[test]
