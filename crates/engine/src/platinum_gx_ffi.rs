@@ -514,7 +514,11 @@ pub extern "C" fn g3x_set_shading(shading: i32) {
         record_failure();
         return;
     }
-    let value = if shading == 0 { 0 } else { DISP3DCNT_SHADING_HIGHLIGHT };
+    let value = if shading == 0 {
+        0
+    } else {
+        DISP3DCNT_SHADING_HIGHLIGHT
+    };
     if !update_disp3dcnt(DISP3DCNT_SHADING_HIGHLIGHT, value) {
         record_failure();
     }
@@ -551,7 +555,11 @@ pub extern "C" fn g3x_alpha_test(enable: i32, reference: i32) {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3X_AlphaBlend")]
 pub extern "C" fn g3x_alpha_blend(enable: i32) {
-    let value = if enable != 0 { DISP3DCNT_ALPHA_BLEND } else { 0 };
+    let value = if enable != 0 {
+        DISP3DCNT_ALPHA_BLEND
+    } else {
+        0
+    };
     if !update_disp3dcnt(DISP3DCNT_ALPHA_BLEND, value) {
         record_failure();
     }
@@ -571,7 +579,11 @@ pub extern "C" fn g3x_antialias(enable: i32) {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3X_EdgeMarking")]
 pub extern "C" fn g3x_edge_marking(enable: i32) {
-    let value = if enable != 0 { DISP3DCNT_EDGE_MARKING } else { 0 };
+    let value = if enable != 0 {
+        DISP3DCNT_EDGE_MARKING
+    } else {
+        0
+    };
     if !update_disp3dcnt(DISP3DCNT_EDGE_MARKING, value) {
         record_failure();
     }
@@ -596,11 +608,13 @@ pub extern "C" fn g3x_set_fog(enable: i32, fog_mode: i32, fog_slope: i32, fog_of
             return false;
         }
         let fog_fields = DISP3DCNT_FOG_ENABLE
-            | if fog_mode == 0 { 0 } else { DISP3DCNT_FOG_ALPHA }
+            | if fog_mode == 0 {
+                0
+            } else {
+                DISP3DCNT_FOG_ALPHA
+            }
             | ((fog_slope as u16) << 8);
-        let fog_mask = DISP3DCNT_FOG_ENABLE
-            | DISP3DCNT_FOG_ALPHA
-            | DISP3DCNT_FOG_SLOPE_MASK;
+        let fog_mask = DISP3DCNT_FOG_ENABLE | DISP3DCNT_FOG_ALPHA | DISP3DCNT_FOG_SLOPE_MASK;
         write_u16(session, DISP3DCNT, (current & !fog_mask) | fog_fields)
     });
     if result != Some(true) {
@@ -611,13 +625,7 @@ pub extern "C" fn g3x_set_fog(enable: i32, fog_mode: i32, fog_slope: i32, fog_of
 /// Configura a cor de fundo, alpha, profundidade e ID usados pelo clear 3D.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3X_SetClearColor")]
-pub extern "C" fn g3x_set_clear_color(
-    rgb: u32,
-    alpha: i32,
-    depth: i32,
-    polygon_id: i32,
-    fog: i32,
-) {
+pub extern "C" fn g3x_set_clear_color(rgb: u32, alpha: i32, depth: i32, polygon_id: i32, fog: i32) {
     if rgb > 0x7FFF
         || !(0..=31).contains(&alpha)
         || !(0..=0x7FFF).contains(&depth)
@@ -626,10 +634,8 @@ pub extern "C" fn g3x_set_clear_color(
         record_failure();
         return;
     }
-    let clear_color = rgb
-        | (u32::from(fog != 0) << 15)
-        | ((alpha as u32) << 16)
-        | ((polygon_id as u32) << 24);
+    let clear_color =
+        rgb | (u32::from(fog != 0) << 15) | ((alpha as u32) << 16) | ((polygon_id as u32) << 24);
     let result = with_active_session_mut(|session| {
         write_u32(session, CLEAR_COLOR, clear_color)
             && write_u16(session, CLEAR_DEPTH, depth as u16)
@@ -648,9 +654,7 @@ pub extern "C" fn g3x_set_fog_color(rgb: u32, alpha: i32) {
         return;
     }
     let packed = rgb | ((alpha as u32) << 16);
-    if !with_active_session_mut(|session| write_u32(session, FOG_COLOR, packed))
-        .unwrap_or(false)
-    {
+    if !with_active_session_mut(|session| write_u32(session, FOG_COLOR, packed)).unwrap_or(false) {
         record_failure();
     }
 }
@@ -667,13 +671,9 @@ pub extern "C" fn g3_viewport(x1: i32, y1: i32, x2: i32, y2: i32) {
         record_failure();
         return;
     }
-    let packed = x1 as u32
-        | ((y1 as u32) << 8)
-        | ((x2 as u32) << 16)
-        | ((y2 as u32) << 24);
-    let result = with_active_session_mut(|session| {
-        write_gx_indirect_command(session, 0x60, &[packed])
-    });
+    let packed = x1 as u32 | ((y1 as u32) << 8) | ((x2 as u32) << 16) | ((y2 as u32) << 24);
+    let result =
+        with_active_session_mut(|session| write_gx_indirect_command(session, 0x60, &[packed]));
     if result != Some(true) {
         record_failure();
     }
@@ -1105,9 +1105,8 @@ mod tests {
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
 
-        let seeded = with_active_session_mut(|active| {
-            super::write_u16(active, super::DISP3DCNT, 0x8001)
-        });
+        let seeded =
+            with_active_session_mut(|active| super::write_u16(active, super::DISP3DCNT, 0x8001));
         assert_eq!(seeded, Some(true));
 
         super::g3x_set_shading(1);
@@ -1132,7 +1131,11 @@ mod tests {
         .expect("sessão guest deve continuar vinculada");
 
         let control = state.0.expect("DISP3DCNT deve permanecer legível");
-        assert_eq!(control & 0x8001, 0x8001, "bits não relacionados são preservados");
+        assert_eq!(
+            control & 0x8001,
+            0x8001,
+            "bits não relacionados são preservados"
+        );
         assert_eq!(
             control
                 & (super::DISP3DCNT_SHADING_HIGHLIGHT
@@ -1170,11 +1173,9 @@ mod tests {
 
         super::g3_viewport(0, 0, 255, 191);
 
-        let entry = with_active_session_mut(|active| {
-            active.take_geometry_fifo_pipe_entry()
-        })
-        .flatten()
-        .expect("viewport deve gerar uma entrada GX");
+        let entry = with_active_session_mut(|active| active.take_geometry_fifo_pipe_entry())
+            .flatten()
+            .expect("viewport deve gerar uma entrada GX");
         assert_eq!(entry.opcode, 0x60);
         assert_eq!(entry.parameter, 0xBFFF_0000);
         assert_eq!(super::gx_api_failure_count(), failures_before);
