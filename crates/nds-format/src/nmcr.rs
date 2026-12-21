@@ -101,7 +101,7 @@ pub enum NmcrError {
     WrongResourceSignature([u8; 4]),
     /// A seção MCBK não existe.
     MissingMultiCellBankSection,
-    /// O cabeçalho MCBK não contém os 24 bytes obrigatórios.
+    /// O cabeçalho MCBK não contém os 20 bytes obrigatórios.
     TruncatedMultiCellBankHeader {
         /// Bytes disponíveis no payload MCBK.
         available: usize,
