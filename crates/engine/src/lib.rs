@@ -1001,6 +1001,22 @@ impl GameRuntime {
             .unwrap_or_else(PoisonError::into_inner)
             .as_mut();
 
+        // OS_InitThread creates the scheduler identities, but Nitro APIs are
+        // dispatched through per-host-thread TLS. Bind the current token owner
+        // for this synchronous C call so OS_Sleep/Yield/Scheduler APIs route
+        // to the same session and identity as the caller.
+        let thread_runtime = guest_session
+            .memory()
+            .os_thread_host_runtime()
+            .ok_or(GameRuntimeError::PlatinumOsThreadExecutionBindingFailed)?;
+        let current_thread = thread_runtime
+            .current_thread()
+            .ok_or(GameRuntimeError::PlatinumOsThreadExecutionBindingFailed)?;
+        let _thread_execution = guest_session
+            .memory()
+            .bind_os_thread_execution(current_thread)
+            .map_err(|_| GameRuntimeError::PlatinumOsThreadExecutionBindingFailed)?;
+
         let _boot_binding = bind_platinum_boot_api(guest_session.memory_mut());
         let _nitro_fs_binding = bind_nitro_fs_api(&mut nitro_fs.0);
         let _card_binding = backup_session.map(bind_platinum_card_backup_api);
@@ -2048,6 +2064,8 @@ pub enum GameRuntimeError {
     PlatinumSaveDataInitialization(arkeon_pokeplatinum::save_data_init::SaveDataInitError),
     /// As bindings de sistema exigem InitSystem concluído.
     PlatinumSystemNotBooted,
+    /// A thread host que chama código C não pôde vincular o token Nitro atual.
+    PlatinumOsThreadExecutionBindingFailed,
     /// As bindings de sistema só podem ser usadas durante uma sessão ativa.
     PlatinumSystemBindingsOutsideActivePhase {
         /// Fase observada no momento da tentativa.
@@ -2208,6 +2226,9 @@ impl Display for GameRuntimeError {
             Self::PlatinumSystemNotBooted => {
                 formatter.write_str("InitSystem ainda não concluiu nesta sessão")
             }
+            Self::PlatinumOsThreadExecutionBindingFailed => formatter.write_str(
+                "não foi possível vincular a thread host à identidade Nitro que possui o token"
+            ),
             Self::PlatinumSystemBindingsOutsideActivePhase { actual } => write!(
                 formatter,
                 "as bindings de sistema exigem uma sessão ativa (fase atual: {actual:?})"
