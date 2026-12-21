@@ -82,7 +82,7 @@ G3DPipelineBuffers *G3DPipeline_InitEx(
         return NULL;
     }
 
-    if (!Arkeon_GfdConfigureVramLimits(textureBytes, paletteBytes)) {
+    if (!Arkeon_NNS_GfdConfigureVramLimits(textureBytes, paletteBytes)) {
         Heap_Free(buffers);
         return NULL;
     }
