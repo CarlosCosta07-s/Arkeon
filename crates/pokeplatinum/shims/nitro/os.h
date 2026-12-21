@@ -2,6 +2,7 @@
 #define ARKEON_POKEPLATINUM_NITRO_OS_H
 
 #include <nitro/types.h>
+#include <nitro/os/common/thread.h>
 
 typedef u32 OSIrqMask;
 typedef void (*OSIrqFunction)(void);

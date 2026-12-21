@@ -93,9 +93,9 @@ pub fn system_task_manager_addresses() -> [usize; 4] {
 /// arkeon-ds-services. The returned slots are documented by the probe test.
 #[must_use]
 #[allow(unsafe_code)]
-pub fn os_thread_host_abi_layout() -> [usize; 37] {
-    let mut values = [0_usize; 37];
-    // SAFETY: the C helper writes exactly 37 sizeof/alignof/offsetof values.
+pub fn os_thread_host_abi_layout() -> [usize; 39] {
+    let mut values = [0_usize; 39];
+    // SAFETY: the C helper writes exactly 39 sizeof/alignof/offsetof values.
     unsafe { Arkeon_Pokeplatinum_OsThreadHostAbiLayout(values.as_mut_ptr()) };
     values
 }
@@ -205,7 +205,12 @@ mod tests {
         assert_eq!(layout[34], pointer_size * 2);
         assert_eq!(layout[35], pointer_size * 2);
         assert!(layout[4] > layout[2]);
-        assert!(layout[36] <= 1);
+        assert_eq!(layout[2], 104);
+        assert_eq!(layout[36], 72);
+        assert_eq!(layout[37], 32);
+        assert_eq!(layout[38], 8);
+        assert_eq!(layout[4], 272);
+        assert_eq!(layout[25], 32);
     }
 
     #[test]

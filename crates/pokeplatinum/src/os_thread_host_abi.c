@@ -46,9 +46,7 @@ void Arkeon_Pokeplatinum_OsThreadHostAbiLayout(size_t *values)
     values[33] = _Alignof(OSThreadQueue);
     values[34] = sizeof(OSThreadLink);
     values[35] = sizeof(OSMutexQueue);
-#ifdef SDK_ARM9
-    values[36] = 1;
-#else
-    values[36] = 0;
-#endif
+    values[36] = offsetof(OSContext, cp_context);
+    values[37] = sizeof(CPContext);
+    values[38] = _Alignof(CPContext);
 }
