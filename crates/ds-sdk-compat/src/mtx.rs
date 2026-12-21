@@ -4,6 +4,8 @@
 //! Eidos, licenciadas sob MIT. Os tipos correspondem ao layout contíguo
 //! utilizado pelo SDK Nintendo DS: 2x2, 3x3 e 4x3 valores fx32 (20.12).
 
+use super::VecFx32;
+
 /// Matriz 2x2 em ponto fixo 20.12, armazenada em ordem de linhas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
