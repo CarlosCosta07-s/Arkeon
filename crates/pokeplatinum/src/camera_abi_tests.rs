@@ -14,6 +14,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_NnsG3dTextureMetadataProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dStandaloneTextureProbe() -> i32;
     fn Arkeon_Pokeplatinum_NnsG3dBillboardProbe() -> i32;
+    fn Arkeon_NNS_G3dInitProbe() -> i32;
 }
 
 #[test]
@@ -152,4 +153,15 @@ fn nns_g3d_billboards_follow_camera_and_global_base_transform() {
         status, 0,
         "NNS G3D billboard probe failed at stage {status}"
     );
+}
+
+#[test]
+fn nns_g3d_init_restores_global_camera_and_base_state() {
+    let _guard = CAMERA_NNS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the C probe mutates only process-local NNS G3D camera/projection
+    // state and verifies the resulting default snapshot; it uses no guest pointers.
+    let status = unsafe { Arkeon_NNS_G3dInitProbe() };
+    assert_eq!(status, 0, "NNS G3D init probe failed at stage {status}");
 }
