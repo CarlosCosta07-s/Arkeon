@@ -2227,7 +2227,7 @@ impl Display for GameRuntimeError {
                 formatter.write_str("InitSystem ainda não concluiu nesta sessão")
             }
             Self::PlatinumOsThreadExecutionBindingFailed => formatter.write_str(
-                "não foi possível vincular a thread host à identidade Nitro que possui o token"
+                "não foi possível vincular a thread host à identidade Nitro que possui o token",
             ),
             Self::PlatinumSystemBindingsOutsideActivePhase { actual } => write!(
                 formatter,
