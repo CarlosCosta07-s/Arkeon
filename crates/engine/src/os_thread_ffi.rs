@@ -1,4 +1,4 @@
-//! ABI host para OS_InitThread, OS_IsThreadAvailable, OS_DisableScheduler, OS_EnableScheduler, OS_YieldThread e OS_Sleep.
+//! ABI host para OS_InitThread, OS_IsThreadAvailable, OS_DisableScheduler, OS_EnableScheduler, OS_RescheduleThread, OS_YieldThread e OS_Sleep.
 //!
 //! Esta camada inicializa o scheduler host por GuestMemorySession e as
 //! identidades launcher/idle. A criação de OSThread de usuário, a estrutura
@@ -104,6 +104,18 @@ pub extern "C" fn os_is_thread_available() -> i32 {
 pub extern "C" fn os_yield_thread() {
     if !matches!(
         OsThreadHostRuntime::yield_bound_current_thread(),
+        Ok(Some(_))
+    ) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Reavalia a fila Nitro e entrega o token a uma thread pronta de maior prioridade.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_RescheduleThread")]
+pub extern "C" fn os_reschedule_thread() {
+    if !matches!(
+        OsThreadHostRuntime::reschedule_bound_current_thread(),
         Ok(Some(_))
     ) {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
