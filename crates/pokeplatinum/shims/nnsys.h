@@ -510,6 +510,9 @@ void NNS_G3dGlbOrtho(
     fx32 farClip
 );
 
+/* Arkeon GFD pipeline window bound to the active ARM9 guest session. */
+int Arkeon_GfdConfigureVramLimits(u32 textureBytes, u32 paletteBytes);
+
 /* NitroSystem G3D library/global-state initialization. */
 void NNS_G3dInit(void);
 void NNS_G3dGlbInit(void);
