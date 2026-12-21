@@ -6,7 +6,14 @@ mod ffi {
     unsafe extern "C" {
         fn arkeon_os_thread_abi_probe() -> i32;
         fn arkeon_os_thread_sleep_abi_probe(milliseconds: u32) -> i32;
+        fn arkeon_os_thread_scheduler_depth_abi_probe() -> i32;
         fn arkeon_os_thread_wire_layout(values: *mut usize);
+    }
+
+    pub(super) fn run_scheduler_depth() -> i32 {
+        // SAFETY: a fixture C calls only OS_DisableScheduler/OS_EnableScheduler
+        // on the thread whose Rust TLS binding is established by the test.
+        unsafe { arkeon_os_thread_scheduler_depth_abi_probe() }
     }
 
     pub(super) fn wire_layout() -> [usize; 56] {
@@ -107,6 +114,25 @@ mod tests {
         assert_eq!(align_of::<OsThreadWire>(), 4);
         assert_eq!(size_of::<OsThreadInfoWire>(), 16);
         assert_eq!(align_of::<OsThreadInfoWire>(), 4);
+    }
+
+    #[test]
+    fn c_scheduler_disable_enable_uses_nested_nitro_depth_semantics() {
+        use arkeon_engine::os_thread_ffi::os_thread_api_failure_count;
+
+        let mut session = GuestMemorySession::new(64, 32);
+        session.with_os_thread_c_api(|| assert_eq!(ffi::run(), 0));
+        let runtime = session.os_thread_host_runtime().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let _execution = session
+            .bind_os_thread_execution(launcher)
+            .expect("vincular launcher para a ABI C de scheduler");
+        let failures_before = os_thread_api_failure_count();
+
+        session.with_os_thread_c_api(|| assert_eq!(ffi::run_scheduler_depth(), 0));
+
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        assert_eq!(os_thread_api_failure_count(), failures_before);
     }
 
     #[test]
