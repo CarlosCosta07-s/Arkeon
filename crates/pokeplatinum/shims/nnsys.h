@@ -510,9 +510,6 @@ void NNS_G3dGlbOrtho(
     fx32 farClip
 );
 
-/* Arkeon GFD pipeline window bound to the active ARM9 guest session. */
-int Arkeon_GfdConfigureVramLimits(u32 textureBytes, u32 paletteBytes);
-
 /* NitroSystem G3D library/global-state initialization. */
 void NNS_G3dInit(void);
 void NNS_G3dGlbInit(void);
@@ -580,8 +577,10 @@ void Arkeon_NNS_GfdSetCallbacks(
     u32 (*allocTexture)(u32 size, u32 mode, u32 options),
     int (*freeTexture)(u32 key),
     u32 (*allocPalette)(u32 size, u32 mode, u32 options),
-    int (*freePalette)(u32 key)
+    int (*freePalette)(u32 key),
+    int (*configureVramLimits)(u32 textureBytes, u32 paletteBytes)
 );
+int Arkeon_NNS_GfdConfigureVramLimits(u32 textureBytes, u32 paletteBytes);
 NNSGfdTexKey NNS_GfdAllocTexVram(u32 sizeBytes, BOOL is4x4Compressed, u32 options);
 u32 NNS_GfdFreeTexVram(NNSGfdTexKey key);
 NNSGfdPlttKey NNS_GfdAllocPlttVram(u32 sizeBytes, BOOL is4Palette, u32 options);
