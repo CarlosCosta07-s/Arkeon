@@ -5,6 +5,10 @@
  * Narrow Nintendo DS ARM9 global memory map values used by the original
  * Platinum opening overlay. These are guest addresses, not host pointers.
  */
+/* Physical Nintendo DS screen dimensions (both LCDs). */
+#define HW_LCD_WIDTH  256
+#define HW_LCD_HEIGHT 192
+
 #define HW_BG_PLTT       0x05000000
 #define HW_BG_PLTT_END   0x05000200
 #define HW_BG_PLTT_SIZE  (HW_BG_PLTT_END - HW_BG_PLTT)
