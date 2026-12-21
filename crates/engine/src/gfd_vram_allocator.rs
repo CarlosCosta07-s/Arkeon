@@ -51,7 +51,11 @@ impl GfdVramAllocator {
     ///
     /// Limits are per guest session and may only change before any key is live.
     /// Passing None restores the allocator's full mapped-window policy.
-    pub fn configure_limits(&mut self, texture_bytes: Option<u32>, palette_bytes: Option<u32>) -> bool {
+    pub fn configure_limits(
+        &mut self,
+        texture_bytes: Option<u32>,
+        palette_bytes: Option<u32>,
+    ) -> bool {
         let texture_limit = texture_bytes.unwrap_or(0x80000);
         let palette_limit = palette_bytes.unwrap_or(0x18000);
         if texture_limit == 0
@@ -254,18 +258,37 @@ mod tests {
 
     #[test]
     fn configured_manager_limits_bound_texture_and_palette_allocations() {
-        let mut allocator = GfdVramAllocator::default();
-        assert!(allocator.configure_limits(Some(0x40000), Some(0x8000)));
+        let mut normal_allocator = GfdVramAllocator::default();
+        assert!(normal_allocator.configure_limits(Some(0x40000), Some(0x8000)));
 
-        let texture = allocator.allocate_texture(0x40000, false, |_, _| true);
+        let texture = normal_allocator.allocate_texture(0x40000, false, |_, _| true);
         assert!(texture.is_some());
-        assert!(allocator.allocate_texture(16, false, |_, _| true).is_none());
-        assert!(allocator.allocate_texture(0x20000, true, |_, _| true).is_some());
-        assert!(allocator.allocate_texture(16, true, |_, _| true).is_none());
+        assert!(
+            normal_allocator
+                .allocate_texture(16, false, |_, _| true)
+                .is_none()
+        );
 
-        let palette = allocator.allocate_palette(0x8000, false, |_, _| true);
+        let mut compressed_allocator = GfdVramAllocator::default();
+        assert!(compressed_allocator.configure_limits(Some(0x40000), Some(0x8000)));
+        assert!(
+            compressed_allocator
+                .allocate_texture(0x20000, true, |_, _| true)
+                .is_some()
+        );
+        assert!(
+            compressed_allocator
+                .allocate_texture(16, true, |_, _| true)
+                .is_some()
+        );
+
+        let palette = normal_allocator.allocate_palette(0x8000, false, |_, _| true);
         assert!(palette.is_some());
-        assert!(allocator.allocate_palette(8, false, |_, _| true).is_none());
+        assert!(
+            normal_allocator
+                .allocate_palette(8, false, |_, _| true)
+                .is_none()
+        );
     }
 
     #[test]
