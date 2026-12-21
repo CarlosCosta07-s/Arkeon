@@ -22,6 +22,8 @@ pub enum NitroResourceKind {
     Cell,
     /// NANR: animações (RNAN).
     Animation,
+    /// NMCR: bancos de multicélulas (RCMN).
+    MultiCell,
     /// NCLR: paletas (RLCN).
     Palette,
     /// Assinatura ainda não classificada pelo Arkeon.
@@ -37,6 +39,7 @@ impl NitroResourceKind {
             Self::Screen => *b"RCSN",
             Self::Cell => *b"RECN",
             Self::Animation => *b"RNAN",
+            Self::MultiCell => *b"RCMN",
             Self::Palette => *b"RLCN",
             Self::Unknown(signature) => signature,
         }
@@ -50,6 +53,7 @@ impl Display for NitroResourceKind {
             Self::Screen => formatter.write_str("NSCR (mapa de tiles)"),
             Self::Cell => formatter.write_str("NCER (células/OAM)"),
             Self::Animation => formatter.write_str("NANR (animações)"),
+            Self::MultiCell => formatter.write_str("NMCR (multicélulas)"),
             Self::Palette => formatter.write_str("NCLR (paletas)"),
             Self::Unknown(signature) => write!(
                 formatter,
@@ -432,6 +436,7 @@ fn resource_kind(signature: [u8; 4]) -> NitroResourceKind {
         b"RCSN" => NitroResourceKind::Screen,
         b"RECN" => NitroResourceKind::Cell,
         b"RNAN" => NitroResourceKind::Animation,
+        b"RCMN" => NitroResourceKind::MultiCell,
         b"RLCN" => NitroResourceKind::Palette,
         _ => NitroResourceKind::Unknown(signature),
     }
@@ -505,6 +510,7 @@ mod tests {
             (b"RCSN", NitroResourceKind::Screen),
             (b"RECN", NitroResourceKind::Cell),
             (b"RNAN", NitroResourceKind::Animation),
+            (b"RCMN", NitroResourceKind::MultiCell),
         ] {
             let bytes = synthetic_resource(signature, b"TEST");
             let parsed = NitroResourceFile::parse(&bytes).expect("assinatura Nitro válida");
