@@ -695,6 +695,128 @@ int Arkeon_NNS_G3dBtaSampleForMaterial(
     return found;
 }
 
+static void bta_probe_write_u16(u8 *bytes, u16 value)
+{
+    bytes[0] = (u8)value;
+    bytes[1] = (u8)(value >> 8);
+}
+
+static void bta_probe_write_u32(u8 *bytes, u32 value)
+{
+    bytes[0] = (u8)value;
+    bytes[1] = (u8)(value >> 8);
+    bytes[2] = (u8)(value >> 16);
+    bytes[3] = (u8)(value >> 24);
+}
+
+/*
+ * End-to-end C-side probe: parse a synthetic BTA0, attach its handle to a
+ * transient NNSG3dAnmObj, and resolve the SRT sample by material name.
+ */
+int Arkeon_NNS_G3dBtaMaterialSampleProbe(void)
+{
+    u8 bytes[152] = { 0 };
+    const u8 material_name[16] = {
+        'L', 'a', 'y', 'e', 'r', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+    const u32 constant = 0x20000000u;
+    const u32 identity_rotation = 4096u << 16;
+    NNSG3dAnmObj animation_object;
+    NNSG3dRenderObj render_object;
+    ArkeonNnsAnimationSidecar sidecar;
+    ArkeonNnsAnimationSidecar *old_sidecars;
+    ArkeonNnsBtaTexSrtSample sample;
+    void *handle;
+    int result = 0;
+
+    memcpy(bytes, "BTA0", 4u);
+    bta_probe_write_u16(bytes + 4u, 0xFEFFu);
+    bta_probe_write_u16(bytes + 6u, 0x0100u);
+    bta_probe_write_u32(bytes + 8u, (u32)sizeof(bytes));
+    bta_probe_write_u16(bytes + 12u, 16u);
+    bta_probe_write_u16(bytes + 14u, 1u);
+    bta_probe_write_u32(bytes + 16u, 20u);
+
+    memcpy(bytes + 20u, "SRT0", 4u);
+    bta_probe_write_u32(bytes + 24u, 132u);
+
+    /* SRT0 animation-set dictionary: one entry named Intro at offset 48. */
+    bytes[29] = 1u;
+    bta_probe_write_u16(bytes + 30u, 40u);
+    bta_probe_write_u16(bytes + 32u, 8u);
+    bta_probe_write_u16(bytes + 34u, 16u);
+    bta_probe_write_u16(bytes + 44u, 4u);
+    bta_probe_write_u16(bytes + 46u, 8u);
+    bta_probe_write_u32(bytes + 48u, 48u);
+    memcpy(bytes + 52u, "Intro", 5u);
+
+    /* SRT0 animation header, four frames, Maya texture-matrix convention. */
+    memcpy(bytes + 68u, "M\0TA", 4u);
+    bta_probe_write_u16(bytes + 72u, 4u);
+    bytes[75] = 0u;
+
+    /* One 40-byte material record with constant identity SRT channels. */
+    bytes[77] = 1u;
+    bta_probe_write_u16(bytes + 78u, 76u);
+    bta_probe_write_u16(bytes + 80u, 8u);
+    bta_probe_write_u16(bytes + 82u, 16u);
+    bta_probe_write_u16(bytes + 92u, 40u);
+    bta_probe_write_u16(bytes + 94u, 44u);
+    bta_probe_write_u32(bytes + 96u, constant);
+    bta_probe_write_u32(bytes + 100u, 4096u);
+    bta_probe_write_u32(bytes + 104u, constant);
+    bta_probe_write_u32(bytes + 108u, 4096u);
+    bta_probe_write_u32(bytes + 112u, constant);
+    bta_probe_write_u32(bytes + 116u, identity_rotation);
+    bta_probe_write_u32(bytes + 120u, constant);
+    bta_probe_write_u32(bytes + 124u, 0u);
+    bta_probe_write_u32(bytes + 128u, constant);
+    bta_probe_write_u32(bytes + 132u, 0u);
+    memcpy(bytes + 136u, "Layer", 5u);
+
+    handle = Arkeon_NNS_G3dBtaCreate(bytes, sizeof(bytes), 0u);
+    if (handle == NULL) {
+        return 1;
+    }
+    if (Arkeon_NNS_G3dBtaMaterialCount(handle) != 1u
+        || Arkeon_NNS_G3dBtaGetNumFrame(handle) != (4 << 12)) {
+        result = 2;
+        goto done;
+    }
+
+    memset(&animation_object, 0, sizeof(animation_object));
+    memset(&render_object, 0, sizeof(render_object));
+    memset(&sidecar, 0, sizeof(sidecar));
+    memset(&sample, 0, sizeof(sample));
+    animation_object.frame = 2 << 12;
+    animation_object.ratio = 4096;
+    animation_object.resAnm = bytes + 68u;
+    sidecar.object = &animation_object;
+    sidecar.bta_handle = handle;
+    sidecar.resource_file = bytes;
+    old_sidecars = sAnimationSidecars;
+    sidecar.next = old_sidecars;
+    sAnimationSidecars = &sidecar;
+    render_object.anmMat = &animation_object;
+
+    if (Arkeon_NNS_G3dBtaSampleForMaterial(
+            &render_object, material_name, &sample) != 1
+        || sample.scale_s != 4096
+        || sample.scale_t != 4096
+        || sample.sin_r != 0
+        || sample.cos_r != 4096
+        || sample.trans_s != 0
+        || sample.trans_t != 0
+        || sample.flags != 7u) {
+        result = 3;
+    }
+
+    sAnimationSidecars = old_sidecars;
+done:
+    Arkeon_NNS_G3dBtaDestroy(handle);
+    return result;
+}
+
 void Arkeon_NNS_G3dApplyJointAnimations(NNSG3dRenderObj *render_object)
 {
     NNSG3dAnmObj *animation;
