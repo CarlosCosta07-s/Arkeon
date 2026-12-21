@@ -479,7 +479,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
     fn Arkeon_NNS_G3dResetProbeCaptureState();
     fn Arkeon_NNS_G3dModelReset();
-    fn Arkeon_NNS_G2dReset();
+    fn Arkeon_NNS_G2dResourceReset();
     fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
     fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
@@ -517,7 +517,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetOsThreadHostState();
         Arkeon_NNS_G3dResetProbeCaptureState();
         Arkeon_NNS_G3dModelReset();
-        Arkeon_NNS_G2dReset();
+        Arkeon_NNS_G2dResourceReset();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
