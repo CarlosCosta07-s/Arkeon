@@ -6878,6 +6878,7 @@ fn main() {
         upstream_source_dir.join("math_util.c"),
         upstream_source_dir.join("main.c"),
         upstream_source_dir.join("camera.c"),
+        upstream_source_dir.join("easy3d.c"),
         upstream_source_dir.join("easy3d_object.c"),
         upstream_source_dir.join("vram_transfer.c"),
         upstream_include_dir.join("vram_transfer.h"),
@@ -6927,6 +6928,7 @@ fn main() {
         upstream_include_dir.join("math_util.h"),
         upstream_include_dir.join("main.h"),
         upstream_include_dir.join("system.h"),
+        upstream_include_dir.join("easy3d.h"),
         upstream_include_dir.join("party.h"),
         upstream_include_dir.join("struct_defs/pokemon.h"),
         upstream_include_dir.join("struct_defs/seal_case.h"),
@@ -7571,6 +7573,10 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nnsys.h");
     println!("cargo:rerun-if-changed=src/nns_g3d_model.c");
     println!("cargo:rerun-if-changed=src/g3d_pipeline_host.c");
+    println!("cargo:rerun-if-changed=src/dc_cache_host.c");
+    println!("cargo:rerun-if-changed=src/easy3d_upstream.c");
+    println!("cargo:rerun-if-changed=external/pokeplatinum/src/easy3d.c");
+    println!("cargo:rerun-if-changed=external/pokeplatinum/include/easy3d.h");
     println!("cargo:rerun-if-changed=external/pokeplatinum/src/easy3d_object.c");
     println!("cargo:rerun-if-changed=src/easy3d_object_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_gfd_vram_transfer.c");
@@ -8082,6 +8088,10 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // Original title-screen application callback and templates.
         // Host implementation of NitroSystem's NNS_G3dGlb camera/projection state.
         .file("src/nns_g3d_global.c")
+        // Nitro cache maintenance is a no-op for coherent host memory.
+        .file("src/dc_cache_host.c")
+        // Original Platinum Easy3D loading/drawing helpers with a safe host lifecycle wrapper.
+        .file("src/easy3d_upstream.c")
         // Eidos-backed single-model NNS resource and render-object adapter.
         .file("src/nns_g3d_model.c")
         // Session-aware host replacement for Platinum's G3DPipeline_InitEx.
