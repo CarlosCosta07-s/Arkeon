@@ -1090,7 +1090,7 @@ Os dois modos divididos espelham a metade de 16 KiB na janela de 32 KiB de cada 
 - `arkeon-ds-services::wram_memory::DsSharedWram` mantém um único backing físico alinhado de 32 KiB e resolve cada acesso ARM9/ARM7 conforme os dois bits do WRAMCNT.
 - `GuestMemorySession` encaminha leitura, escrita e resolução de ponteiros da janela `0x037F8000..0x03800000` para esse mesmo backing físico; os dois processadores não mantêm cópias divergentes.
 - `MI_SetWramBank` e `MI_GetWramBank` foram exportadas pela ABI C e usam o WRAMCNT da própria sessão. A fixture C passa pelos quatro modos, consulta o modo atual e, em seguida, chama `MI_Init`.
-- `OS_InitThread` e `OS_IsThreadAvailable` foram exportados com binding por sessão; launcher usa ID 0 e idle ID 1, deixando o ID 2 para a primeira thread de usuário.
+- `OS_InitThread` e `OS_IsThreadAvailable` foram exportados com binding por sessão; launcher usa ID 0 e idle ID 1, deixando o ID 2 para a primeira thread de usuário. Após o `InitSystem`, o `GameRuntime` vincula temporariamente a identidade que possui o run-token às chamadas C síncronas posteriores.
 - Acesso de leitura por uma CPU sem a WRAM retorna zero e escrita é descartada; em modos divididos, as regiões espelhadas usam a máscara de 16 KiB.
 - `resolve_host_pointer` rejeita acessos que atravessam a descontinuidade do espelho e também deixa de resolver a janela do ARM9 depois que toda a WRAM é atribuída ao ARM7.
 - O teste de `MI_Init` escreve um byte na WRAM via ARM9 antes da troca e comprova que, depois de `MI_Init`, ARM7 lê esse mesmo byte enquanto ARM9 deixa de enxergá-lo.
@@ -1122,7 +1122,7 @@ A referência Eidos foi reconsultada no HEAD `279f67100a5cc5f2bccd255cd6f02e6a8a
 
 ### Limites que permanecem
 
-Este é somente o prefixo host de inicialização e disponibilidade. Ainda não existe `OSThreadInfo` C com layout/armazenamento medidos, publicação de `OSSystemWork.threadinfo_mainp`, estruturas C `OSThread`/`OSThreadQueue`, nem APIs C `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O scheduler Rust tem fila, prioridade e run-token, mas o worker GDS não deve ser ativado até implementar o vínculo entre `OSThread*` e `OsThreadId`, a thread host executável e `OS_Sleep` temporizado que libera o run-token e acorda a thread pelo serviço de tick/alarme.
+Este estágio inicializou launcher/idle host por sessão. A fatia C de scheduler agora também exporta `OS_Sleep` temporizado, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler`, com binding TLS e exigência de posse do run-token. Ainda faltam armazenamento de `OSThreadInfo` em endereço guest reservado, publicação de `OSSystemWork.thread_info_mainp`, ABI host-native C `OSThread`/`OSThreadQueue`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` e a associação do ponteiro C à identidade `OsThreadId`.
 
 O idle host pump já possui um produtor de frame/VBlank e o incremento 18.27 conecta o dispatcher à flag C. O que ainda falta é ligar esse pump à sessão persistente que executa o `NitroMain` original. O `OS_InitThread` deste estágio não significa `OS_Init` completo, não executa `NitroMain` e não comprova uma primeira tela ou gameplay. A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
 
@@ -1142,7 +1142,7 @@ A referência comportamental Eidos foi reconsultada na revisão `279f67100a5cc5f
 
 ### Limites que permanecem
 
-A fila resolve o caminho de espera/retomada IRQ, mas não implementa layouts C `OSThread`, `OSThreadInfo` ou `OSThreadQueue`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread` ou `OS_Sleep`. O worker GDS de Platinum ainda não pode ser iniciado. O runtime persistente ainda não executa o `NitroMain` original; não há boot visual ou gameplay demonstrados por esta etapa.
+A fila resolve o caminho de espera/retomada IRQ, mas não implementa a ABI host-native C `OSThread`/`OSThreadQueue`, `OS_CreateThread`, `OS_WakeupThreadDirect` ou `OS_ExitThread`. `OS_Sleep` temporizado e yield/reagendamento já estão exportados pelo wrapper host. O worker GDS ainda não pode ser iniciado sem associação C `OSThread*`/`OsThreadId` e lifetime protegido da sessão. O runtime persistente ainda não executa `NitroMain`; não há boot visual ou gameplay demonstrados por esta etapa.
 
 
 ## 18.28 Worker host para threads de usuário do scheduler Nitro (09/12/2026)
@@ -1161,7 +1161,7 @@ A revisão NitroSDK `eaae40f199c0a8827947afbc33227b6ba2f9d45c`, fixada por `subp
 
 ### Limites que permanecem
 
-Este é um worker host gerenciado, não a ABI C `OS_CreateThread`. Ainda não há layout guest de `OSThread`, `OSThreadInfo`, `OSThreadQueue` ou `OSContext`; o stack do host é distinto do ponteiro/intervalo de stack guest recebido pelo NitroSDK. Também não há `OS_WakeupThreadDirect`, `OS_ExitThread`, `OS_Sleep` temporizado, alarmes de sleep ou vínculo GDS. Não ativar o worker GDS ainda. A integração não executa `NitroMain`, não prova boot visual e não significa gameplay. A ABI C deve aguardar a medição e o armazenamento explícito das estruturas guest de 32 bits, inclusive o contexto coprocessador ARM9, em vez de reutilizar structs C com ponteiros nativos de 64 bits.
+Este é um worker host gerenciado, não a ABI C `OS_CreateThread`. O wire guest de `OSThread`, `OSThreadInfo`, `OSThreadQueue` e `OSContext` já foi medido e comparado entre C11 e Rust; a stack do host continua distinta do intervalo guest recebido pelo NitroSDK. `OS_Sleep` temporizado e as operações cooperativas de yield/reagendamento já possuem wrappers C. Ainda faltam `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, o registro C host-native para `OSThread*`, publicação de `threadinfo_mainp` e vínculo GDS. Não ativar o worker GDS ainda. A integração não executa `NitroMain` nem prova boot visual/gameplay.
 
 
 ## 18.29 OS_Sleep temporizado e prefixo OS_InitAlarm (09/12/2026)
@@ -1186,7 +1186,7 @@ O `OS_Sleep(msec)` ARM9 do SDK exige Tick, Alarm e Thread inicializados. Ele cri
 
 Esta é uma implementação host de `OS_Sleep` e do prefixo de disponibilidade de Alarm, não a implementação geral do serviço Nitro Alarm. Ainda não existem o layout guest `OSAlarm`, `OS_CreateAlarm`, `OS_SetAlarm`, `OS_SetPeriodicAlarm`, cancelamento/tag, fila de alarmes C, reserva Timer 2, IRQ do timer nem despacho de callbacks C arbitrários. O prazo temporizado do sleep é gerido pelo relógio monotônico e pela Condvar do scheduler, não por registradores DS. Não declarar o subsistema Alarm completo.
 
-Também continuam pendentes os layouts C `OSThread`, `OSThreadInfo`, `OSThreadQueue` e `OSContext`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, vínculo do ponteiro C à identidade host, stack guest e integração GDS. Esta etapa não inicia o worker GDS, não executa `NitroMain` e não comprova boot visual ou gameplay. A validação multiplataforma do incremento está em andamento no GitHub Actions.
+Também continuam pendentes o armazenamento/publicação guest de `OSThreadInfo`, a ABI host-native C `OSThread`/`OSThreadQueue`, `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, vínculo do ponteiro C à identidade host, stack guest e integração GDS. `OS_Sleep` existe como espera host cooperativa, não como callback da fila de alarmes Nitro. Esta etapa não inicia o worker GDS, não executa `NitroMain` e não comprova boot visual ou gameplay.
 
 
 ## 18.30 Backing explícito de 4 MiB para Main RAM ARM9 (09/12/2026)
@@ -1394,46 +1394,46 @@ O Arkeon ainda não implementa o handler/instalação de OS_InitException, nem c
 
 A referência de ciclo de vida Eidos continua sendo aplicada como contrato: um único run-token para código do jogo, frame/VBlank/IRQ no ponto de halt e reset somente depois de cessar e recolher as threads que usam a RAM. O Arkeon ainda não deve iniciar worker de frame ou NitroMain nesta etapa.
 
-## 18.39 ABI wire Nitro v4 ARM9 para OSThread e OSThreadInfo (10/12/2026)
+## 18.39 ABI wire Nitro v4 ARM9 para OSThread e OSThreadInfo (10/12/2026; corrigida em 20/12/2026)
 
 ### Fonte e variante ativa
 
-A referência é o NitroSDK do subprojeto upstream de Platinum: ntrtwl/NitroSDK, revisão eaae40f199c0a8827947afbc33227b6ba2f9d45c. Em include/nitro/version.h, SDK_VERSION_MAJOR = 4; em include/nitro/os/common/thread.h, o #if SDK_VERSION_MAJOR >= 3 define SDK_THREAD_INFINITY. O caminho ARM9 também define SDK_CONTEXT_HAS_SP_SVC e inclui nitro/cp/context.h; portanto, o layout correto não é a variante legada com uma tabela fixa entry[16].
+A referência é o NitroSDK do subprojeto upstream de Platinum: ntrtwl/NitroSDK, revisão `eaae40f199c0a8827947afbc33227b6ba2f9d45c`. Em `include/nitro/version.h`, `SDK_VERSION_MAJOR = 4`; em `include/nitro/os/common/thread.h`, `SDK_THREAD_INFINITY` está ativo. A variante ARM9 inclui o CPContext e usa endereços guest de 32 bits nos campos pointer-like.
 
-### Layout medido
+### Layout wire guest corrigido
 
-O contexto ARM9 inclui CPSR, r0–r12, SP, LR, PC+4, SP_SVC e o CPContext (divisor/raiz quadrada):
+A medição inicial usava campos `u64` e `align(8)` no processo x64, o que transportava indevidamente o alinhamento host para a estrutura guest. A comparação C11/Rust revelou o deslocamento: `OSThread.state` aparecia em 0x68 em vez de 0x64. O wire foi corrigido para pares de `u32` nos três registradores de 64 bits do CPContext e alinhamento de palavra de 4 bytes:
 
 | Tipo | Tamanho | Alinhamento |
 |---|---:|---:|
-| CPContext | 32 | 8 |
-| OSContext | 104 | 8 |
+| CPContext | 28 (0x1C) | 4 |
+| OSContext | 100 (0x64) | 4 |
 | OSThreadLink | 8 | 4 |
 | OSThreadQueue | 8 | 4 |
 | OSMutexQueue | 8 | 4 |
-| OSThread | 200 | 8 |
-| OSThreadInfo | 16 | 4 |
+| OSThread | 192 (0xC0) | 4 |
+| OSThreadInfo | 16 (0x10) | 4 |
 
-Os offsets que determinam o prefixo são: OSThread.state=104, next=108, id=112, priority=116, queue=124, link=128, mutex=136, mutexQueue=140, stackTop=148, stackBottom=152, stackWarningOffset=156, joinQueue=160, specific=168, alarmForSleep=180, destructor=184, userParameter=188, systemErrno=192. OSThreadInfo usa isNeedRescheduling=0, irqDepth=2, current=4, list=8 e switchCallback=12.
+Offsets principais do `OSThread`: `state=0x64`, `next=0x68`, `id=0x6C`, `priority=0x70`, `queue=0x78`, `link=0x7C`, `mutex=0x84`, `mutexQueue=0x88`, `stackTop=0x90`, `stackBottom=0x94`, `stackWarningOffset=0x98`, `joinQueue=0x9C`, `specific=0xA4`, `alarmForSleep=0xB0`, `destructor=0xB4`, `userParameter=0xB8`, `systemErrno=0xBC`. `OSThreadInfo`: `isNeedRescheduling=0`, `irqDepth=2`, `current=4`, `list=8`, `switchCallback=12`.
 
 ### Implementação no Arkeon
 
-- arkeon-ds-services::os_thread agora declara tipos wire Rust explícitos para CPContext, OSContext, OSThread, OSThreadInfo, listas e filas; todos os campos com endereço guardam u32 guest, nunca ponteiros host.
-- A fixture C11 em arkeon-ffi-probe mede sizeof, _Alignof e offsetof e compara 56 valores com size_of, align_of e offset_of do Rust.
-- Os tipos são apenas contrato de armazenamento/ABI. Não executam OSContext, não restauram registradores ARM, não publicam ainda OSSystemWork.thread_info_mainp e não implementam OS_CreateThread ou OS_WakeupThreadDirect.
+- `arkeon-ds-services::os_thread` define tipos wire explícitos para CPContext, OSContext, OSThread, OSThreadInfo, listas e filas; os endereços armazenados são `u32` guest.
+- A fixture C11 compara 56 valores `sizeof`, `_Alignof` e `offsetof` contra os tipos Rust, tanto em Linux quanto Windows pela CI.
+- O wire é somente contrato de armazenamento guest. Não é um `OSThread*` C host-native para o processo x64; não executa OSContext nem restaura registradores ARM.
+- O runtime exporta `OS_Sleep`, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler` com validação da binding TLS e da posse do run-token.
 
 ### Bloqueios para o worker GDS
 
-O callsite Platinum observado em lib/gds/src/ov61_0222D498.c::ov61_0222D54C cria uma thread com stack guest de 0x800 bytes e, em seguida, acorda-a diretamente. A função de entrada chama ov61_0222D040; o worker usa OS_Sleep(1). O Arkeon já tem OsThreadHostRuntime::spawn_user_task e a exportação host de OS_Sleep, mas ainda precisa:
+O callsite Platinum observado em `lib/gds/src/ov61_0222D498.c::ov61_0222D54C` cria uma thread com stack guest de 0x800 bytes e em seguida a acorda diretamente. A função de entrada chama `ov61_0222D040`; o worker usa `OS_Sleep(1)`. O Arkeon já tem `OsThreadHostRuntime::spawn_user_task` e os wrappers cooperativos de scheduler, mas ainda precisa:
 
-1. reservar OSThreadInfoWire numa região guest não sobreposta e publicar seu endereço em OSSystemWork.thread_info_mainp;
-2. mapear e validar o ponteiro guest OSThread * fornecido pelo jogo, preservando a propriedade da memória;
-3. criar o worker host em Sleeping, manter o ponteiro de entrada/argumento e executá-lo somente após OS_WakeupThreadDirect;
-4. validar a stack guest, limpar e gravar os campos Nitro sem fingir que ela é a stack nativa do worker;
-5. terminar/recolher o worker e fazer teardown da sessão somente depois de cessar callbacks e threads.
+1. reservar `OSThreadInfoWire` numa região guest não sobreposta e publicar seu endereço em `OSSystemWork.thread_info_mainp`;
+2. criar uma estrutura C host-native para `OSThread*` e uma tabela de lifetime/identidade que mapeie esse ponteiro a `OsThreadId`;
+3. validar o ponteiro de thread e a stack guest usando a tradução inversa host→guest, sem confundir a stack guest com a stack nativa;
+4. implementar `OS_CreateThread`, `OS_WakeupThreadDirect` e `OS_ExitThread`, mantendo a chamada de entrada e o argumento válidos apenas durante a vida útil da sessão;
+5. exercitar o worker GDS numa sessão persistente com VBlank/IRQ antes de ativar esse caminho em NitroMain.
 
-A fixture de layout é independente de ROM e não prova que GDS, NitroMain, o primeiro frame ou gameplay já estejam executando.
-
+A fixture de layout comprova o wire guest, não a ABI nativa de ponteiros do host nem a execução do GDS. O worker GDS permanece desabilitado.
 
 ## 18.40 Tradução reversa host → guest para argumentos pointer-like do Nitro C (10/12/2026)
 
@@ -1751,3 +1751,21 @@ O bloqueio imediato deixa de ser \`SaveData_Init\` e passa a ser a execução co
 ### Verificação de plataforma
 
 Para o commit auditado, SDL3/OpenGL, suíte de testes, ABI C/Rust e Clippy passaram em Linux e Windows. O job Android arm64 ainda estava em execução no momento desta atualização; ele é cross-compile e montagem de APK diagnóstico, não teste em dispositivo.
+
+
+## 18.42 Wrappers cooperativos do scheduler Nitro e handoff C/Rust (20/12/2026)
+
+- `OS_YieldThread` cede o run-token à próxima identidade pronta e aguarda a retomada.
+- `OS_RescheduleThread` reavalia as filas; uma thread Ready de prioridade numericamente menor pode preemptar a atual.
+- `OS_DisableScheduler` e `OS_EnableScheduler` implementam a profundidade aninhada e retornam a profundidade anterior; uma chamada enable em profundidade zero retorna zero, sem underflow.
+- `OS_Sleep` converte o atraso em ticks DS e suspende a thread pelo scheduler/Condvar monotônica, devolvendo o token durante a espera. Não é o serviço geral `OSAlarm` nem implementa Timer 2.
+- `GameRuntime::with_platinum_system_bindings` instala a binding TLS temporária da identidade que possui o token durante operações C síncronas posteriores ao InitSystem.
+- A fixture C/Rust verifica a sequência aninhada do scheduler. Uma fixture adicional prepara um worker de prioridade 0 em Sleeping, marca-o Ready sem preempção, chama `OS_RescheduleThread` pelo C ABI e verifica que o worker recebe o token, conclui e devolve a execução ao launcher.
+
+### Limites de integração contínua
+
+O teste sintético de preempção não ativa `OS_CreateThread` nem o worker GDS: ele usa `OsThreadHostRuntime::spawn_user_task` diretamente e a ABI C apenas para chamar `OS_RescheduleThread`. O registry C host-native de `OSThread*`, a publicação guest de `OSThreadInfo`, a stack guest e as APIs de criação/wakeup/saída continuam pendentes.
+
+`NitroMain` chama `InitSystem`, `InitVRAM`, `InitKeypadAndTouchpad`, `sub_0202419C` e `InitRTC` por conta própria. Não executar `--run-init-system` como pré-etapa na mesma máquina antes de chamar NitroMain, pois isso repetiria a inicialização global. O runner interativo deve iniciar uma sessão limpa, instalar bindings e chamar o entrypoint original uma única vez.
+
+A closure `with_platinum_system_bindings` não é adequada para executar o loop infinito de NitroMain: manteria a sessão guest emprestada enquanto o compositor e o worker de frame precisam ler a memória. A execução contínua exige acesso da sessão em fronteiras curtas protegidas pelo run-token, com snapshots/frame buffers publicados para a janela fora do worker de jogo. Nenhuma execução real de ROM ou primeiro frame visual foi comprovada nesta etapa.
