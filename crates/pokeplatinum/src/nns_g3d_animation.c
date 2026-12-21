@@ -37,6 +37,7 @@ typedef struct ArkeonNnsAnimationSidecar {
     NNSG3dRenderObj *owner;
     const u8 *resource_file;
     void *bca_handle;
+    void *bta_handle;
     struct ArkeonNnsAnimationSidecar *next;
 } ArkeonNnsAnimationSidecar;
 
@@ -61,6 +62,24 @@ extern int32_t Arkeon_NNS_G3dBcaGetNumFrame(const void *handle);
 extern int32_t Arkeon_NNS_G3dBcaApplyFrame(void *handle, fx32 frame);
 extern int32_t Arkeon_NNS_G3dBcaRestore(void *handle);
 extern void Arkeon_NNS_G3dBcaDestroy(void *handle);
+extern void *Arkeon_NNS_G3dBtaCreate(
+    const u8 *bytes,
+    size_t length,
+    u32 animation_index
+);
+extern u32 Arkeon_NNS_G3dBtaMaterialCount(const void *handle);
+extern int32_t Arkeon_NNS_G3dBtaCopyMaterialName(
+    const void *handle,
+    u32 material_index,
+    u8 output[16]
+);
+extern int32_t Arkeon_NNS_G3dBtaSampleMaterial(
+    const void *handle,
+    u32 material_index,
+    u16 frame,
+    ArkeonNnsBtaTexSrtSample *output
+);
+extern void Arkeon_NNS_G3dBtaDestroy(void *handle);
 
 static void record_animation_failure(void)
 {
@@ -148,6 +167,10 @@ static void destroy_animation_sidecar(
         }
         Arkeon_NNS_G3dBcaDestroy(sidecar->bca_handle);
         sidecar->bca_handle = NULL;
+    }
+    if (sidecar->bta_handle != NULL) {
+        Arkeon_NNS_G3dBtaDestroy(sidecar->bta_handle);
+        sidecar->bta_handle = NULL;
     }
     free(sidecar);
 }
@@ -459,10 +482,43 @@ void NNS_G3dAnmObjInit(
         sidecar->resource_file = resource->file;
         sidecar->next = sAnimationSidecars;
         sAnimationSidecars = sidecar;
-    } else {
-        /* BTA's frame object is initialized here; material SRT evaluation is
-         * deliberately kept separate from this skeleton adapter. */
+    } else if (resource->category == (u8)'M') {
+        u32 material_count;
+        sidecar = (ArkeonNnsAnimationSidecar *)calloc(1, sizeof(*sidecar));
+        if (sidecar != NULL) {
+            sidecar->bta_handle = Arkeon_NNS_G3dBtaCreate(
+                resource->file,
+                resource->file_size,
+                resource->animation_index);
+        }
+        material_count = sidecar != NULL
+            ? Arkeon_NNS_G3dBtaMaterialCount(sidecar->bta_handle)
+            : 0u;
+        if (sidecar == NULL || sidecar->bta_handle == NULL
+            || material_count == 0u
+            || material_count > 256u
+            || Arkeon_NNS_G3dBtaGetNumFrame(sidecar->bta_handle) <= 0) {
+            if (sidecar != NULL) {
+                if (sidecar->bta_handle != NULL) {
+                    Arkeon_NNS_G3dBtaDestroy(sidecar->bta_handle);
+                }
+                free(sidecar);
+            }
+            record_animation_failure();
+            object->resAnm = NULL;
+            return;
+        }
+        /* BTA is evaluated by material name at draw time; no resource bytes
+         * are modified and the Rust parser owns a validated copy of its curves. */
         object->funcAnm = NULL;
+        sidecar->object = object;
+        sidecar->model = (NNSG3dResMdl *)model;
+        sidecar->resource_file = resource->file;
+        sidecar->next = sAnimationSidecars;
+        sAnimationSidecars = sidecar;
+    } else {
+        record_animation_failure();
+        object->resAnm = NULL;
     }
 }
 
@@ -565,6 +621,77 @@ void NNS_G3dRenderObjRemoveAnmObj(
         }
         sidecar->owner = NULL;
     }
+}
+
+/*
+ * Samples the material track attached to each NNS material animation object.
+ * NNSG3dRenderObj keeps the list sorted by priority; later matching entries
+ * intentionally replace earlier samples, matching the existing list order.
+ */
+int Arkeon_NNS_G3dBtaSampleForMaterial(
+    const NNSG3dRenderObj *render_object,
+    const u8 *material_name,
+    ArkeonNnsBtaTexSrtSample *output)
+{
+    NNSG3dAnmObj *animation;
+    int found = 0;
+
+    if (render_object == NULL || material_name == NULL || output == NULL) {
+        record_animation_failure();
+        return -1;
+    }
+
+    for (animation = render_object->anmMat;
+         animation != NULL;
+         animation = animation->next) {
+        ArkeonNnsAnimationSidecar *sidecar = find_animation_sidecar(animation);
+        u32 material_index;
+        u32 material_count;
+
+        if (animation->resAnm == NULL
+            || ((const u8 *)animation->resAnm)[0] != (u8)'M'
+            || sidecar == NULL || sidecar->bta_handle == NULL) {
+            continue;
+        }
+
+        material_count = Arkeon_NNS_G3dBtaMaterialCount(sidecar->bta_handle);
+        for (material_index = 0; material_index < material_count; material_index++) {
+            u8 candidate_name[16] = { 0 };
+            int32_t name_length = Arkeon_NNS_G3dBtaCopyMaterialName(
+                sidecar->bta_handle, material_index, candidate_name);
+            int64_t scaled_frame;
+            u16 frame;
+            ArkeonNnsBtaTexSrtSample sample;
+
+            if (name_length < 0) {
+                record_animation_failure();
+                return -1;
+            }
+            if (memcmp(candidate_name, material_name, sizeof(candidate_name)) != 0) {
+                continue;
+            }
+
+            /* NNS applies the object's FX32 ratio before sampling whole frames. */
+            scaled_frame = ((int64_t)animation->frame * animation->ratio) / 4096;
+            if (scaled_frame < 0) {
+                frame = 0;
+            } else if ((scaled_frame >> 12) > UINT16_MAX) {
+                frame = UINT16_MAX;
+            } else {
+                frame = (u16)(scaled_frame >> 12);
+            }
+            if (Arkeon_NNS_G3dBtaSampleMaterial(
+                    sidecar->bta_handle, material_index, frame, &sample) != 0) {
+                record_animation_failure();
+                return -1;
+            }
+            *output = sample;
+            found = 1;
+            break;
+        }
+    }
+
+    return found;
 }
 
 void Arkeon_NNS_G3dApplyJointAnimations(NNSG3dRenderObj *render_object)
