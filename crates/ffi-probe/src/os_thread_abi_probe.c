@@ -173,6 +173,12 @@ int32_t arkeon_os_thread_scheduler_depth_abi_probe(void)
     return 0;
 }
 
+int32_t arkeon_os_thread_reschedule_abi_probe(void)
+{
+    OS_RescheduleThread();
+    return 0;
+}
+
 void arkeon_os_thread_wire_layout(size_t *values)
 {
     values[0] = sizeof(ArkeonNitroCpContextWire);

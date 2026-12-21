@@ -7,7 +7,14 @@ mod ffi {
         fn arkeon_os_thread_abi_probe() -> i32;
         fn arkeon_os_thread_sleep_abi_probe(milliseconds: u32) -> i32;
         fn arkeon_os_thread_scheduler_depth_abi_probe() -> i32;
+        fn arkeon_os_thread_reschedule_abi_probe() -> i32;
         fn arkeon_os_thread_wire_layout(values: *mut usize);
+    }
+
+    pub(super) fn run_reschedule() -> i32 {
+        // SAFETY: the fixture C calls OS_RescheduleThread on the host thread
+        // whose Nitro TLS binding is established by the integration test.
+        unsafe { arkeon_os_thread_reschedule_abi_probe() }
     }
 
     pub(super) fn run_scheduler_depth() -> i32 {
@@ -133,6 +140,63 @@ mod tests {
 
         assert_eq!(runtime.current_thread(), Some(launcher));
         assert_eq!(os_thread_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn c_reschedule_preempts_to_a_ready_higher_priority_nitro_thread() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let mut session = GuestMemorySession::new(64, 32);
+        session.with_os_thread_c_api(|| assert_eq!(ffi::run(), 0));
+
+        let runtime = session.os_thread_host_runtime().unwrap();
+        let (launcher, _) = runtime.system_threads().unwrap();
+        let wait_queue = session.os_irq_wait_queue().expect("fila IRQ");
+        let worker_resumed = Arc::new(AtomicBool::new(false));
+        let worker_flag = Arc::clone(&worker_resumed);
+        let mut worker = runtime
+            .spawn_user_task(
+                launcher,
+                wait_queue,
+                OsThreadPriority::new(0).unwrap(),
+                move || {
+                    assert_eq!(
+                        arkeon_ds_services::os_thread::OsThreadHostRuntime::sleep_bound_current_thread_if(
+                            || true
+                        ),
+                        Ok(Some(true))
+                    );
+                    worker_flag.store(true, Ordering::Release);
+                },
+            )
+            .expect("criar worker de prioridade superior");
+
+        let _launcher_binding = session
+            .bind_os_thread_execution(launcher)
+            .expect("vincular launcher ao token");
+        assert!(worker.wake(launcher).expect("acordar worker"));
+        assert_eq!(
+            runtime.thread(worker.id()).unwrap().state,
+            OsThreadState::Sleeping,
+            "o worker entrega o token ao launcher ao dormir"
+        );
+        assert!(!worker_resumed.load(Ordering::Acquire));
+
+        assert_eq!(
+            runtime
+                .wake_queue_deferred(launcher, wait_queue)
+                .expect("marcar worker como pronto sem preempção"),
+            1
+        );
+        assert_eq!(runtime.current_thread(), Some(launcher));
+
+        session.with_os_thread_c_api(|| assert_eq!(ffi::run_reschedule(), 0));
+
+        assert!(worker_resumed.load(Ordering::Acquire));
+        assert!(worker.is_finished());
+        assert_eq!(runtime.current_thread(), Some(launcher));
+        worker.join().expect("recolher worker após preempção");
     }
 
     #[test]

@@ -20,6 +20,7 @@ void OS_RescheduleThread(void);
 int32_t arkeon_os_thread_abi_probe(void);
 int32_t arkeon_os_thread_sleep_abi_probe(uint32_t milliseconds);
 int32_t arkeon_os_thread_scheduler_depth_abi_probe(void);
+int32_t arkeon_os_thread_reschedule_abi_probe(void);
 
 /* Returns 56 sizeof/alignof/offsetof values for Nitro v4 ARM9 thread wire types. */
 void arkeon_os_thread_wire_layout(size_t *values);
