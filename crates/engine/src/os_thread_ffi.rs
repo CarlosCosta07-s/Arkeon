@@ -1,4 +1,4 @@
-//! ABI host para OS_InitThread, OS_IsThreadAvailable e OS_Sleep.
+//! ABI host para OS_InitThread, OS_IsThreadAvailable, OS_YieldThread e OS_Sleep.
 //!
 //! Esta camada inicializa o scheduler host por GuestMemorySession e as
 //! identidades launcher/idle. A criação de OSThread de usuário, a estrutura
@@ -98,6 +98,15 @@ pub extern "C" fn os_is_thread_available() -> i32 {
     }
 }
 
+/// Cede o run-token da thread Nitro vinculada e aguarda sua retomada.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "OS_YieldThread")]
+pub extern "C" fn os_yield_thread() {
+    if !matches!(OsThreadHostRuntime::yield_bound_current_thread(), Ok(Some(_))) {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Converte OS_Sleep em duração host usando a mesma conversão inteira de ticks
 /// definida por OS_MilliSecondsToTicks no NitroSDK.
 fn os_sleep_duration(milliseconds: u32) -> Duration {
@@ -181,6 +190,50 @@ mod tests {
         // A segunda chamada não cria identidades adicionais.
         assert_eq!(runtime.thread_count(), 2);
         assert_eq!(os_thread_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn os_yield_hands_off_the_run_token_and_waits_for_resumption() {
+        use super::{os_init_thread, os_yield_thread};
+        use crate::guest_memory::GuestMemorySession;
+        use arkeon_ds_services::OsThreadPriority;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let mut session = GuestMemorySession::new(64, 32);
+        session.with_os_thread_c_api(|| os_init_thread());
+        let runtime = session
+            .os_thread_host_runtime()
+            .expect("scheduler Nitro inicializado");
+        let (launcher, _) = runtime.system_threads().expect("launcher e idle");
+        let wait_queue = session.os_irq_wait_queue().expect("fila IRQ");
+        let worker_ran = Arc::new(AtomicBool::new(false));
+        let worker_flag = Arc::clone(&worker_ran);
+        let mut worker = runtime
+            .spawn_user_task(
+                launcher,
+                wait_queue,
+                OsThreadPriority::new(8).expect("prioridade válida"),
+                move || {
+                    // A thread de usuário devolve o token ao launcher e só
+                    // continua depois que o launcher cede o token novamente.
+                    os_yield_thread();
+                    worker_flag.store(true, Ordering::Release);
+                },
+            )
+            .expect("criar worker host");
+
+        let _launcher_binding = session
+            .bind_os_thread_execution(launcher)
+            .expect("vincular launcher");
+        assert!(worker.wake(launcher).expect("acordar worker"));
+        assert!(!worker.is_finished(), "worker deve aguardar a retomada");
+
+        os_yield_thread();
+
+        assert!(worker.is_finished(), "worker deve terminar após a retomada");
+        assert!(worker_ran.load(Ordering::Acquire));
+        worker.join().expect("recolher worker encerrado");
     }
 
     #[test]
