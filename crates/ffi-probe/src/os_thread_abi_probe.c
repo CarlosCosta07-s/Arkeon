@@ -168,6 +168,8 @@ int32_t arkeon_os_thread_scheduler_depth_abi_probe(void)
     if (OS_EnableScheduler() != 0) {
         return -5;
     }
+    /* No higher-priority thread is ready in this fixture; this is a no-op reschedule. */
+    OS_RescheduleThread();
     return 0;
 }
 
