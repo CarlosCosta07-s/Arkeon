@@ -102,7 +102,10 @@ pub extern "C" fn os_is_thread_available() -> i32 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_YieldThread")]
 pub extern "C" fn os_yield_thread() {
-    if !matches!(OsThreadHostRuntime::yield_bound_current_thread(), Ok(Some(_))) {
+    if !matches!(
+        OsThreadHostRuntime::yield_bound_current_thread(),
+        Ok(Some(_))
+    ) {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
 }
