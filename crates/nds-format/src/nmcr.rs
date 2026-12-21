@@ -197,39 +197,73 @@ impl Display for NmcrError {
                 String::from_utf8_lossy(signature)
             ),
             Self::MissingMultiCellBankSection => formatter.write_str("seção MCBK ausente"),
-            Self::TruncatedMultiCellBankHeader { available, required } => write!(
+            Self::TruncatedMultiCellBankHeader {
+                available,
+                required,
+            } => write!(
                 formatter,
                 "cabeçalho MCBK truncado: {available} bytes disponíveis, {required} necessários"
             ),
-            Self::InvalidMultiCellTableOffset { offset, minimum, available } => write!(
+            Self::InvalidMultiCellTableOffset {
+                offset,
+                minimum,
+                available,
+            } => write!(
                 formatter,
                 "offset da tabela NMCR inválido: {offset:#x}, mínimo {minimum:#x}, payload {available:#x}"
             ),
-            Self::MultiCellTableOutOfBounds { offset, count, available } => write!(
+            Self::MultiCellTableOutOfBounds {
+                offset,
+                count,
+                available,
+            } => write!(
                 formatter,
                 "tabela NMCR fora da seção: offset {offset:#x}, {count} registros, payload {available:#x}"
             ),
-            Self::InvalidPropertiesOffset { offset, minimum, available } => write!(
+            Self::InvalidPropertiesOffset {
+                offset,
+                minimum,
+                available,
+            } => write!(
                 formatter,
                 "offset da área de propriedades NMCR inválido: {offset:#x}, mínimo {minimum:#x}, payload {available:#x}"
             ),
-            Self::DisplayedCountExceedsLoaded { multi_cell_index, displayed, loaded } => write!(
+            Self::DisplayedCountExceedsLoaded {
+                multi_cell_index,
+                displayed,
+                loaded,
+            } => write!(
                 formatter,
                 "multicélula {multi_cell_index}: {displayed} células exibidas excedem {loaded} carregadas"
             ),
-            Self::PropertyOffsetBeforeDataArea { multi_cell_index, offset, minimum } => write!(
+            Self::PropertyOffsetBeforeDataArea {
+                multi_cell_index,
+                offset,
+                minimum,
+            } => write!(
                 formatter,
                 "multicélula {multi_cell_index}: propriedades em {offset:#x} antes da área declarada {minimum:#x}"
             ),
-            Self::PropertyRangeOutOfBounds { multi_cell_index, offset, count, available } => write!(
+            Self::PropertyRangeOutOfBounds {
+                multi_cell_index,
+                offset,
+                count,
+                available,
+            } => write!(
                 formatter,
                 "propriedades da multicélula {multi_cell_index} em {offset:#x}, quantidade {count}, excedem o payload de {available:#x} bytes"
             ),
-            Self::MisalignedPropertyOffset { multi_cell_index, offset } => write!(
+            Self::MisalignedPropertyOffset {
+                multi_cell_index,
+                offset,
+            } => write!(
                 formatter,
                 "offset {offset:#x} das propriedades da multicélula {multi_cell_index} não está alinhado"
             ),
-            Self::DuplicateUniqueId { multi_cell_index, unique_id } => write!(
+            Self::DuplicateUniqueId {
+                multi_cell_index,
+                unique_id,
+            } => write!(
                 formatter,
                 "multicélula {multi_cell_index} repete uniqueID {unique_id}"
             ),
@@ -302,20 +336,21 @@ impl<'a> NmcrFile<'a> {
                 available: payload.len(),
             });
         }
-        let table_size = multi_cell_count
-            .checked_mul(MULTI_CELL_RECORD_SIZE)
-            .ok_or(NmcrError::MultiCellTableOutOfBounds {
+        let table_size = multi_cell_count.checked_mul(MULTI_CELL_RECORD_SIZE).ok_or(
+            NmcrError::MultiCellTableOutOfBounds {
                 offset: multi_cell_table_offset,
                 count: multi_cell_count,
                 available: payload.len(),
-            })?;
-        let table_end = table_start
-            .checked_add(table_size)
-            .ok_or(NmcrError::MultiCellTableOutOfBounds {
-                offset: multi_cell_table_offset,
-                count: multi_cell_count,
-                available: payload.len(),
-            })?;
+            },
+        )?;
+        let table_end =
+            table_start
+                .checked_add(table_size)
+                .ok_or(NmcrError::MultiCellTableOutOfBounds {
+                    offset: multi_cell_table_offset,
+                    count: multi_cell_count,
+                    available: payload.len(),
+                })?;
         if table_end > payload.len() {
             return Err(NmcrError::MultiCellTableOutOfBounds {
                 offset: multi_cell_table_offset,
@@ -367,14 +402,14 @@ impl<'a> NmcrFile<'a> {
             }
 
             let property_count = usize::from(loaded);
-            let property_bytes = property_count
-                .checked_mul(MULTI_CELL_PROPERTY_SIZE)
-                .ok_or(NmcrError::PropertyRangeOutOfBounds {
+            let property_bytes = property_count.checked_mul(MULTI_CELL_PROPERTY_SIZE).ok_or(
+                NmcrError::PropertyRangeOutOfBounds {
                     multi_cell_index,
                     offset: record_start,
                     count: property_count,
                     available: payload.len(),
-                })?;
+                },
+            )?;
             let property_start = record_start
                 .checked_add(usize::try_from(relative_properties_offset).unwrap_or(usize::MAX))
                 .ok_or(NmcrError::PropertyRangeOutOfBounds {
@@ -414,14 +449,14 @@ impl<'a> NmcrFile<'a> {
                     offset: property_start,
                 });
             }
-            let property_end = property_start
-                .checked_add(property_bytes)
-                .ok_or(NmcrError::PropertyRangeOutOfBounds {
+            let property_end = property_start.checked_add(property_bytes).ok_or(
+                NmcrError::PropertyRangeOutOfBounds {
                     multi_cell_index,
                     offset: property_start,
                     count: property_count,
                     available: payload.len(),
-                })?;
+                },
+            )?;
             if property_end > payload.len() {
                 return Err(NmcrError::PropertyRangeOutOfBounds {
                     multi_cell_index,
@@ -432,14 +467,14 @@ impl<'a> NmcrFile<'a> {
             }
 
             let mut properties = Vec::new();
-            properties
-                .try_reserve_exact(property_count)
-                .map_err(|_| NmcrError::PropertyRangeOutOfBounds {
+            properties.try_reserve_exact(property_count).map_err(|_| {
+                NmcrError::PropertyRangeOutOfBounds {
                     multi_cell_index,
                     offset: property_start,
                     count: property_count,
                     available: payload.len(),
-                })?;
+                }
+            })?;
             let mut seen_ids = [false; 256];
             for property in payload[property_start..property_end]
                 .as_chunks::<MULTI_CELL_PROPERTY_SIZE>()
@@ -601,7 +636,11 @@ mod tests {
         let record = bank + table_offset;
         write_u16(&mut bytes, record, properties.len() as u16);
         write_u16(&mut bytes, record + 2, properties.len() as u16);
-        write_u32(&mut bytes, record + 4, (properties_offset - table_offset) as u32);
+        write_u32(
+            &mut bytes,
+            record + 4,
+            (properties_offset - table_offset) as u32,
+        );
 
         for (index, (sequence, x, y, mode, unique_id)) in properties.iter().enumerate() {
             let offset = bank + properties_offset + index * PROPERTY_SIZE;
@@ -627,7 +666,10 @@ mod tests {
         assert_eq!(nmcr.container().kind(), NitroResourceKind::MultiCell);
         assert_eq!(nmcr.multi_cell_count(), 1);
         assert_eq!(nmcr.multi_cell_table_offset(), BANK_HEADER_SIZE as u32);
-        assert_eq!(nmcr.properties_offset(), (BANK_HEADER_SIZE + MULTI_CELL_SIZE) as u32);
+        assert_eq!(
+            nmcr.properties_offset(),
+            (BANK_HEADER_SIZE + MULTI_CELL_SIZE) as u32
+        );
         let multi_cell = nmcr.multi_cell(0).unwrap();
         assert_eq!(multi_cell.number_displayed_cells(), 3);
         assert_eq!(multi_cell.number_loaded_cells(), 3);
@@ -635,9 +677,18 @@ mod tests {
         assert_eq!(multi_cell.properties()[0].sequence_index, 3);
         assert_eq!(multi_cell.properties()[0].translate_x, -12);
         assert_eq!(multi_cell.properties()[0].translate_y, 24);
-        assert_eq!(multi_cell.properties()[0].frame_mode, NmcrFrameMode::ResetOnResume);
-        assert_eq!(multi_cell.properties()[1].frame_mode, NmcrFrameMode::ContinueWhileHidden);
-        assert_eq!(multi_cell.properties()[2].frame_mode, NmcrFrameMode::Other(0xFE));
+        assert_eq!(
+            multi_cell.properties()[0].frame_mode,
+            NmcrFrameMode::ResetOnResume
+        );
+        assert_eq!(
+            multi_cell.properties()[1].frame_mode,
+            NmcrFrameMode::ContinueWhileHidden
+        );
+        assert_eq!(
+            multi_cell.properties()[2].frame_mode,
+            NmcrFrameMode::Other(0xFE)
+        );
         assert_eq!(multi_cell.properties()[2].unique_id, 2);
     }
 
@@ -647,7 +698,11 @@ mod tests {
         bytes.truncate(FILE_HEADER_SIZE + SECTION_HEADER_SIZE + 8);
         let truncated_file_size = bytes.len() as u32;
         write_u32(&mut bytes, 8, truncated_file_size);
-        write_u32(&mut bytes, FILE_HEADER_SIZE + 4, (SECTION_HEADER_SIZE + 8) as u32);
+        write_u32(
+            &mut bytes,
+            FILE_HEADER_SIZE + 4,
+            (SECTION_HEADER_SIZE + 8) as u32,
+        );
         assert!(matches!(
             NmcrFile::parse(&bytes),
             Err(NmcrError::TruncatedMultiCellBankHeader { .. })
@@ -704,10 +759,7 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_unique_ids_within_a_multicell() {
-        let bytes = sample_nmcr(&[
-            (0, 0, 0, 0x20, 4),
-            (1, 0, 0, 0x20, 4),
-        ]);
+        let bytes = sample_nmcr(&[(0, 0, 0, 0x20, 4), (1, 0, 0, 0x20, 4)]);
         assert!(matches!(
             NmcrFile::parse(&bytes),
             Err(NmcrError::DuplicateUniqueId {
