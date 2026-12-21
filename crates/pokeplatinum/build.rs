@@ -6883,7 +6883,7 @@ fn write_graphics_host_source(
     let old_failure = "            if (uncompBuf) {\n                MI_UncompressLZ8(data, uncompBuf);\n                Heap_Free(data);\n            }\n\n            data = uncompBuf;";
     let new_failure = "            if (uncompBuf) {\n                MI_UncompressLZ8(data, uncompBuf);\n            }\n            Heap_Free(data);\n            data = uncompBuf;";
     let occurrences = host_source.matches(old_failure).count();
-    if occurrences != 4 {
+    if occurrences != 3 {
         return Err(format!(
             "graphics.c tem {occurrences} blocos de descompressão esperados; revisar o contrato host"
         ));
