@@ -8,10 +8,14 @@ use core::ffi::c_void;
 unsafe extern "C" fn nns_model_heap_free_observer(resource: *mut c_void) {
     unsafe extern "C" {
         fn Arkeon_NNS_G3dResourceFreed(resource: *mut c_void);
+        fn Arkeon_NNS_G2dResourceFreed(resource: *mut c_void);
     }
     // SAFETY: PlatinumHeap invokes this observer only after validating that
     // the resource is live and immediately before its backing is freed.
-    unsafe { Arkeon_NNS_G3dResourceFreed(resource) };
+    unsafe {
+        Arkeon_NNS_G3dResourceFreed(resource);
+        Arkeon_NNS_G2dResourceFreed(resource);
+    }
 }
 
 /// Registers the Eidos resource cleanup observer with the shared Nitro heap.
