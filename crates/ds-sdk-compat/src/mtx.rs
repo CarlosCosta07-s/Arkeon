@@ -149,7 +149,7 @@ mod ffi {
         fn MTX_RotX33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
         fn MTX_RotY33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
         fn MTX_RotZ33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
-        fn MTX_Rot33Vec(destination: *mut MtxFx33, angles: *mut VecFx32);
+        fn MTX_Rot33Vec(destination: *mut MtxFx33, angles: *const VecFx32);
         fn MTX_RotY43_(destination: *mut MtxFx43, sin_value: i32, cos_value: i32);
         fn MTX_Scale43_(destination: *mut MtxFx43, x: i32, y: i32, z: i32);
         fn MTX_Identity22_(destination: *mut MtxFx22);
@@ -212,7 +212,7 @@ mod ffi {
 
     pub(super) fn rot33_vec(destination: &mut MtxFx33, angles: &VecFx32) {
         // SAFETY: ambos os tipos têm layout repr(C) e a função não retém os ponteiros.
-        unsafe { MTX_Rot33Vec(destination, angles as *const VecFx32 as *mut VecFx32) }
+        unsafe { MTX_Rot33Vec(destination, angles) }
     }
 
     pub(super) fn rot_y43(destination: &mut MtxFx43, sin_value: i32, cos_value: i32) {
