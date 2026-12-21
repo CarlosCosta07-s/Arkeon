@@ -650,6 +650,7 @@ mod tests {
 
         let mut bad_count = sample_nmcr(&[(0, 0, 0, 0x20, 0)]);
         write_u16(&mut bad_count, bank, 2);
+        write_u32(&mut bad_count, bank + 4, 0x20);
         assert!(matches!(
             NmcrFile::parse(&bad_count),
             Err(NmcrError::MultiCellTableOutOfBounds { .. })
