@@ -12,7 +12,7 @@
 
 #define Easy3D_Init Arkeon_Easy3D_InitUpstream
 #define Easy3D_Shutdown Arkeon_Easy3D_ShutdownUpstream
-#include "easy3d.c"
+#include "easy3d_host.c"
 #undef Easy3D_Init
 #undef Easy3D_Shutdown
 
