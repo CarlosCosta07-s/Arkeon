@@ -398,6 +398,91 @@ void Arkeon_NNS_G3dGlbReset(void)
     sNnsGlobalState.initialized = 1;
 }
 
+/*
+ * NitroSystem exposes both the global-state initializer and the library
+ * initializer. This host build keeps the animation/model adapters stateless
+ * at library startup; resource sidecars remain tied to Heap_Free and are not
+ * discarded by a repeated NNS_G3dInit call.
+ */
+void NNS_G3dGlbInit(void)
+{
+    Arkeon_NNS_G3dGlbReset();
+}
+
+void NNS_G3dInit(void)
+{
+    NNS_G3dGlbInit();
+}
+
+/* Regression probe: library initialization must reset stale camera/SRT state. */
+int Arkeon_NNS_G3dInitProbe(void)
+{
+    const VecFx32 translation = { 1234, -2345, 3456 };
+    const VecFx32 scale = { 8192, 6144, 2048 };
+    const VecFx32 camera_position = { 0, 0, 8192 };
+    const VecFx32 camera_up = { 0, FX32_ONE, 0 };
+    const VecFx32 camera_target = { 0, 0, 0 };
+    fx32 base_rotation[9];
+    fx32 base_translation[3];
+    fx32 base_scale[3];
+    fx32 view_matrix[16];
+    fx32 projection_matrix[16];
+    fx32 read_camera_position[3];
+    fx32 read_camera_up[3];
+    fx32 read_camera_target[3];
+    u32 projection_kind = 0xFFFFFFFFu;
+    u32 generation = 0xFFFFFFFFu;
+    u32 index;
+
+    NNS_G3dGlbSetBaseTrans(&translation);
+    NNS_G3dGlbSetBaseScale(&scale);
+    NNS_G3dGlbLookAt(&camera_position, &camera_up, &camera_target);
+    NNS_G3dGlbPerspective(
+        FX32_ONE, FX32_ONE, FX32_ONE, FX32_ONE, FX32_ONE * 100);
+
+    NNS_G3dInit();
+
+    if (Arkeon_NNS_G3dGlbGetBaseState(
+            base_rotation, base_translation, base_scale) != 0
+        || Arkeon_NNS_G3dGlbGetState(
+            view_matrix,
+            projection_matrix,
+            read_camera_position,
+            read_camera_up,
+            read_camera_target,
+            &projection_kind,
+            &generation) != 0) {
+        return 1;
+    }
+
+    for (index = 0; index < 16u; index++) {
+        const fx32 expected = (index % 5u) == 0u ? FX32_ONE : 0;
+        if (view_matrix[index] != expected
+            || projection_matrix[index] != expected) {
+            return 2;
+        }
+    }
+    for (index = 0; index < 9u; index++) {
+        const fx32 expected = (index % 4u) == 0u ? FX32_ONE : 0;
+        if (base_rotation[index] != expected) {
+            return 3;
+        }
+    }
+    for (index = 0; index < 3u; index++) {
+        if (base_translation[index] != 0
+            || base_scale[index] != FX32_ONE
+            || read_camera_position[index] != 0
+            || read_camera_up[index] != 0
+            || read_camera_target[index] != 0) {
+            return 4;
+        }
+    }
+    if (projection_kind != 0u || generation != 0u) {
+        return 5;
+    }
+    return 0;
+}
+
 void NNS_G3dGlbLookAt(
     const VecFx32 *cameraPosition,
     const VecFx32 *cameraUp,
