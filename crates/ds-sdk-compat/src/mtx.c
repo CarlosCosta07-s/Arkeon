@@ -113,7 +113,7 @@ void MTX_Concat33_(const MtxFx33 *left, const MtxFx33 *right, MtxFx33 *result)
     memcpy(result->elements, output, sizeof(output));
 }
 
-void MTX_Rot33Vec(MtxFx33 *outRot, ArkeonVecFx32 *angles)
+void MTX_Rot33Vec(MtxFx33 *outRot, const ArkeonVecFx32 *angles)
 {
     MtxFx33 temporary;
 
