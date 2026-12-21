@@ -356,7 +356,7 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
 {
     u8 ncgr[52] = { 0 };
     u8 nscr[40] = { 0 };
-    u8 nclr[56] = { 0 };
+    u8 nclr[72] = { 0 };
     NNSG2dCharacterData *character = NULL;
     NNSG2dScreenData *screen = NULL;
     NNSG2dPaletteData *palette = NULL;
@@ -393,7 +393,7 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     nclr[8] = sizeof(nclr);
     nclr[12] = 16u; nclr[14] = 1u;
     memcpy(nclr + 16u, "TTLP", 4u);
-    nclr[20] = 40u;
+    nclr[20] = 56u;
     nclr[24] = 4u; nclr[28] = 32u; nclr[32] = 16u;
     nclr[48] = 0x12u; nclr[49] = 0x34u;
 
@@ -426,7 +426,10 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     }
     Arkeon_NNS_G2dResourceFreed(nclr);
 
-    /* Every decoder rejects a truncated header and an out-of-range payload. */
+    /* Every decoder rejects a truncated block header. */
+    ncgr[20] = 7u;
+    nscr[20] = 7u;
+    nclr[20] = 7u;
     if (NNS_G2dGetUnpackedBGCharacterData(ncgr, &character)
         || NNS_G2dGetUnpackedScreenData(nscr, &screen)
         || NNS_G2dGetUnpackedPaletteData(nclr, &palette)) {
