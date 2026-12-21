@@ -150,6 +150,27 @@ int32_t arkeon_os_thread_sleep_abi_probe(uint32_t milliseconds)
     return 0;
 }
 
+int32_t arkeon_os_thread_scheduler_depth_abi_probe(void)
+{
+    if (OS_DisableScheduler() != 0) {
+        return -1;
+    }
+    if (OS_DisableScheduler() != 1) {
+        return -2;
+    }
+    if (OS_EnableScheduler() != 2) {
+        return -3;
+    }
+    if (OS_EnableScheduler() != 1) {
+        return -4;
+    }
+    /* Nitro's unmatched EnableScheduler underflows neither nor errors. */
+    if (OS_EnableScheduler() != 0) {
+        return -5;
+    }
+    return 0;
+}
+
 void arkeon_os_thread_wire_layout(size_t *values)
 {
     values[0] = sizeof(ArkeonNitroCpContextWire);
