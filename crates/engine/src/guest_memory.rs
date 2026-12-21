@@ -1899,6 +1899,18 @@ impl GuestMemorySession {
             .write_view_mapped(DsVramView::TexturePalette, offset, source)
     }
 
+    /// Configura os limites da janela GFD da pipeline Nitro para esta sessão.
+    ///
+    /// A configuração só pode ser alterada antes de existirem chaves GFD ativas.
+    pub(crate) fn gfd_configure_vram_limits(
+        &mut self,
+        texture_bytes: u32,
+        palette_bytes: u32,
+    ) -> bool {
+        self.gfd_vram_allocator
+            .configure_limits(Some(texture_bytes), Some(palette_bytes))
+    }
+
     /// Aloca textura 3D com chave GFD dentro da VRAM mapeada desta sessão.
     pub(crate) fn gfd_alloc_texture_vram(
         &mut self,
