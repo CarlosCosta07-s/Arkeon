@@ -14,6 +14,13 @@ OSThreadInfo OSi_ThreadInfo;
 static OSThread arkeon_launcher_thread;
 static OSThread arkeon_idle_thread;
 
+void Arkeon_Pokeplatinum_ResetOsThreadHostState(void)
+{
+    memset(&OSi_ThreadInfo, 0, sizeof(OSi_ThreadInfo));
+    memset(&arkeon_launcher_thread, 0, sizeof(arkeon_launcher_thread));
+    memset(&arkeon_idle_thread, 0, sizeof(arkeon_idle_thread));
+}
+
 int Arkeon_Pokeplatinum_InitializeOsThreadHostState(void)
 {
     memset(&OSi_ThreadInfo, 0, sizeof(OSi_ThreadInfo));

@@ -39,6 +39,10 @@ pub enum UnitGlobalReset {
 
 /// Globais graváveis definidas pelas unidades C desta crate, por símbolo.
 pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
+    // C host-native Nitro thread info and its static launcher/idle records.
+    ("OSi_ThreadInfo", UnitGlobalReset::ClearedByMachineReset),
+    ("arkeon_launcher_thread", UnitGlobalReset::ClearedByMachineReset),
+    ("arkeon_idle_thread", UnitGlobalReset::ClearedByMachineReset),
     // system.c original.
     ("gSystem", UnitGlobalReset::ClearedByMachineReset),
     // camera.c original: gBufferMode começa em GX_BUFFERMODE_W e é alterado
@@ -448,6 +452,7 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetSystemUnitGlobals();
+    fn Arkeon_Pokeplatinum_ResetOsThreadHostState();
     fn Arkeon_Pokeplatinum_ResetCameraUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetVramTransferUnitGlobals();
     fn Arkeon_Pokeplatinum_ResetCharTransferUnitGlobals();
@@ -497,6 +502,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetRngUnitGlobals();
         Arkeon_Pokeplatinum_ResetFontUnitGlobals();
         Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
+        Arkeon_Pokeplatinum_ResetOsThreadHostState();
         Arkeon_NNS_G3dResetProbeCaptureState();
         Arkeon_NNS_G3dModelReset();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
