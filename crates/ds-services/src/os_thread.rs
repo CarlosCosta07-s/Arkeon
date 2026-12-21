@@ -1464,6 +1464,43 @@ impl OsThreadHostRuntime {
         scheduler.create_thread(priority)
     }
 
+    /// Incrementa o bloqueio aninhado do scheduler e retorna a profundidade anterior.
+    ///
+    /// A ABI Nitro retorna o valor antes do incremento. O chamador precisa
+    /// possuir o run-token; a operação não troca de thread enquanto bloqueada.
+    pub fn disable_scheduler(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<u32, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let previous = scheduler.scheduler_disable_depth;
+        scheduler.disable_scheduler()?;
+        Ok(previous)
+    }
+
+    /// Decrementa o bloqueio aninhado e devolve o token se a reativação preemptar.
+    ///
+    /// Retorna a profundidade anterior, como a ABI Nitro. Uma chamada sem
+    /// bloqueio ativo retorna zero e não altera o scheduler.
+    pub fn enable_scheduler(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<u32, OsThreadSchedulerError> {
+        let scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let previous = scheduler.scheduler_disable_depth;
+        if previous == 0 {
+            return Ok(0);
+        }
+
+        let mut scheduler = scheduler;
+        scheduler.enable_scheduler()?;
+        self.shared.changed.notify_all();
+        drop(self.wait_until_current(scheduler, caller)?);
+        Ok(previous)
+    }
+
     /// Altera a prioridade de uma thread registrada a partir da thread que possui o token.
     ///
     /// Se a alteração fizer outra thread preemptar o chamador, a operação
@@ -1848,6 +1885,26 @@ impl OsThreadHostRuntime {
             return Ok(None);
         };
         binding.runtime.yield_current(binding.thread_id).map(Some)
+    }
+
+    /// Desabilita o scheduler na thread Nitro vinculada à thread host atual.
+    pub fn disable_bound_current_scheduler()
+    -> Result<Option<u32>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding.runtime.disable_scheduler(binding.thread_id).map(Some)
+    }
+
+    /// Reabilita o scheduler na thread vinculada e aguarda se houver preempção.
+    pub fn enable_bound_current_scheduler()
+    -> Result<Option<u32>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding.runtime.enable_scheduler(binding.thread_id).map(Some)
     }
 
     /// Encerra a thread corrente e entrega o token à próxima identidade pronta.
