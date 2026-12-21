@@ -206,3 +206,75 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  windows-test-installer:
+    name: Windows x64 diagnostic installer
+    needs: checks
+    runs-on: windows-latest
+    steps:
+      - name: Check out source with SHA-256 Git objects
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+
+      - name: Fetch pinned pret source files
+        shell: bash
+        run: bash scripts/sync_pokeplatinum.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Arkeon command-line diagnostics
+        run: cargo build --locked --release -p arkeon --bin arkeon
+
+      - name: Build Arkeon window diagnostic
+        run: cargo build --locked --release -p arkeon --features window-host --bin arkeon-window-host
+
+      - name: Stage Windows test package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/arkeon.exe dist/arkeon.exe
+          Copy-Item target/release/arkeon-window-host.exe dist/arkeon-window-host.exe
+          @'
+          ARKEON — PACOTE DE TESTE PARA WINDOWS x64
+
+          O que este pacote testa:
+          - Inicialização do processo nativo e criação da janela Winit.
+          - Utilitário de linha de comando para diagnósticos de cartucho e serviços já implementados.
+
+          IMPORTANTE:
+          Esta build NÃO inicia Pokémon Platinum. A janela é um host de diagnóstico vazio.
+          NitroMain ainda não está conectado ao ciclo de vida interativo do aplicativo.
+          O executável arkeon.exe recebe um caminho para uma cópia legalmente obtida de uma ROM
+          compatível e oferece comandos de inspeção; consulte a documentação do projeto.
+
+          Para testar a janela, abra "Arkeon - Janela de diagnóstico" pelo Menu Iniciar.
+          Para testar o CLI, execute arkeon.exe sem argumentos para ver a ajuda.
+
+          Este pacote é experimental e não representa uma versão jogável.
+          '@ | Set-Content -Encoding utf8 dist/README-TESTE.txt
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Windows x64 installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "ISCC.exe não encontrado em $iscc" }
+          & $iscc packaging/arkeon-test.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/Arkeon-PC-Test-Setup-x64.exe)) { throw "Instalador não foi gerado" }
+
+      - name: Upload Windows x64 test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: arkeon-windows-x64-test-installer
+          path: dist/Arkeon-PC-Test-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14
+
