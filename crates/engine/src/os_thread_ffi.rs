@@ -81,11 +81,14 @@ pub fn os_thread_api_failure_count() -> u64 {
 pub extern "C" fn os_init_thread() {
     let result = with_active_session_mut(GuestMemorySession::initialize_os_thread_runtime_once);
     match result {
-        Some(Ok(_)) => {
+        Some(Ok(true)) => {
             if !arkeon_pokeplatinum::system_abi::initialize_os_thread_host_state() {
                 API_FAILURES.fetch_add(1, Ordering::Relaxed);
             }
         }
+        // A sessão já publicou seus objetos C host-native. Não os zere nem
+        // os reconstrua: código nativo pode manter OSThread* para esses records.
+        Some(Ok(false)) => {}
         _ => {
             API_FAILURES.fetch_add(1, Ordering::Relaxed);
         }
