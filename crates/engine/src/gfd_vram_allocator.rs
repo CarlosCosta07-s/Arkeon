@@ -42,9 +42,32 @@ struct PaletteAllocation {
 pub struct GfdVramAllocator {
     textures: Vec<TextureAllocation>,
     palettes: Vec<PaletteAllocation>,
+    texture_limit: Option<u32>,
+    palette_limit: Option<u32>,
 }
 
 impl GfdVramAllocator {
+    /// Configures the physical VRAM window owned by a Nitro GFD manager.
+    ///
+    /// Limits are per guest session and may only change before any key is live.
+    /// Passing None restores the allocator's full mapped-window policy.
+    pub fn configure_limits(&mut self, texture_bytes: Option<u32>, palette_bytes: Option<u32>) -> bool {
+        let texture_limit = texture_bytes.unwrap_or(0x80000);
+        let palette_limit = palette_bytes.unwrap_or(0x18000);
+        if texture_limit == 0
+            || texture_limit > 0x80000
+            || palette_limit == 0
+            || palette_limit > 0x18000
+            || !self.textures.is_empty()
+            || !self.palettes.is_empty()
+        {
+            return false;
+        }
+        self.texture_limit = texture_bytes;
+        self.palette_limit = palette_bytes;
+        true
+    }
+
     /// Allocates a texture block and returns its packed Nitro GFD texture key.
     ///
     /// For 4x4-compressed data, the companion palette-index region is reserved
@@ -74,17 +97,25 @@ impl GfdVramAllocator {
         };
         let index_size = size >> 1;
 
+        let texture_limit = self.texture_limit.unwrap_or(0x80000);
         for &(region_start, region_size) in regions {
-            if size > region_size {
+            let region_end = region_start.checked_add(region_size)?.min(texture_limit);
+            let available_size = region_end.saturating_sub(region_start);
+            if size > available_size {
                 continue;
             }
-            let last_start = region_start + region_size - size;
+            let last_start = region_end - size;
             let mut start = region_start;
             while start <= last_start {
                 let texels = Span::new(start, size)?;
                 let indices = if compressed_4x4 {
                     let remapped = remap_4x4_index_address(start)?;
-                    Some(Span::new(remapped, index_size)?)
+                    let span = Span::new(remapped, index_size)?;
+                    if span.end > texture_limit {
+                        start = start.checked_add(16)?;
+                        continue;
+                    }
+                    Some(span)
                 } else {
                     None
                 };
@@ -158,7 +189,7 @@ impl GfdVramAllocator {
         }
 
         let mut start = 0_u32;
-        let view_end = 0x18000_u32;
+        let view_end = self.palette_limit.unwrap_or(0x18000);
         while start.checked_add(size)? <= view_end {
             let end = start + size;
             if (!four_colour || end <= 0x10000)
@@ -220,6 +251,32 @@ fn remap_4x4_index_address(texture_address: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::GfdVramAllocator;
+
+    #[test]
+    fn configured_manager_limits_bound_texture_and_palette_allocations() {
+        let mut allocator = GfdVramAllocator::default();
+        assert!(allocator.configure_limits(Some(0x40000), Some(0x8000)));
+
+        let texture = allocator.allocate_texture(0x40000, false, |_, _| true);
+        assert!(texture.is_some());
+        assert!(allocator.allocate_texture(16, false, |_, _| true).is_none());
+        assert!(allocator.allocate_texture(0x20000, true, |_, _| true).is_some());
+        assert!(allocator.allocate_texture(16, true, |_, _| true).is_none());
+
+        let palette = allocator.allocate_palette(0x8000, false, |_, _| true);
+        assert!(palette.is_some());
+        assert!(allocator.allocate_palette(8, false, |_, _| true).is_none());
+    }
+
+    #[test]
+    fn manager_limits_cannot_change_while_texture_or_palette_keys_are_live() {
+        let mut allocator = GfdVramAllocator::default();
+        let key = allocator.allocate_texture(16, false, |_, _| true).unwrap();
+        assert!(!allocator.configure_limits(Some(0x40000), Some(0x8000)));
+        assert!(allocator.free_texture(key));
+        assert!(allocator.configure_limits(Some(0x40000), Some(0x8000)));
+        assert!(!allocator.configure_limits(Some(0x80001), Some(0x8000)));
+    }
 
     #[test]
     fn normal_texture_keys_keep_nitro_packing_and_allocations_do_not_overlap() {
