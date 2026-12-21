@@ -62,6 +62,16 @@ typedef struct NNSG2dCharacterData {
     void *pRawData;
 } NNSG2dCharacterData;
 
+/* NSCR view; rawData is an in-place variable-length tilemap payload. */
+typedef struct NNSG2dScreenData {
+    uint16_t screenWidth;
+    uint16_t screenHeight;
+    uint16_t colorMode;
+    uint16_t screenFormat;
+    uint32_t szByte;
+    uint32_t rawData[1];
+} NNSG2dScreenData;
+
 #define NNS_G2D_VRAM_ADDR_NONE ((uint32_t)0xFFFFFFFFu)
 /*
  * Palette resource view. Host-only layout owned by Arkeon: Platinum code reads
@@ -399,7 +409,6 @@ typedef struct NNSG3dResAnmHeader_ {
     u8 revision;
     u16 category1;
 } NNSG3dResAnmHeader;
-typedef struct NNSG2dScreenData NNSG2dScreenData;
 typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
 
 /*
@@ -655,6 +664,13 @@ BOOL NNS_G2dApplyAndResetOamManagerBuffer(NNSG2dOamManagerInstance *manager);
  * implemented; any other destination, and extended palettes, are refused and
  * counted by Arkeon_NNS_G2dRejectedCount, never silently ignored.
  */
+BOOL NNS_G2dGetUnpackedBGCharacterData(void *resource, NNSG2dCharacterData **output);
+BOOL NNS_G2dGetUnpackedCharacterData(void *resource, NNSG2dCharacterData **output);
+BOOL NNS_G2dGetUnpackedScreenData(void *resource, NNSG2dScreenData **output);
+BOOL NNS_G2dGetUnpackedPaletteData(void *resource, NNSG2dPaletteData **output);
+void Arkeon_NNS_G2dResourceFreed(void *memory);
+int Arkeon_NNS_G2dUnpackedResourceProbe(void);
+
 void NNS_G2dInitImageProxy(NNSG2dImageProxy *proxy);
 void NNS_G2dLoadImage1DMapping(const NNSG2dCharacterData *data, u32 baseAddr,
     NNS_G2D_VRAM_TYPE type, NNSG2dImageProxy *proxy);
