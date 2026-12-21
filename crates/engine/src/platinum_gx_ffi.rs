@@ -532,12 +532,11 @@ pub extern "C" fn g3x_alpha_test(enable: i32, reference: i32) {
         let Some(current) = read_u16(session, DISP3DCNT) else {
             return false;
         };
-        if enable != 0 {
-            if !(0..=31).contains(&reference)
-                || !write_u16(session, ALPHA_TEST_REF, reference as u16)
-            {
-                return false;
-            }
+        if enable != 0
+            && (!(0..=31).contains(&reference)
+                || !write_u16(session, ALPHA_TEST_REF, reference as u16))
+        {
+            return false;
         }
         let next = if enable != 0 {
             current | DISP3DCNT_ALPHA_TEST
