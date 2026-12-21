@@ -147,6 +147,7 @@ mod tests {
         use arkeon_ds_services::os_thread::OsThreadHostRuntime;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
 
         let mut session = GuestMemorySession::new(64, 32);
         session.with_os_thread_c_api(|| assert_eq!(ffi::run(), 0));
@@ -193,7 +194,14 @@ mod tests {
         session.with_os_thread_c_api(|| assert_eq!(ffi::run_reschedule(), 0));
 
         assert!(worker_resumed.load(Ordering::Acquire));
-        assert!(worker.is_finished());
+        let finish_deadline = Instant::now() + Duration::from_secs(2);
+        while !worker.is_finished() && Instant::now() < finish_deadline {
+            std::thread::yield_now();
+        }
+        assert!(
+            worker.is_finished(),
+            "the host worker must publish completion after returning the run-token"
+        );
         assert_eq!(runtime.current_thread(), Some(launcher));
         worker.join().expect("recolher worker após preempção");
     }
