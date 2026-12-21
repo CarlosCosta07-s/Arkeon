@@ -32,7 +32,7 @@ void MTX_Rot22_(MtxFx22 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotX33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotY33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_RotZ33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value);
-void MTX_Rot33Vec(MtxFx33 *outRot, ArkeonVecFx32 *angles);
+void MTX_Rot33Vec(MtxFx33 *outRot, const ArkeonVecFx32 *angles);
 void MTX_RotY43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value);
 void MTX_Scale43_(MtxFx43 *destination, int32_t x, int32_t y, int32_t z);
 void MTX_Identity22_(MtxFx22 *destination);
