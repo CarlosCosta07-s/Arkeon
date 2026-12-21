@@ -266,10 +266,16 @@ mod tests {
         // pipeline synchronously under this live session, without retaining
         // pointers to the session or to its guest VRAM.
         let status = unsafe { Arkeon_Easy3D_PipelineLifecycleProbe() };
-        assert_eq!(status, 0, "Easy3D pipeline lifecycle failed at stage {status}");
+        assert_eq!(
+            status, 0,
+            "Easy3D pipeline lifecycle failed at stage {status}"
+        );
 
         let texture = nns_gfd_alloc_texture(0x40000, 0, 0);
-        assert_ne!(texture, 0, "Easy3D's configured texture window is available");
+        assert_ne!(
+            texture, 0,
+            "Easy3D's configured texture window is available"
+        );
         assert_eq!(
             nns_gfd_alloc_texture(16, 0, 0),
             0,
@@ -278,7 +284,10 @@ mod tests {
         assert_eq!(nns_gfd_free_texture(texture), 1);
 
         let palette = nns_gfd_alloc_palette(0x8000, 0, 0);
-        assert_ne!(palette, 0, "Easy3D's configured palette window is available");
+        assert_ne!(
+            palette, 0,
+            "Easy3D's configured palette window is available"
+        );
         assert_eq!(
             nns_gfd_alloc_palette(8, 0, 0),
             0,
