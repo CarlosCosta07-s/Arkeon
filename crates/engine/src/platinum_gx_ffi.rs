@@ -19,6 +19,19 @@ const POWCNT_LCD_SWAP: u16 = 1 << 15;
 const DISP3DCNT: u32 = 0x0400_0060;
 const DISP3DCNT_GX_ENABLE: u16 = 1 << 13;
 const DISP3DCNT_RENDER_ENABLE: u16 = 1 << 12;
+const DISP3DCNT_SHADING_HIGHLIGHT: u16 = 1 << 1;
+const DISP3DCNT_ALPHA_TEST: u16 = 1 << 2;
+const DISP3DCNT_ALPHA_BLEND: u16 = 1 << 3;
+const DISP3DCNT_ANTIALIAS: u16 = 1 << 4;
+const DISP3DCNT_EDGE_MARKING: u16 = 1 << 5;
+const DISP3DCNT_FOG_ALPHA: u16 = 1 << 6;
+const DISP3DCNT_FOG_ENABLE: u16 = 1 << 7;
+const DISP3DCNT_FOG_SLOPE_MASK: u16 = 0x0F << 8;
+const ALPHA_TEST_REF: u32 = 0x0400_0340;
+const CLEAR_COLOR: u32 = 0x0400_0350;
+const CLEAR_DEPTH: u32 = 0x0400_0354;
+const FOG_COLOR: u32 = 0x0400_0358;
+const FOG_OFFSET: u32 = 0x0400_035C;
 const GX_STATUS: u32 = 0x0400_0600;
 const GXSTAT_GEOMETRY_BUSY: u32 = 1 << 27;
 const GXSTAT_MATRIX_STACK_ACK: u32 = 1 << 15;
@@ -88,6 +101,16 @@ fn write_u32(
     session
         .write_u32_le(GuestMemoryDomain::Arm9, GuestAddress::new(address), value)
         .is_ok()
+}
+
+fn update_disp3dcnt(mask: u16, value: u16) -> bool {
+    with_active_session_mut(|session| {
+        let Some(current) = read_u16(session, DISP3DCNT) else {
+            return false;
+        };
+        write_u16(session, DISP3DCNT, (current & !mask) | (value & mask))
+    })
+    .unwrap_or(false)
 }
 
 fn write_gx_indirect_command(
@@ -477,6 +500,179 @@ pub extern "C" fn g3x_init_mtx_stack() {
             return false;
         }
         true
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Ajusta o modo toon/highlight no registrador DISP3DCNT.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_SetShading")]
+pub extern "C" fn g3x_set_shading(shading: i32) {
+    if !(0..=1).contains(&shading) {
+        record_failure();
+        return;
+    }
+    let value = if shading == 0 { 0 } else { DISP3DCNT_SHADING_HIGHLIGHT };
+    if !update_disp3dcnt(DISP3DCNT_SHADING_HIGHLIGHT, value) {
+        record_failure();
+    }
+}
+
+/// Configura o limiar alfa de 5 bits e habilita/desabilita alpha test.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_AlphaTest")]
+pub extern "C" fn g3x_alpha_test(enable: i32, reference: i32) {
+    let result = with_active_session_mut(|session| {
+        let Some(current) = read_u16(session, DISP3DCNT) else {
+            return false;
+        };
+        if enable != 0 {
+            if !(0..=31).contains(&reference)
+                || !write_u16(session, ALPHA_TEST_REF, reference as u16)
+            {
+                return false;
+            }
+        }
+        let next = if enable != 0 {
+            current | DISP3DCNT_ALPHA_TEST
+        } else {
+            current & !DISP3DCNT_ALPHA_TEST
+        };
+        write_u16(session, DISP3DCNT, next)
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Habilita ou desabilita mistura alfa no motor de renderização 3D.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_AlphaBlend")]
+pub extern "C" fn g3x_alpha_blend(enable: i32) {
+    let value = if enable != 0 { DISP3DCNT_ALPHA_BLEND } else { 0 };
+    if !update_disp3dcnt(DISP3DCNT_ALPHA_BLEND, value) {
+        record_failure();
+    }
+}
+
+/// Habilita ou desabilita antialiasing no motor de renderização 3D.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_AntiAlias")]
+pub extern "C" fn g3x_antialias(enable: i32) {
+    let value = if enable != 0 { DISP3DCNT_ANTIALIAS } else { 0 };
+    if !update_disp3dcnt(DISP3DCNT_ANTIALIAS, value) {
+        record_failure();
+    }
+}
+
+/// Habilita ou desabilita contorno de polígonos.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_EdgeMarking")]
+pub extern "C" fn g3x_edge_marking(enable: i32) {
+    let value = if enable != 0 { DISP3DCNT_EDGE_MARKING } else { 0 };
+    if !update_disp3dcnt(DISP3DCNT_EDGE_MARKING, value) {
+        record_failure();
+    }
+}
+
+/// Configura fog, modo de combinação, faixa de densidade e deslocamento.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_SetFog")]
+pub extern "C" fn g3x_set_fog(enable: i32, fog_mode: i32, fog_slope: i32, fog_offset: i32) {
+    let result = with_active_session_mut(|session| {
+        let Some(current) = read_u16(session, DISP3DCNT) else {
+            return false;
+        };
+        if enable == 0 {
+            return write_u16(session, DISP3DCNT, current & !DISP3DCNT_FOG_ENABLE);
+        }
+        if !(0..=1).contains(&fog_mode)
+            || !(0..=10).contains(&fog_slope)
+            || !(0..=0x7FFF).contains(&fog_offset)
+            || !write_u16(session, FOG_OFFSET, fog_offset as u16)
+        {
+            return false;
+        }
+        let fog_fields = DISP3DCNT_FOG_ENABLE
+            | if fog_mode == 0 { 0 } else { DISP3DCNT_FOG_ALPHA }
+            | ((fog_slope as u16) << 8);
+        let fog_mask = DISP3DCNT_FOG_ENABLE
+            | DISP3DCNT_FOG_ALPHA
+            | DISP3DCNT_FOG_SLOPE_MASK;
+        write_u16(session, DISP3DCNT, (current & !fog_mask) | fog_fields)
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Configura a cor de fundo, alpha, profundidade e ID usados pelo clear 3D.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_SetClearColor")]
+pub extern "C" fn g3x_set_clear_color(
+    rgb: u32,
+    alpha: i32,
+    depth: i32,
+    polygon_id: i32,
+    fog: i32,
+) {
+    if rgb > 0x7FFF
+        || !(0..=31).contains(&alpha)
+        || !(0..=0x7FFF).contains(&depth)
+        || !(0..=63).contains(&polygon_id)
+    {
+        record_failure();
+        return;
+    }
+    let clear_color = rgb
+        | (u32::from(fog != 0) << 15)
+        | ((alpha as u32) << 16)
+        | ((polygon_id as u32) << 24);
+    let result = with_active_session_mut(|session| {
+        write_u32(session, CLEAR_COLOR, clear_color)
+            && write_u16(session, CLEAR_DEPTH, depth as u16)
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Configura a cor e a opacidade global do fog.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3X_SetFogColor")]
+pub extern "C" fn g3x_set_fog_color(rgb: u32, alpha: i32) {
+    if rgb > 0x7FFF || !(0..=31).contains(&alpha) {
+        record_failure();
+        return;
+    }
+    let packed = rgb | ((alpha as u32) << 16);
+    if !with_active_session_mut(|session| write_u32(session, FOG_COLOR, packed))
+        .unwrap_or(false)
+    {
+        record_failure();
+    }
+}
+
+/// Define o retângulo de desenho 3D por meio do comando GX Viewport.
+#[allow(non_snake_case)]
+#[unsafe(export_name = "G3_ViewPort")]
+pub extern "C" fn g3_viewport(x1: i32, y1: i32, x2: i32, y2: i32) {
+    if !(0..=255).contains(&x1)
+        || !(0..=191).contains(&y1)
+        || !(0..=255).contains(&x2)
+        || !(0..=191).contains(&y2)
+    {
+        record_failure();
+        return;
+    }
+    let packed = x1 as u32
+        | ((y1 as u32) << 8)
+        | ((x2 as u32) << 16)
+        | ((y2 as u32) << 24);
+    let result = with_active_session_mut(|session| {
+        write_gx_indirect_command(session, 0x60, &[packed])
     });
     if result != Some(true) {
         record_failure();
