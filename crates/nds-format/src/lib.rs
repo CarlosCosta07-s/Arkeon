@@ -14,13 +14,13 @@ mod message_bank;
 mod module_params;
 mod nanr;
 mod nanr_player;
-mod nmcr;
 mod narc;
 mod ncer;
 mod ncgr;
 mod nclr;
 mod nitro_resource;
 mod nitrofs;
+mod nmcr;
 mod overlay;
 mod pcm_envelope;
 mod psg_voice;
@@ -80,7 +80,6 @@ pub use nanr_player::{
     NanrCellFrame, NanrCellResolveError, NanrMultiCellFrame, NanrPlaybackDirection,
     NanrPlaybackPosition, NanrPlayer, NanrPlayerError,
 };
-pub use nmcr::{NmcrError, NmcrFile, NmcrFrameMode, NmcrMultiCell, NmcrMultiCellProperty};
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncer::{
     NcerCell, NcerCellBounds, NcerError, NcerFile, NcerObjectAttribute, NcerObjectDimensions,
@@ -94,6 +93,7 @@ pub use nitro_resource::{
     NitroResourceError, NitroResourceFile, NitroResourceKind, NitroResourceSection,
 };
 pub use nitrofs::{NitroFile, NitroFs, NitroFsError, normalize_nitrofs_path};
+pub use nmcr::{NmcrError, NmcrFile, NmcrFrameMode, NmcrMultiCell, NmcrMultiCellProperty};
 pub use overlay::{
     MAX_NDS_OVERLAY_TABLE_SIZE, NDS_OVERLAY_ENTRY_SIZE, NdsOverlayEntry, NdsOverlayImageError,
     NdsOverlayImagePlan, NdsOverlayPayload, NdsOverlayStagedImage, NdsOverlayStagingError,
