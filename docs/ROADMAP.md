@@ -235,7 +235,8 @@ A auditoria está concluída; o bootstrap executável ainda não está. A próxi
 - [x] Registrar a cobertura de cada serviço e recusar um shim \`OS_Init\` parcial que declare sucesso com dependências ausentes.
 - [x] Implementar o núcleo scheduler host em Rust: launcher, idle, prioridades, estados executável/dormindo/encerrado, run-token cooperativo e transferência entre workers host.
 - [x] Ligar as operações cooperativas `OS_Sleep`, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler`, `OS_EnableScheduler` e os waiters IRQ ao token da sessão, com testes Rust e fixtures C.
-- [ ] Completar a ABI C de threads de usuário (`OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, filas/join/destrutores e registro host-native de `OSThread*`).
+- [x] Definir e medir os tipos C host-native `OSThread`/`OSThreadInfo`/filas e publicar os registros iniciais launcher/idle em `OSi_ThreadInfo`, com reset de máquina testável.
+- [ ] Completar a ABI C de threads de usuário (`OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, filas/join/destrutores e registry/lifetime de `OSThread*`), sincronizar `OSi_ThreadInfo.current` com os handoffs e publicar `OSThreadInfoWire` no campo guest `OSSystemWork.threadinfo_mainp`.
 - [ ] Completar a composição das arenas/IRQ e dos demais serviços de \`OS_Init\` antes de exportar o símbolo \`OS_Init\`.
 
 A referência Eidos continua sendo consultada por comportamento. A implementação do scheduler, as estruturas e a ponte C serão próprias do Arkeon.
@@ -320,7 +321,8 @@ Referência Eidos reconsultada: HEAD `47f24e5d8721e3535ac6a2d9cfd2170c1d457341`,
 - [ ] Derivar o tamanho/base do backing Main do layout de memória de Platinum e configurar `Arkeon_ConfigureHostArena` no launcher antes de `NitroMain`.
 - [ ] Integrar `OS_InitArena` ao `OS_Init` real; atualmente o serviço de arena é configurável e independente, e não inicializa sozinho a partir de endereços do linker.
 - [ ] Completar os IDs de arena que Platinum realmente usar além de Main/MainEx e validar os serviços de heap/arena adicionais.
-- [ ] Definir e validar layouts/ponteiros de `OSThread` e `OSThreadQueue` para os hosts suportados e completar o dispatcher C.
+- [x] Definir os layouts C host-native `OSThread`/`OSThreadInfo`/`OSThreadQueue` e medir os tamanhos, alinhamentos e offsets no compilador C host; manter os tipos wire guest separados.
+- [ ] Completar o dispatcher C de threads, registry/lifetime de `OSThread*` de usuário, sincronização do `current` e publicação de `OSThreadInfoWire` no `OSSystemWork` guest.
 - [ ] Conectar `OS_Halt`, o dispatcher físico/lógico, DISPSTAT/IF/IE/IME, periféricos e o bootstrap real ao fluxo original de Platinum.
 - [ ] Executar `NitroMain` com dados de jogo fornecidos localmente e comprovar o primeiro boot visual reproduzível antes de declarar `OS_Init` completo.
 
@@ -573,14 +575,16 @@ A Shared WRAM agora muda de proprietário de verdade quando WRAMCNT é escrito; 
 - [x] Corrigir a numeração para que a primeira thread de usuário receba ID 2.
 - [x] Adicionar fixture C para disponibilidade antes/depois e inicialização one-shot.
 - [x] Adicionar `initialize_platinum_os_thread_host` e anexar a etapa à sequência pós-exceção depois de `OSi_InitVramExclusive`.
-- [ ] Implementar `OSThreadInfo` C, medir ABI/layout host e publicar endereço guest válido em `OSSystemWork.threadinfo_mainp`.
-- [ ] Implementar estruturas C `OSThread`/`OSThreadQueue` e vínculo entre `OSThread*` e `OsThreadId`.
+- [x] Implementar os tipos C host-native `OSThread`/`OSThreadQueue`/`OSThreadInfo` e medir ABI/layout no compilador C para host x64.
+- [x] Inicializar os registros estáticos C launcher/idle e `OSi_ThreadInfo` dentro de `OS_InitThread`; limpar os três objetos no reset de máquina.
+- [ ] Reservar `OSThreadInfoWire` em memória guest e publicar seu endereço em `OSSystemWork.threadinfo_mainp`.
+- [ ] Criar registry/lifetime que associe `OSThread*` nativo de usuário a `OsThreadId` e sincronize `OSi_ThreadInfo.current` com o token.
 - [ ] Implementar `OS_CreateThread`/`OS_WakeupThreadDirect` para o único callsite GDS de Platinum usando o run-token cooperativo.
 - [x] Implementar `OS_Sleep` temporizado por ticks DS, devolvendo o run-token durante a espera.
 - [x] Exportar `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler` com validação do binding/token Nitro e fixtures C.
 - [ ] Ligar o idle halt pump ao proprietário da sessão PC interativa antes de iniciar a execução contínua do jogo.
 
-O scheduler host agora exporta também a fatia cooperativa de yield, reagendamento, bloqueio aninhado e sleep temporizado. A ABI completa de threads de usuário e o worker GDS permanecem bloqueados pelo registro host-native de `OSThread*`, criação/wakeup/saída e filas C; ver seção 18.26 de `NATIVE_BOOTSTRAP_AUDIT.md`.
+O scheduler host exporta yield, reagendamento, bloqueio aninhado e sleep temporizado. Em 21/12/2026, a ABI C host-native foi medida e `OS_InitThread` passou a inicializar `OSi_ThreadInfo` com os registros launcher/idle, que também são limpos no reset de máquina. A ABI de threads de usuário e o worker GDS permanecem bloqueados pelo registry/lifetime de `OSThread*`, sincronização do `current`, criação/wakeup/saída e filas C; ver seção 18.43 de `NATIVE_BOOTSTRAP_AUDIT.md`.
 
 A validação do commit de código `7f746ecc70ac` passou nos quatro jobs: Linux (formatação, testes, SaveTable, ABI C/Rust, Clippy e ícone), Windows (os mesmos checks), compilação SDL3/OpenGL e compilação cruzada do runtime/ABI Android ARM64. Execução: https://github.com/CarlosCosta07-s/Arkeon/actions/runs/48145208671. Isso valida o prefixo e os testes automatizados, não o boot de Platinum.
 

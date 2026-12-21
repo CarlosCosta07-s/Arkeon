@@ -142,7 +142,7 @@ A operação host `set_thread_priority` também passou a validar o chamador, atu
 
 O wire guest da revisão Nitro v4 agora usa alinhamento de palavra de 4 bytes. O `CPContext` é representado por pares `u32` para os três valores de 64 bits, mantendo tamanho `0x1C`; `OSContext` mede `0x64`; `OSThread` mede `0xC0`; e `OSThreadInfo` mede `0x10`. Asserções Rust e a fixture C compartilham a verificação dos offsets conhecidos, incluindo `state=0x64`, `link=0x7C`, `joinQueue=0x9C` e `systemErrno=0xBC`.
 
-Esse tipo é exclusivamente o wire de endereços guest de 32 bits. O host PC de 64 bits ainda precisa de um registro C host-native separado, com ponteiros host e tabela lateral para associá-lo à identidade do scheduler. Não passe um `OsThreadWire*` de 32 bits como `OSThread*` host-native.
+Esse tipo é exclusivamente o wire de endereços guest de 32 bits. O shim C host-native separado agora descreve `OSThread`, `OSThreadQueue`, `OSThreadLink`, `OSMutexQueue` e `OSThreadInfo` com ponteiros nativos; a fixture medida no host x64 confirma `OSContext=104`, `OSThread=272` e `OSThreadInfo=32`. Não passe um `OsThreadWire*` de 32 bits como `OSThread*` host-native.
 
 ## Próximo limite real
 
@@ -164,6 +164,14 @@ A fixture C exercita as profundidades `0 → 1 → 2 → 1 → 0` e chama `OS_Re
 
 O wire guest foi corrigido para usar alinhamento de 4 bytes em host x64: `OsCpContextWire=0x1C`, `OsContextWire=0x64`, `OsThreadWire=0xC0` e `OsThreadInfoWire=0x10`. A fixture C e os tipos Rust comparam também os offsets de campos como `state=0x64`, `link=0x7C`, `joinQueue=0x9C` e `systemErrno=0xBC`.
 
-**Separação obrigatória:** `OsThreadWire` guarda endereços guest de 32 bits e serve para validar o mapa DS. Ele não é um `OSThread*` nativo no host x64. O próximo estágio precisa de uma estrutura C host-native com ponteiros host e uma tabela de lifetime/identidade para associá-la ao scheduler Rust. Enquanto isso não existir, não se deve exportar uma implementação superficial de `OS_CreateThread`/`OS_WakeupThreadDirect`.
+**Separação obrigatória:** `OsThreadWire` guarda endereços guest de 32 bits e serve para validar o mapa DS. Ele não é um `OSThread*` nativo no host x64. A estrutura C host-native já existe e sua ABI é medida pelo compilador C; ainda faltam a tabela de lifetime/identidade para `OSThread*` de usuário, a sincronização de `OSi_ThreadInfo.current` com o run-token e as APIs C de criação/wakeup/saída. Não se deve exportar uma implementação superficial de `OS_CreateThread`/`OS_WakeupThreadDirect`.
 
 O `GameRuntime` também instala o binding TLS da identidade que possui o token durante operações C síncronas posteriores a InitSystem. Isso não resolve a execução de `NitroMain`: uma closure longa manteria a memória guest emprestada enquanto o compositor e o worker de frame precisam acessá-la. A futura execução contínua exige fronteiras de acesso protegidas pelo run-token, com snapshots de display publicados quando a thread de jogo cede a execução.
+
+## Incremento de 21/12/2026 — ABI C host-native e OSi_ThreadInfo inicial
+
+Os shims C agora descrevem separadamente o layout host-native do NitroSDK v4: `CPContext`, `OSContext`, `OSThread`, `OSThreadInfo`, `OSThreadQueue`, `OSThreadLink` e `OSMutexQueue`. Uma fixture C compilada pelo mesmo compilador das unidades Platinum mede `sizeof`, `_Alignof` e offsets; em x64, confirma `OSContext=104`, `OSThread=272`, `OSThreadInfo=32` e filas nativas com dois ponteiros. Esses valores não substituem o wire guest de 32 bits, que continua com `OSThread=0xC0` e `OSThreadInfo=0x10`.
+
+`OS_InitThread` agora inicializa também os objetos C estáticos launcher e idle e publica a cabeça/current inicial em `OSi_ThreadInfo`. A launcher tem ID 0/prioridade 16 e a idle ID 1/prioridade 32. O reset de máquina limpa `OSi_ThreadInfo` e ambos os registros C para que a próxima sessão comece do estado de power-on. O teste C/Rust verifica os ponteiros, estados, IDs, prioridades e tamanhos.
+
+**Limite atual:** os objetos C estáticos cobrem apenas o prefixo inicial. Ainda não existe registry dos `OSThread*` de usuário, a atualização de `OSi_ThreadInfo.current` nos handoffs, a publicação guest via `OSSystemWork.threadinfo_mainp`, nem `OS_CreateThread`/`OS_WakeupThreadDirect`/`OS_ExitThread` e filas C. A thread host e sua stack continuam distintas da stack guest; o primeiro boot de Platinum não está concluído.

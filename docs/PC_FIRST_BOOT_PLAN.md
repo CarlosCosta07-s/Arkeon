@@ -1,6 +1,6 @@
 # Plano PC-first: primeiro boot visual de Pokémon Platinum
 
-**Data de revisão:** 20/12/2026  
+**Data de revisão:** 21/12/2026  
 **Alvo imediato:** Windows x64. Linux x64 permanece no escopo PC, mas a primeira validação interativa será Windows. Android não será ampliado enquanto o caminho PC não estiver conectado.
 
 ## Objetivo
@@ -30,9 +30,9 @@ O `OS_Init` original já alcança `initialize_platinum_os_thread_host` e cria as
 
 A ABI host de thread agora contempla `OS_InitThread`, `OS_IsThreadAvailable`, `OS_Sleep`, `OS_YieldThread`, `OS_RescheduleThread`, `OS_DisableScheduler` e `OS_EnableScheduler`. As operações de yield/reagendamento e as alterações de profundidade exigem a identidade vinculada e o token corrente. A fixture C cobre o contador aninhado de disable/enable e a chamada de reagendamento sem thread de prioridade superior pronta.
 
-O layout `OsThreadWire` é somente a representação guest de endereços de 32 bits: `CPContext=0x1C`, `OSContext=0x64`, `OSThread=0xC0` e `OSThreadInfo=0x10`, todos com alinhamento de palavra de 4 bytes. O par C/Rust de teste compara tamanhos, alinhamentos e offsets. Esse wire **não** pode ser passado como `OSThread*` para código C compilado no host x64: ainda falta um registro C host-native com ponteiros host e uma tabela lateral que o associe ao `OsThreadId`.
+O layout `OsThreadWire` é somente a representação guest de endereços de 32 bits: `CPContext=0x1C`, `OSContext=0x64`, `OSThread=0xC0` e `OSThreadInfo=0x10`, todos com alinhamento de palavra de 4 bytes. Separadamente, os shims C host-native medem `OSContext=104`, `OSThread=272` e `OSThreadInfo=32` no ABI de 64 bits, com ponteiros nativos. `OS_InitThread` inicializa os registros C estáticos launcher/idle e `OSi_ThreadInfo`; o reset de máquina limpa esses três objetos. O wire guest **não** pode ser passado como `OSThread*` ao código C host. Ainda faltam a tabela lateral/lifetime dos `OSThread*` de usuário, atualização de `OSi_ThreadInfo.current` durante os handoffs e a publicação de um `OSThreadInfoWire` no endereço guest `OSSystemWork.threadinfo_mainp`.
 
-Continuam bloqueados `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, a ABI de filas/join/destrutores e `OS_SetThreadPriority` por ponteiro. O único callsite de criação identificado na revisão Platinum está no worker de rede GDS; o caminho PC offline não deve ativá-lo. Mesmo com esse incremento, o primeiro boot visual permanece pendente: `NitroMain` ainda não foi chamado pelo runtime interativo, o worker de frame não lê a sessão guest em fatias protegidas pelo token e o compositor/janela ainda não estão conectados ao loop do jogo.
+Continuam bloqueados `OS_CreateThread`, `OS_WakeupThreadDirect`, `OS_ExitThread`, a registry/lifetime C de threads de usuário, filas/join/destrutores e `OS_SetThreadPriority` por ponteiro. O único callsite de criação identificado na revisão Platinum está no worker de rede GDS; o caminho PC offline não deve ativá-lo. Mesmo com esse incremento, o primeiro boot visual permanece pendente: `NitroMain` ainda não foi chamado pelo runtime interativo, o worker de frame não lê a sessão guest em fatias protegidas pelo token e o compositor/janela ainda não estão conectados ao loop do jogo.
 
 ## Incremento verificado em 15/12/2026 — diagnóstico de SaveData
 
