@@ -31,6 +31,16 @@ pub extern "C" fn Arkeon_NNS_G3dEnsureHeapFreeObserver() -> i32 {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn easy3d_texture_and_palette_keys_release_cleanly() {
+        unsafe extern "C" {
+            fn Arkeon_NNS_G3dTextureKeyReleaseProbe() -> i32;
+        }
+        // SAFETY: the C probe uses only a stack-local synthetic TEX0 record.
+        let result = unsafe { Arkeon_NNS_G3dTextureKeyReleaseProbe() };
+        assert_eq!(result, 0, "Easy3D texture-key release probe stage {result}");
+    }
+
+    #[test]
     fn bta_fixed_point_texture_matrix_supports_maya_and_max_modes() {
         unsafe extern "C" {
             fn Arkeon_NNS_G3dMaterialTextureMatrixProbe() -> i32;
