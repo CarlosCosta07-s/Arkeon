@@ -1495,6 +1495,22 @@ impl OsThreadHostRuntime {
         Ok(previous)
     }
 
+    /// Reavalia a prioridade das threads prontas a partir do token corrente.
+    ///
+    /// Corresponde a OS_RescheduleThread: só ocorre preempção quando existe
+    /// uma thread Ready com prioridade numericamente menor que a corrente.
+    pub fn reschedule_current(
+        &self,
+        caller: OsThreadId,
+    ) -> Result<OsThreadId, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let selected = scheduler.reschedule()?;
+        self.shared.changed.notify_all();
+        drop(self.wait_until_current(scheduler, caller)?);
+        Ok(selected)
+    }
+
     /// Altera a prioridade de uma thread registrada a partir da thread que possui o token.
     ///
     /// Se a alteração fizer outra thread preemptar o chamador, a operação
@@ -1879,6 +1895,19 @@ impl OsThreadHostRuntime {
             return Ok(None);
         };
         binding.runtime.yield_current(binding.thread_id).map(Some)
+    }
+
+    /// Reavalia o scheduler a partir da thread Nitro vinculada à thread host atual.
+    pub fn reschedule_bound_current_thread()
+    -> Result<Option<OsThreadId>, OsThreadSchedulerError> {
+        let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        binding
+            .runtime
+            .reschedule_current(binding.thread_id)
+            .map(Some)
     }
 
     /// Desabilita o scheduler na thread Nitro vinculada à thread host atual.
