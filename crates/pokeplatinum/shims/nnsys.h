@@ -449,6 +449,7 @@ void NNS_G3dTexReleaseTexKey(
     NNSG3dTexKey *texture4x4Key
 );
 NNSG3dPlttKey NNS_G3dPlttReleasePlttKey(NNSG3dResTex *texture);
+int Arkeon_NNS_G3dTextureKeyReleaseProbe(void);
 void NNS_G3dAnmObjInit(
     NNSG3dAnmObj *object,
     void *animation,
