@@ -47,6 +47,7 @@ printf '%s\n' \
     '/src/main.c' \
     '/src/gx_layers.c' \
     '/src/bg_window.c' \
+    '/src/graphics.c' \
     '/src/game_start.c' \
     '/src/applications/title_screen.c' \
     '/src/game_opening/ov77_021D25B0.c' \
@@ -281,6 +282,7 @@ for path in \
     src/main.c \
     src/gx_layers.c \
     src/bg_window.c \
+    src/graphics.c \
     src/game_start.c \
     src/applications/title_screen.c \
     res/graphics/title_screen/titledemo.order \
@@ -463,6 +465,9 @@ for path in \
     include/main.h \
     include/system.h \
     include/easy3d.h \
+    include/graphics.h \
+    include/bg_window.h \
+    include/heap.h \
     include/struct_defs/pokemon.h \
     include/struct_defs/seal_case.h \
     include/constants/pokemon.h \
