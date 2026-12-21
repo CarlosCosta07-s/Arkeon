@@ -248,13 +248,8 @@ s32 GX_GetVCount(void);
 
 void G3_ViewPort(int x1, int y1, int x2, int y2);
 
-/* Nitro GX palette/OBJ transfer APIs used by the original graphics loader. */
-void GX_LoadOBJ(const void *source, u32 offset, u32 size);
-void GXS_LoadOBJ(const void *source, u32 offset, u32 size);
-void GX_LoadBGPltt(const void *source, u32 offset, u32 size);
-void GX_LoadOBJPltt(const void *source, u32 offset, u32 size);
-void GXS_LoadBGPltt(const void *source, u32 offset, u32 size);
-void GXS_LoadOBJPltt(const void *source, u32 offset, u32 size);
+/* Extended palette transfer boundaries used by the original graphics loader.
+ * Standard BG/OBJ transfers are inline adapters in gx_load.h. */
 void GX_BeginLoadBGExtPltt(void);
 void GX_EndLoadBGExtPltt(void);
 void GX_BeginLoadOBJExtPltt(void);
