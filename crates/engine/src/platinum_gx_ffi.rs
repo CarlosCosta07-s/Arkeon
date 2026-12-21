@@ -453,8 +453,11 @@ pub extern "C" fn g3x_init_mtx_stack() {
 
         let position_level =
             (status_after_ack & GXSTAT_MATRIX_STACK_POINTER_MASK) >> 8;
-        let projection_level =
-            u32::from(status_after_ack & GXSTAT_PROJECTION_STACK_POINTER != 0);
+        let projection_level = if status_after_ack & GXSTAT_PROJECTION_STACK_POINTER != 0 {
+            1
+        } else {
+            0
+        };
 
         // Texture stack -> identity.
         if !write_gx_indirect_command(session, 0x10, &[3])
