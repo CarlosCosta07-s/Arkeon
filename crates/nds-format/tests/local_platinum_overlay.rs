@@ -17,10 +17,8 @@ fn reads_and_validates_the_real_opening_overlay() {
         env::var_os("ARKEON_PLATINUM_ROM")
             .expect("set ARKEON_PLATINUM_ROM to a local Platinum .nds file"),
     );
-    let mut filesystem = NitroFs::open(
-        File::open(&rom_path).expect("open local Platinum ROM"),
-    )
-    .expect("parse Platinum NitroFS and ARM9 overlay table");
+    let mut filesystem = NitroFs::open(File::open(&rom_path).expect("open local Platinum ROM"))
+        .expect("parse Platinum NitroFS and ARM9 overlay table");
 
     let entry = *filesystem
         .arm9_overlays()
