@@ -18,10 +18,10 @@ pub fn fx_div(numerator: i32, denominator: i32) -> i32 {
     ffi::div(numerator, denominator)
 }
 
-/// Calculates a non-negative 20.12 fixed-point square root.
+/// Calcula a raiz quadrada de um valor fx32 20.12 não negativo.
 ///
-/// Values less than or equal to zero return zero. The rounding matches the
-/// Nintendo DS NitroSDK coprocessor result, using an integer host implementation.
+/// Valores menores ou iguais a zero retornam zero. O arredondamento corresponde
+/// ao resultado do coprocessador NitroSDK, usando uma implementação inteira no host.
 #[must_use]
 pub fn fx_sqrt(value: i32) -> i32 {
     ffi::sqrt(value)
