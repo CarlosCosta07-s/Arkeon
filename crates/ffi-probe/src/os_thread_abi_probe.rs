@@ -101,9 +101,12 @@ mod tests {
             offset_of!(OsThreadInfoWire, switch_callback),
         ];
         assert_eq!(ffi::wire_layout(), rust);
-        assert_eq!(size_of::<OsContextWire>(), 104);
-        assert_eq!(size_of::<OsThreadWire>(), 200);
+        assert_eq!(size_of::<OsContextWire>(), 100);
+        assert_eq!(align_of::<OsContextWire>(), 4);
+        assert_eq!(size_of::<OsThreadWire>(), 192);
+        assert_eq!(align_of::<OsThreadWire>(), 4);
         assert_eq!(size_of::<OsThreadInfoWire>(), 16);
+        assert_eq!(align_of::<OsThreadInfoWire>(), 4);
     }
 
     #[test]
