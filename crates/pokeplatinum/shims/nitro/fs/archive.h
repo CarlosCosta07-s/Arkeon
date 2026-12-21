@@ -49,8 +49,8 @@ struct FSArchive {
     } name;
     u32 next;
     u32 prev;
-    OSThreadQueue sync_q;
-    OSThreadQueue stat_q;
+    FSOSThreadQueueWire sync_q;
+    FSOSThreadQueueWire stat_q;
     u32 flag;
     FSFileLink list;
     u32 base;
