@@ -625,7 +625,7 @@ pub extern "C" fn g3x_set_fog(enable: i32, fog_mode: i32, fog_slope: i32, fog_of
 /// Configura a cor de fundo, alpha, profundidade e ID usados pelo clear 3D.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3X_SetClearColor")]
-pub extern "C" fn g3x_set_clear_color(rgb: u32, alpha: i32, depth: i32, polygon_id: i32, fog: i32) {
+pub extern "C" fn g3x_set_clear_color(rgb: u16, alpha: i32, depth: i32, polygon_id: i32, fog: i32) {
     if rgb > 0x7FFF
         || !(0..=31).contains(&alpha)
         || !(0..=0x7FFF).contains(&depth)
@@ -634,8 +634,10 @@ pub extern "C" fn g3x_set_clear_color(rgb: u32, alpha: i32, depth: i32, polygon_
         record_failure();
         return;
     }
-    let clear_color =
-        rgb | (u32::from(fog != 0) << 15) | ((alpha as u32) << 16) | ((polygon_id as u32) << 24);
+    let clear_color = u32::from(rgb)
+        | (u32::from(fog != 0) << 15)
+        | ((alpha as u32) << 16)
+        | ((polygon_id as u32) << 24);
     let result = with_active_session_mut(|session| {
         write_u32(session, CLEAR_COLOR, clear_color)
             && write_u16(session, CLEAR_DEPTH, depth as u16)
@@ -648,12 +650,12 @@ pub extern "C" fn g3x_set_clear_color(rgb: u32, alpha: i32, depth: i32, polygon_
 /// Configura a cor e a opacidade global do fog.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3X_SetFogColor")]
-pub extern "C" fn g3x_set_fog_color(rgb: u32, alpha: i32) {
+pub extern "C" fn g3x_set_fog_color(rgb: u16, alpha: i32) {
     if rgb > 0x7FFF || !(0..=31).contains(&alpha) {
         record_failure();
         return;
     }
-    let packed = rgb | ((alpha as u32) << 16);
+    let packed = u32::from(rgb) | ((alpha as u32) << 16);
     if !with_active_session_mut(|session| write_u32(session, FOG_COLOR, packed)).unwrap_or(false) {
         record_failure();
     }
