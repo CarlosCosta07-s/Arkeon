@@ -535,6 +535,7 @@ BOOL NNS_G3dBindMdlSet(const NNSG3dResMdlSet *modelSet, const NNSG3dResTex *text
 void NNS_G3dDraw(NNSG3dRenderObj *renderObject);
 void NNS_G3dDraw1Mat1Shp(NNSG3dResMdl *model, u32 materialIndex, u32 shapeIndex, BOOL sendMaterial);
 int Arkeon_NNS_G3dMaterialTextureMatrixProbe(void);
+int Arkeon_NNS_G3dBtaMaterialSampleProbe(void);
 void NNSi_G3dModifyMatFlag(NNSG3dResMdl *model, BOOL isOn, u32 flag);
 void NNSi_G3dModifyPolygonAttrMask(NNSG3dResMdl *model, BOOL isOn, u32 mask);
 void NNS_G3dMdlUseGlbDiff(NNSG3dResMdl *model);
