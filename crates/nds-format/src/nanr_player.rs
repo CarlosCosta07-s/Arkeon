@@ -734,7 +734,7 @@ mod tests {
     fn sample_nmcr_with_one_property() -> Vec<u8> {
         let file_header_size = 0x10_usize;
         let section_header_size = 0x08_usize;
-        let bank_header_size = 0x18_usize;
+        let bank_header_size = 0x14_usize;
         let multi_cell_table_offset = bank_header_size;
         let properties_offset = multi_cell_table_offset + 0x08;
         let bank_size = properties_offset + 0x08;
