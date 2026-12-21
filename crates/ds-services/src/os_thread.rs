@@ -1443,6 +1443,26 @@ impl OsThreadHostRuntime {
         scheduler.create_thread(priority)
     }
 
+    /// Altera a prioridade de uma thread registrada a partir da thread que possui o token.
+    ///
+    /// Se a alteração fizer outra thread preemptar o chamador, a operação
+    /// aguarda a devolução do token, como uma chamada Nitro síncrona. O alvo
+    /// precisa existir no scheduler desta sessão; a thread idle continua
+    /// protegida pelo estado interno do scheduler.
+    pub fn set_thread_priority(
+        &self,
+        caller: OsThreadId,
+        target: OsThreadId,
+        priority: OsThreadPriority,
+    ) -> Result<bool, OsThreadSchedulerError> {
+        let mut scheduler = self.lock_scheduler();
+        Self::require_current(&scheduler, caller)?;
+        let changed = scheduler.set_priority(target, priority)?;
+        self.shared.changed.notify_all();
+        drop(self.wait_until_current(scheduler, caller)?);
+        Ok(changed)
+    }
+
     /// Cria e hospeda uma função de thread de usuário no scheduler Nitro.
     ///
     /// A thread nasce em Sleeping e só começa após `wake`. O parâmetro de fila
@@ -2545,6 +2565,31 @@ mod tests {
             runtime.thread(worker).unwrap().state,
             OsThreadState::Terminated
         );
+    }
+
+    #[test]
+    fn host_runtime_changes_sleeping_thread_priority_without_changing_token_owner() {
+        let runtime = super::OsThreadHostRuntime::new().unwrap();
+        let (launcher, idle) = runtime.system_threads().unwrap();
+        let worker = runtime
+            .create_thread(launcher, OsThreadPriority::new(20).unwrap())
+            .unwrap();
+
+        assert_eq!(
+            runtime.set_thread_priority(launcher, worker, OsThreadPriority::new(5).unwrap()),
+            Ok(true)
+        );
+        let snapshot = runtime.thread(worker).unwrap();
+        assert_eq!(snapshot.priority, OsThreadPriority::new(5).unwrap());
+        assert_eq!(snapshot.state, OsThreadState::Sleeping);
+        assert_eq!(runtime.current_thread(), Some(launcher));
+
+        assert_eq!(
+            runtime.set_thread_priority(launcher, idle, OsThreadPriority::new(8).unwrap()),
+            Ok(false),
+            "a prioridade Nitro da thread idle não pode ser alterada"
+        );
+        assert_eq!(runtime.current_thread(), Some(launcher));
     }
 
     #[test]
