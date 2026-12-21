@@ -47,11 +47,12 @@ typedef struct {
     u32 next;
 } FSFileLink;
 
-/* SDK_THREAD_INFINITY profile uses one queue containing two guest tokens. */
+/* FSFile's guest wire queue contains two 32-bit address tokens. It is
+ * deliberately distinct from the native-pointer OSThreadQueue in thread.h. */
 typedef struct {
     u32 head;
     u32 tail;
-} OSThreadQueue;
+} FSOSThreadQueueWire;
 
 typedef struct {
     u32 arc;
@@ -149,7 +150,7 @@ typedef struct FSFile {
     u32 stat;
     FSCommandType command;
     FSResult error;
-    OSThreadQueue queue[1];
+    FSOSThreadQueueWire queue[1];
     FSFileProperties prop;
     FSFileArguments arg;
 } FSFile;
