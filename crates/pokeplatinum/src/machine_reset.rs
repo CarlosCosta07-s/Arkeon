@@ -84,6 +84,8 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // char_transfer.c / pltt_transfer.c originais: ponteiros dos
     // gerenciadores, inicialmente NULL (BSS).
     ("sTaskManager", UnitGlobalReset::ClearedByMachineReset),
+    // Views host de NCGR/NCLR; são liberadas com Heap_Free e no reset de máquina.
+    ("sResourceViews", UnitGlobalReset::ClearedByMachineReset),
     // NNS g2d host (nns_g2d_host.c): contador de recusas, sombras de OAM e o
     // gerenciador de estados de transferência de células, todos BSS no DS.
     ("sOamManager", UnitGlobalReset::ClearedByMachineReset),
@@ -477,6 +479,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_ResetGameOverlayUnitGlobals();
     fn Arkeon_NNS_G3dResetProbeCaptureState();
     fn Arkeon_NNS_G3dModelReset();
+    fn Arkeon_NNS_G2dReset();
     fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
     fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
@@ -514,6 +517,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_Pokeplatinum_ResetOsThreadHostState();
         Arkeon_NNS_G3dResetProbeCaptureState();
         Arkeon_NNS_G3dModelReset();
+        Arkeon_NNS_G2dReset();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
