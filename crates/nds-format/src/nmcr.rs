@@ -262,7 +262,7 @@ pub struct NmcrFile<'a> {
     container: NitroResourceFile<'a>,
     multi_cells: Vec<NmcrMultiCell>,
     unknown_header_fields: [u16; 1],
-    unknown_offsets: [u32; 2],
+    unknown_header_words: [u32; 3],
 }
 
 impl<'a> NmcrFile<'a> {
@@ -290,8 +290,11 @@ impl<'a> NmcrFile<'a> {
         let unknown_header = read_u16_le(payload, 2);
         let multi_cell_table_offset = read_u32_le(payload, 4);
         let properties_offset = read_u32_le(payload, 8);
-        let unknown_offsets = [read_u32_le(payload, 12), read_u32_le(payload, 16)];
-        let trailing_header_word = read_u32_le(payload, 20);
+        let unknown_header_words = [
+            read_u32_le(payload, 12),
+            read_u32_le(payload, 16),
+            read_u32_le(payload, 20),
+        ];
 
         let table_start = usize::try_from(multi_cell_table_offset).unwrap_or(usize::MAX);
         if table_start < MULTI_CELL_BANK_HEADER_SIZE || table_start > payload.len() {
@@ -465,12 +468,11 @@ impl<'a> NmcrFile<'a> {
         }
 
         // Campos ainda desconhecidos são preservados como dados brutos.
-        let _ = trailing_header_word;
         Ok(Self {
             container,
             multi_cells,
             unknown_header_fields: [unknown_header],
-            unknown_offsets,
+            unknown_header_words,
         })
     }
 
@@ -508,10 +510,10 @@ impl<'a> NmcrFile<'a> {
         self.unknown_header_fields
     }
 
-    /// Offsets desconhecidos do cabeçalho MCBK, preservados sem interpretação.
+    /// Words desconhecidos do cabeçalho MCBK, preservados sem interpretação.
     #[must_use]
-    pub const fn unknown_offsets(&self) -> [u32; 2] {
-        self.unknown_offsets
+    pub const fn unknown_header_words(&self) -> [u32; 3] {
+        self.unknown_header_words
     }
 }
 
@@ -657,10 +659,9 @@ mod tests {
     #[test]
     fn rejects_property_records_truncated_by_section_end() {
         let mut bytes = sample_nmcr(&[(0, 0, 0, 0x20, 0)]);
-        let bank = FILE_HEADER_SIZE + SECTION_HEADER_SIZE;
-        write_u32(&mut bytes, bank + 8, 0x20);
-        let declared_file_size = bytes.len() as u32;
-        write_u32(&mut bytes, 8, declared_file_size);
+        let record = FILE_HEADER_SIZE + SECTION_HEADER_SIZE + BANK_HEADER_SIZE;
+        write_u16(&mut bytes, record, 2);
+        write_u16(&mut bytes, record + 2, 2);
         assert!(matches!(
             NmcrFile::parse(&bytes),
             Err(NmcrError::PropertyOffsetBeforeDataArea { .. })
