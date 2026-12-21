@@ -1,3 +1,5 @@
+//! Teste de fumaça opcional do overlay de abertura contra uma ROM Platinum local.
+
 use std::env;
 use std::fs::File;
 use std::path::PathBuf;
