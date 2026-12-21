@@ -7621,6 +7621,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/nns_gfd_vram_transfer.c");
     println!("cargo:rerun-if-changed=src/vram_transfer_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_g2d_host.c");
+    println!("cargo:rerun-if-changed=src/nns_g2d_resource.c");
     println!("cargo:rerun-if-changed=src/render_view_upstream.c");
     println!("cargo:rerun-if-changed=src/render_oam_upstream.c");
     println!("cargo:rerun-if-changed=src/char_transfer_upstream.c");
@@ -8142,6 +8143,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // Original Platinum char/palette/cell transfer managers, built on the
         // host NNS G2D implementation, plus render_view.c and render_oam.c.
         .file("src/nns_g2d_host.c")
+        .file("src/nns_g2d_resource.c")
         .file("src/render_view_upstream.c")
         .file("src/render_oam_upstream.c")
         .file("src/char_transfer_upstream.c")
