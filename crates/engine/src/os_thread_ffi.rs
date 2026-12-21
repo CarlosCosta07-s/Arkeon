@@ -216,7 +216,7 @@ mod tests {
             .spawn_user_task(
                 launcher,
                 wait_queue,
-                OsThreadPriority::new(8).expect("prioridade válida"),
+                OsThreadPriority::LAUNCHER,
                 move || {
                     // A thread de usuário devolve o token ao launcher e só
                     // continua depois que o launcher cede o token novamente.
@@ -232,6 +232,11 @@ mod tests {
         assert!(worker.wake(launcher).expect("acordar worker"));
         assert!(!worker.is_finished(), "worker deve aguardar a retomada");
 
+        os_yield_thread();
+        assert!(
+            !worker.is_finished(),
+            "o worker deve ter cedido o token e aguardado sua retomada"
+        );
         os_yield_thread();
 
         worker.join().expect("recolher worker encerrado");
