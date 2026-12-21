@@ -68,6 +68,14 @@ pub fn mtx_rot_z33(sin_value: i32, cos_value: i32) -> MtxFx33 {
     matrix
 }
 
+/// Constrói a matriz 3×3 combinando rotações nos eixos X, Y e Z, nessa ordem.
+#[must_use]
+pub fn mtx_rot33_vec(angles: VecFx32) -> MtxFx33 {
+    let mut matrix = MtxFx33 { elements: [0; 9] };
+    ffi::rot33_vec(&mut matrix, &angles);
+    matrix
+}
+
 /// Constrói uma matriz afim 4x3 de rotação ao redor do eixo Y.
 #[must_use]
 pub fn mtx_rot_y43(sin_value: i32, cos_value: i32) -> MtxFx43 {
@@ -134,13 +142,14 @@ pub fn mtx_copy44_to43(source: &MtxFx44) -> MtxFx43 {
 
 #[allow(unsafe_code)]
 mod ffi {
-    use super::{MtxFx22, MtxFx33, MtxFx43, MtxFx44};
+    use super::{MtxFx22, MtxFx33, MtxFx43, MtxFx44, VecFx32};
 
     unsafe extern "C" {
         fn MTX_Rot22_(destination: *mut MtxFx22, sin_value: i32, cos_value: i32);
         fn MTX_RotX33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
         fn MTX_RotY33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
         fn MTX_RotZ33_(destination: *mut MtxFx33, sin_value: i32, cos_value: i32);
+        fn MTX_Rot33Vec(destination: *mut MtxFx33, angles: *mut VecFx32);
         fn MTX_RotY43_(destination: *mut MtxFx43, sin_value: i32, cos_value: i32);
         fn MTX_Scale43_(destination: *mut MtxFx43, x: i32, y: i32, z: i32);
         fn MTX_Identity22_(destination: *mut MtxFx22);
@@ -201,6 +210,11 @@ mod ffi {
         unsafe { MTX_RotZ33_(destination, sin_value, cos_value) }
     }
 
+    pub(super) fn rot33_vec(destination: &mut MtxFx33, angles: &VecFx32) {
+        // SAFETY: ambos os tipos têm layout repr(C) e a função não retém os ponteiros.
+        unsafe { MTX_Rot33Vec(destination, angles as *const VecFx32 as *mut VecFx32) }
+    }
+
     pub(super) fn rot_y43(destination: &mut MtxFx43, sin_value: i32, cos_value: i32) {
         // SAFETY: destination possui layout repr(C) com doze fx32 contíguos.
         unsafe { MTX_RotY43_(destination, sin_value, cos_value) }
@@ -216,8 +230,48 @@ mod ffi {
 mod tests {
     use super::{
         MtxFx44, mtx_copy44_to43, mtx_identity22, mtx_identity33, mtx_identity43, mtx_identity44,
-        mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33, mtx_rot22, mtx_scale43,
+        mtx_rot33_vec, mtx_rot_x33, mtx_rot_x43, mtx_rot_y33, mtx_rot_y43, mtx_rot_z33,
+        mtx_rot22, mtx_scale43,
     };
+    use crate::{VecFx32, fx_cos_idx, fx_mul, fx_sin_idx};
+
+    fn multiply(left: super::MtxFx33, right: super::MtxFx33) -> super::MtxFx33 {
+        let mut elements = [0_i32; 9];
+        for row in 0..3 {
+            for column in 0..3 {
+                let p0 = fx_mul(left.elements[row * 3], right.elements[column]);
+                let p1 = fx_mul(left.elements[row * 3 + 1], right.elements[3 + column]);
+                let p2 = fx_mul(left.elements[row * 3 + 2], right.elements[6 + column]);
+                elements[row * 3 + column] = p0.wrapping_add(p1).wrapping_add(p2);
+            }
+        }
+        super::MtxFx33 { elements }
+    }
+
+    #[test]
+    fn rotation_vector_composes_x_then_y_then_z() {
+        assert_eq!(mtx_rot33_vec(VecFx32::default()), mtx_identity33());
+
+        let angles = VecFx32 {
+            x: 0x2000,
+            y: 0x4000,
+            z: 0x6000,
+        };
+        let x = mtx_rot_x33(
+            i32::from(fx_sin_idx(angles.x as u16)),
+            i32::from(fx_cos_idx(angles.x as u16)),
+        );
+        let y = mtx_rot_y33(
+            i32::from(fx_sin_idx(angles.y as u16)),
+            i32::from(fx_cos_idx(angles.y as u16)),
+        );
+        let z = mtx_rot_z33(
+            i32::from(fx_sin_idx(angles.z as u16)),
+            i32::from(fx_cos_idx(angles.z as u16)),
+        );
+
+        assert_eq!(mtx_rot33_vec(angles), multiply(multiply(x, y), z));
+    }
 
     const ONE: i32 = 0x1000;
 
