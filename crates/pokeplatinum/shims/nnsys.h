@@ -669,6 +669,7 @@ BOOL NNS_G2dGetUnpackedCharacterData(void *resource, NNSG2dCharacterData **outpu
 BOOL NNS_G2dGetUnpackedScreenData(void *resource, NNSG2dScreenData **output);
 BOOL NNS_G2dGetUnpackedPaletteData(void *resource, NNSG2dPaletteData **output);
 void Arkeon_NNS_G2dResourceFreed(void *memory);
+void Arkeon_NNS_G2dResourceReset(void);
 int Arkeon_NNS_G2dUnpackedResourceProbe(void);
 
 void NNS_G2dInitImageProxy(NNSG2dImageProxy *proxy);
