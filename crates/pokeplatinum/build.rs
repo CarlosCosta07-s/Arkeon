@@ -6797,6 +6797,43 @@ fn audit_game_opening_link_closure(out_dir: &Path) {
     }
 }
 
+fn write_easy3d_host_source(
+    upstream_source_dir: &Path,
+    out_dir: &Path,
+) -> Result<PathBuf, String> {
+    let source_path = upstream_source_dir.join("easy3d.c");
+    let source = fs::read_to_string(&source_path).map_err(|error| {
+        format!("easy3d.c upstream não pôde ser lido em {}: {error}", source_path.display())
+    })?;
+    if source.len() > 1024 * 1024 {
+        return Err("easy3d.c upstream excede o limite de preparação host".to_owned());
+    }
+
+    // The decompilation preserves an intentionally ignored bind result in a
+    // named local. Mark that value explicitly unused rather than weakening
+    // -Werror for the entire Platinum translation unit.
+    const BIND_RESULT: &str = "BOOL v1 = NNS_G3dBindMdlSet(modelSet, texture);";
+    if source.matches(BIND_RESULT).count() != 1 {
+        return Err(
+            "easy3d.c mudou a declaração do resultado de NNS_G3dBindMdlSet; revisar adaptação host"
+                .to_owned(),
+        );
+    }
+    let host_source = source.replacen(
+        BIND_RESULT,
+        "BOOL v1 = NNS_G3dBindMdlSet(modelSet, texture);\n        (void)v1;",
+        1,
+    );
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    let output_path = out_dir.join("easy3d_host.c");
+    fs::write(&output_path, host_source).map_err(|error| {
+        format!("cópia host de easy3d.c não pôde ser gerada: {error}")
+    })?;
+    Ok(output_path)
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -7038,6 +7075,10 @@ fn main() {
     let vars_flags_header_path = upstream_include_dir.join("vars_flags.h");
     let out_dir =
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR deve estar definido pelo Cargo"));
+
+    let _easy3d_host_source =
+        write_easy3d_host_source(&upstream_source_dir, &out_dir)
+            .unwrap_or_else(|error| panic!("adaptação host Easy3D falhou: {error}"));
 
     write_platinum_overlay_id_header(&catalog_path, &out_dir).unwrap_or_else(|error| {
         panic!("IDs FSOverlayID de Platinum não puderam ser gerados: {error}")
