@@ -14,6 +14,7 @@ mod message_bank;
 mod module_params;
 mod nanr;
 mod nanr_player;
+mod nmcr;
 mod narc;
 mod ncer;
 mod ncgr;
@@ -79,6 +80,7 @@ pub use nanr_player::{
     NanrCellFrame, NanrCellResolveError, NanrPlaybackDirection, NanrPlaybackPosition, NanrPlayer,
     NanrPlayerError,
 };
+pub use nmcr::{NmcrError, NmcrFile, NmcrFrameMode, NmcrMultiCell, NmcrMultiCellProperty};
 pub use narc::{NarcArchive, NarcError, NarcPackError};
 pub use ncer::{
     NcerCell, NcerCellBounds, NcerError, NcerFile, NcerObjectAttribute, NcerObjectDimensions,
