@@ -137,3 +137,19 @@ O parser comum limita o contêiner a 64 MiB e 64 blocos, valida byte order, tama
 As views host de NCGR/NCLR são associadas ao endereço do buffer original. O observador compartilhado de `Heap_Free` chama a limpeza G3D e G2D antes de liberar o recurso; o reset completo da máquina também descarta todas as views temporárias. O teste C/Rust usa NCGR, NSCR e NCLR sintéticos, valida campos/pointers e verifica rejeição de blocos truncados.
 
 Limites: ainda não conectei `graphics.c` original a essas funções; não há expansão LZ dentro desses quatro acessos, PMCP/NCLR palette remapping, paletas OBJ estendidas nem execução de cena. O carregamento de NARC e a descompressão permanecem responsabilidade do caminho de archive/graphics acima destes parsers.
+
+
+## 16. Loader upstream de gráficos no host
+
+O arquivo original `src/graphics.c` de `pret/pokeplatinum` agora é incluído no archive C de Platinum por `graphics_upstream.c`; o build gera `graphics_host.c` a partir da revisão upstream fixada, sem modificar a cópia descompilada.
+
+A adaptação host é limitada a correções necessárias para a ABI de 64 bits e para entradas não suportadas:
+
+- O offset de paleta em `Graphics_LoadPaletteWithSrcOffset` usa `uintptr_t`, valida `srcOffset` e `size` contra `palette->szByte` antes de deslocar o ponteiro.
+- Índices de `PaletteLoadLocation`, `DSScreen` e `ImageMappingLayout` são validados antes de acessar tabelas de função.
+- `LoadImageMappingAndSetVramMode` só aceita os destinos OBJ 2D principal e secundário. Tipos 3D, combinados e sentinela são recusados, sem dispatch para uma função de upload não correspondente.
+- Os três caminhos LZ8 liberam o buffer comprimido mesmo quando a reserva do destino falha.
+
+O carregador agora compila como unidade host junto das views NCGR/NSCR/NCLR descritas na seção anterior. Os caminhos básicos de tiles, tilemap e paleta podem usar as APIs NNS G2D implementadas; a inclusão no archive não significa que a tela de abertura já esteja ligada ao loop jogável.
+
+Ainda pendem os contratos `NNS_G2dGetUnpackedCellBank`, `NNS_G2dGetUnpackedAnimBank`, `NNS_G2dGetUnpackedPaletteCompressInfo` e `NNS_G2dLoadPaletteEx`, assim como providers de VRAM estendida. Esses caminhos não devem ser chamados até a implementação real e os testes de ABI correspondentes.
