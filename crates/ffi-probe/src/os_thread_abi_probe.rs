@@ -144,6 +144,7 @@ mod tests {
 
     #[test]
     fn c_reschedule_preempts_to_a_ready_higher_priority_nitro_thread() {
+        use arkeon_ds_services::os_thread::OsThreadHostRuntime;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -162,9 +163,7 @@ mod tests {
                 OsThreadPriority::new(0).unwrap(),
                 move || {
                     assert_eq!(
-                        arkeon_ds_services::os_thread::OsThreadHostRuntime::sleep_bound_current_thread_if(
-                            || true
-                        ),
+                        OsThreadHostRuntime::sleep_bound_current_thread_if(|| true),
                         Ok(Some(true))
                     );
                     worker_flag.store(true, Ordering::Release);
