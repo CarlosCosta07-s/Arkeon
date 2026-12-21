@@ -2412,6 +2412,51 @@ void NNS_G3dPlttSetPlttKey(NNSG3dResTex *texture, NNSGfdPlttKey paletteKey)
 }
 
 /*
+ * Return the allocator-owned keys embedded in TEX0 and clear their live state.
+ * Easy3DModel_Release owns the corresponding GFD free calls; the resource
+ * adapter only detaches the keys and resets Nitro's loaded flags.
+ */
+void NNS_G3dTexReleaseTexKey(
+    NNSG3dResTex *texture,
+    NNSG3dTexKey *textureKey,
+    NNSG3dTexKey *texture4x4Key)
+{
+    if (textureKey != NULL) {
+        *textureKey = 0u;
+    }
+    if (texture4x4Key != NULL) {
+        *texture4x4Key = 0u;
+    }
+    if (texture == NULL) {
+        return;
+    }
+
+    if (textureKey != NULL) {
+        *textureKey = texture->texInfo.vramKey;
+    }
+    if (texture4x4Key != NULL) {
+        *texture4x4Key = texture->tex4x4Info.vramKey;
+    }
+    texture->texInfo.vramKey = 0u;
+    texture->tex4x4Info.vramKey = 0u;
+    texture->texInfo.flag = (u16)(texture->texInfo.flag & ~1u);
+    texture->tex4x4Info.flag = (u16)(texture->tex4x4Info.flag & ~1u);
+}
+
+NNSG3dPlttKey NNS_G3dPlttReleasePlttKey(NNSG3dResTex *texture)
+{
+    NNSG3dPlttKey key;
+    if (texture == NULL) {
+        return 0u;
+    }
+    key = texture->plttInfo.vramKey;
+    texture->plttInfo.vramKey = 0u;
+    texture->plttInfo.flag = (u16)(texture->plttInfo.flag & ~1u);
+    return key;
+}
+
+
+/*
  * Host-side validation keeps the original Nitro offsets and flags, but refuses
  * malformed TEX0 spans and VRAM destinations that are not fully mapped in the
  * active ARM9 session. The upload itself stays synchronous like the DS API.
