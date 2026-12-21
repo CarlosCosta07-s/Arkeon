@@ -1888,8 +1888,7 @@ impl OsThreadHostRuntime {
     }
 
     /// Desabilita o scheduler na thread Nitro vinculada à thread host atual.
-    pub fn disable_bound_current_scheduler()
-    -> Result<Option<u32>, OsThreadSchedulerError> {
+    pub fn disable_bound_current_scheduler() -> Result<Option<u32>, OsThreadSchedulerError> {
         let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
         let Some(binding) = binding else {
             return Ok(None);
@@ -1898,8 +1897,7 @@ impl OsThreadHostRuntime {
     }
 
     /// Reabilita o scheduler na thread vinculada e aguarda se houver preempção.
-    pub fn enable_bound_current_scheduler()
-    -> Result<Option<u32>, OsThreadSchedulerError> {
+    pub fn enable_bound_current_scheduler() -> Result<Option<u32>, OsThreadSchedulerError> {
         let binding = ACTIVE_OS_THREAD_BINDING.with(|slot| slot.borrow().clone());
         let Some(binding) = binding else {
             return Ok(None);
