@@ -19,8 +19,10 @@
  */
 
 #include <stdint.h>
+#include <string.h>
 
 #include "arkeon_mtx.h"
+#include "arkeon_fx_arith.h"
 
 #define FX32_ONE 0x1000u
 
@@ -77,6 +79,37 @@ void MTX_RotZ33_(MtxFx33 *destination, int32_t sin_value, int32_t cos_value)
     matrix[6] = 0;
     matrix[7] = 0;
     matrix[8] = FX32_ONE;
+}
+
+/*
+ * NitroSDK-compatible 3x3 fixed-point matrix concatenation. The operation
+ * computes left * right, uses the SDK 20.12 multiply rounding per product,
+ * wraps additions to the low 32 bits, and is safe when result aliases either
+ * input matrix.
+ */
+void MTX_Concat33_(const MtxFx33 *left, const MtxFx33 *right, MtxFx33 *result)
+{
+    const uint32_t *a;
+    const uint32_t *b;
+    uint32_t output[9];
+    uint32_t row;
+    uint32_t column;
+
+    if (left == NULL || right == NULL || result == NULL) {
+        return;
+    }
+    a = (const uint32_t *)left->elements;
+    b = (const uint32_t *)right->elements;
+
+    for (row = 0; row < 3u; row++) {
+        for (column = 0; column < 3u; column++) {
+            const int32_t p0 = FX_MulFunc((int32_t)a[row * 3u], (int32_t)b[column]);
+            const int32_t p1 = FX_MulFunc((int32_t)a[row * 3u + 1u], (int32_t)b[3u + column]);
+            const int32_t p2 = FX_MulFunc((int32_t)a[row * 3u + 2u], (int32_t)b[6u + column]);
+            output[row * 3u + column] = (uint32_t)p0 + (uint32_t)p1 + (uint32_t)p2;
+        }
+    }
+    memcpy(result->elements, output, sizeof(output));
 }
 
 void MTX_RotY43_(MtxFx43 *destination, int32_t sin_value, int32_t cos_value)
