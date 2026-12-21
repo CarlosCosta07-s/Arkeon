@@ -25,17 +25,18 @@ pub const NITRO_OS_THREAD_STATE_TERMINATED: i32 = 2;
 
 /// NitroSDK ARM9 coprocessor-register context (CPContext).
 ///
-/// The 64-bit members require 8-byte AAPCS alignment. This is a guest wire
-/// structure: no host pointers or Rust references are stored here.
+/// O objeto do SDK ocupa exatamente 0x1C bytes e tem alinhamento de palavra
+/// ARM9. Os registradores de 64 bits são armazenados em pares de u32 para não
+/// deixar o alinhamento de u64 do host x64 deslocar o início do OSThread.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[repr(C, align(8))]
+#[repr(C)]
 pub struct OsCpContextWire {
-    /// Saved divider numerator.
-    pub div_numer: u64,
-    /// Saved divider denominator.
-    pub div_denom: u64,
-    /// Saved square-root operand.
-    pub sqrt: u64,
+    /// Low/high words of the saved divider numerator (little-endian).
+    pub div_numer: [u32; 2],
+    /// Low/high words of the saved divider denominator (little-endian).
+    pub div_denom: [u32; 2],
+    /// Low/high words of the saved square-root operand/result (little-endian).
+    pub sqrt: [u32; 2],
     /// Saved divider mode.
     pub div_mode: u16,
     /// Saved square-root mode.
@@ -44,7 +45,7 @@ pub struct OsCpContextWire {
 
 /// NitroSDK ARM9 CPU context (OSContext), including CP unit state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[repr(C, align(8))]
+#[repr(C)]
 pub struct OsContextWire {
     /// CPSR value.
     pub cpsr: u32,
@@ -158,6 +159,22 @@ pub struct OsThreadInfoWire {
     /// Guest address of the thread-switch callback.
     pub switch_callback: u32,
 }
+
+// The DS guest ABI must remain identical on LP64 hosts. In particular,
+// CPContext is 0x1C bytes and OSThread.state begins at 0x64, not 0x68.
+const _: () = {
+    assert!(core::mem::size_of::<OsCpContextWire>() == 0x1C);
+    assert!(core::mem::size_of::<OsContextWire>() == 0x64);
+    assert!(core::mem::offset_of!(OsThreadWire, state) == 0x64);
+    assert!(core::mem::offset_of!(OsThreadWire, next) == 0x68);
+    assert!(core::mem::offset_of!(OsThreadWire, id) == 0x6C);
+    assert!(core::mem::offset_of!(OsThreadWire, priority) == 0x70);
+    assert!(core::mem::offset_of!(OsThreadWire, link) == 0x7C);
+    assert!(core::mem::offset_of!(OsThreadWire, join_queue) == 0x9C);
+    assert!(core::mem::offset_of!(OsThreadWire, system_errno) == 0xBC);
+    assert!(core::mem::size_of::<OsThreadWire>() == 0xC0);
+    assert!(core::mem::size_of::<OsThreadInfoWire>() == 0x10);
+};
 /// Identidade monotônica de uma thread do jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OsThreadId(u64);
