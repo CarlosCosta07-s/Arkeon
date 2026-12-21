@@ -41,8 +41,8 @@ pub enum NcerObjRenderError {
     Obj(ObjError),
     /// O frame NANR não pôde ser resolvido para uma célula NCER.
     NanrCellResolve(NanrCellResolveError),
-    /// A transformação afim da propriedade NANR ainda não foi aplicada pelo renderer.
-    UnsupportedAffineAnimationTransform,
+    /// Uma escala NANR nula não possui transformação inversa.
+    ZeroAffineScale,
     /// O tamanho do buffer calculado para uma translação excede o limite host.
     OutputSizeOverflow,
     /// Os buffers produzidos pelo rasterizador não correspondem às dimensões solicitadas.
@@ -79,8 +79,8 @@ impl Display for NcerObjRenderError {
             Self::NanrCellResolve(error) => {
                 write!(formatter, "falha ao resolver o frame NANR: {error}")
             }
-            Self::UnsupportedAffineAnimationTransform => formatter.write_str(
-                "a transformação afim NANR ainda não é suportada pelo renderer de células",
+            Self::ZeroAffineScale => formatter.write_str(
+                "a transformação afim NANR possui escala horizontal ou vertical nula",
             ),
             Self::OutputSizeOverflow => {
                 formatter.write_str("tamanho do frame animado excede o limite host")
@@ -244,10 +244,107 @@ pub fn render_nanr_cell_frame(
             translate_y,
             ..
         } => translate_obj_render_result(frame, width, height, translate_x, translate_y),
-        NanrFrameProperty::Affine { .. } => {
-            Err(NcerObjRenderError::UnsupportedAffineAnimationTransform)
+        NanrFrameProperty::Affine {
+            rotation,
+            scale_x,
+            scale_y,
+            translate_x,
+            translate_y,
+            ..
+        } => affine_obj_render_result(
+            frame,
+            width,
+            height,
+            rotation,
+            scale_x,
+            scale_y,
+            translate_x,
+            translate_y,
+        ),
+    }
+}
+
+/// Aplica a transformação afim do frame NANR ao resultado OBJ já rasterizado.
+///
+/// As escalas NANR usam 20.12; o ângulo percorre uma volta em 16 bits.
+/// O mapeamento inverso mantém o rasterizador determinístico e preserva a
+/// prioridade e a máscara OBJ window durante o reamostramento.
+fn affine_obj_render_result(
+    frame: ObjRenderResult,
+    width: u32,
+    height: u32,
+    rotation: u16,
+    scale_x: i32,
+    scale_y: i32,
+    translate_x: i16,
+    translate_y: i16,
+) -> Result<ObjRenderResult, NcerObjRenderError> {
+    if scale_x == 0 || scale_y == 0 {
+        return Err(NcerObjRenderError::ZeroAffineScale);
+    }
+
+    let width = usize::try_from(width).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let height = usize::try_from(height).map_err(|_| NcerObjRenderError::OutputSizeOverflow)?;
+    let expected = width
+        .checked_mul(height)
+        .ok_or(NcerObjRenderError::OutputSizeOverflow)?;
+    if frame.pixels.len() != expected || frame.obj_window_mask.len() != expected {
+        return Err(NcerObjRenderError::InvalidRenderedFrameBuffer {
+            expected,
+            pixels: frame.pixels.len(),
+            window_mask: frame.obj_window_mask.len(),
+        });
+    }
+
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(expected)
+        .map_err(|_| NcerObjRenderError::Obj(ObjError::AllocationFailed))?;
+    pixels.resize(expected, ObjPixel::default());
+
+    let mut obj_window_mask = Vec::new();
+    obj_window_mask
+        .try_reserve_exact(expected)
+        .map_err(|_| NcerObjRenderError::Obj(ObjError::AllocationFailed))?;
+    obj_window_mask.resize(expected, 0);
+
+    let angle = f64::from(rotation) * (std::f64::consts::TAU / 65_536.0);
+    let (sin, cos) = angle.sin_cos();
+    let sx = f64::from(scale_x) / 4096.0;
+    let sy = f64::from(scale_y) / 4096.0;
+    let tx = f64::from(translate_x);
+    let ty = f64::from(translate_y);
+
+    for destination_y in 0..height {
+        for destination_x in 0..width {
+            // Coordenadas no centro do pixel evitam deslocamento de meia unidade.
+            let dx = destination_x as f64 + 0.5 - tx;
+            let dy = destination_y as f64 + 0.5 - ty;
+            let source_x = (cos * dx + sin * dy) / sx;
+            let source_y = (-sin * dx + cos * dy) / sy;
+            if !source_x.is_finite() || !source_y.is_finite() {
+                continue;
+            }
+            let source_x = source_x.floor();
+            let source_y = source_y.floor();
+            if source_x < 0.0
+                || source_y < 0.0
+                || source_x >= width as f64
+                || source_y >= height as f64
+            {
+                continue;
+            }
+            let source_index = source_y as usize * width + source_x as usize;
+            let destination_index = destination_y * width + destination_x;
+            pixels[destination_index] = frame.pixels[source_index];
+            obj_window_mask[destination_index] = frame.obj_window_mask[source_index];
         }
     }
+
+    Ok(ObjRenderResult {
+        pixels,
+        obj_window_mask,
+    })
 }
 
 fn translate_obj_render_result(
@@ -480,6 +577,107 @@ mod tests {
         assert_eq!(frame.pixels[9].pixel.bank, 2);
         assert_eq!(frame.pixels[9].priority, 1);
         assert_eq!(frame.obj_window_mask.len(), 64);
+    }
+
+    fn sample_affine_nanr(
+        rotation: u16,
+        scale_x: i32,
+        scale_y: i32,
+        translate_x: i16,
+        translate_y: i16,
+    ) -> Vec<u8> {
+        const BANK_HEADER_SIZE: usize = 0x18;
+        const SEQUENCE_SIZE: usize = 0x10;
+        const FRAME_SIZE: usize = 0x08;
+        const PROPERTY_SIZE: usize = 0x10;
+
+        let sequence_offset = BANK_HEADER_SIZE;
+        let frame_offset = sequence_offset + SEQUENCE_SIZE;
+        let properties_offset = frame_offset + FRAME_SIZE;
+        let bank_size = properties_offset + PROPERTY_SIZE;
+        let section_size = SECTION_HEADER_SIZE + bank_size;
+        let file_size = FILE_HEADER_SIZE + section_size;
+        let mut bytes = vec![0_u8; file_size];
+
+        bytes[0..4].copy_from_slice(b"RNAN");
+        bytes[4..6].copy_from_slice(&[0xFF, 0xFE]);
+        write_u16(&mut bytes, 6, 0x0100);
+        write_u32(&mut bytes, 8, file_size as u32);
+        write_u16(&mut bytes, 0x0C, FILE_HEADER_SIZE as u16);
+        write_u16(&mut bytes, 0x0E, 1);
+
+        let section = FILE_HEADER_SIZE;
+        bytes[section..section + 4].copy_from_slice(b"KNBA");
+        write_u32(&mut bytes, section + 4, section_size as u32);
+        let bank = section + SECTION_HEADER_SIZE;
+        write_u16(&mut bytes, bank, 1);
+        write_u16(&mut bytes, bank + 2, 1);
+        write_u32(&mut bytes, bank + 4, sequence_offset as u32);
+        write_u32(&mut bytes, bank + 8, frame_offset as u32);
+        write_u32(&mut bytes, bank + 12, properties_offset as u32);
+
+        let sequence = bank + sequence_offset;
+        write_u32(&mut bytes, sequence, 1);
+        write_u16(&mut bytes, sequence + 4, 1);
+        write_u16(&mut bytes, sequence + 6, 1);
+        write_u32(&mut bytes, sequence + 8, 1);
+
+        let frame = bank + frame_offset;
+        write_u32(&mut bytes, frame, 0);
+        write_u16(&mut bytes, frame + 4, 1);
+
+        let property = bank + properties_offset;
+        write_u16(&mut bytes, property, 0);
+        write_u16(&mut bytes, property + 2, rotation);
+        write_u32(&mut bytes, property + 4, scale_x as u32);
+        write_u32(&mut bytes, property + 8, scale_y as u32);
+        write_u16(&mut bytes, property + 12, translate_x as u16);
+        write_u16(&mut bytes, property + 14, translate_y as u16);
+        bytes
+    }
+
+    #[test]
+    fn renders_nanr_affine_transform_with_fixed_point_scale_and_translation() {
+        let ncer_bytes = sample_ncer(0, 0, (2 << 12) | (1 << 10));
+        let nanr_bytes = sample_affine_nanr(0, 8192, 4096, 1, 0);
+        let cell_bank = arkeon_cartridge::NcerFile::parse(&ncer_bytes).unwrap();
+        let animation = arkeon_cartridge::NanrFile::parse(&nanr_bytes).unwrap();
+        let player = arkeon_cartridge::NanrPlayer::new(&animation, 0).unwrap();
+        let frame = render_nanr_cell_frame(
+            &player,
+            &cell_bank,
+            &sample_tiles(),
+            ObjMapping::OneDimensional { boundary_shift: 0 },
+            &[],
+            (8, 8),
+            MosaicSize::one(),
+        )
+        .unwrap();
+
+        assert_eq!(frame.pixels[1].pixel.index, 1);
+        assert_eq!(frame.pixels[3].pixel.index, 2);
+        assert_eq!(frame.obj_window_mask.len(), 64);
+    }
+
+    #[test]
+    fn rejects_nanr_affine_transform_with_zero_scale() {
+        let ncer_bytes = sample_ncer(0, 0, (2 << 12) | (1 << 10));
+        let nanr_bytes = sample_affine_nanr(0, 0, 4096, 0, 0);
+        let cell_bank = arkeon_cartridge::NcerFile::parse(&ncer_bytes).unwrap();
+        let animation = arkeon_cartridge::NanrFile::parse(&nanr_bytes).unwrap();
+        let player = arkeon_cartridge::NanrPlayer::new(&animation, 0).unwrap();
+        assert!(matches!(
+            render_nanr_cell_frame(
+                &player,
+                &cell_bank,
+                &sample_tiles(),
+                ObjMapping::OneDimensional { boundary_shift: 0 },
+                &[],
+                (8, 8),
+                MosaicSize::one(),
+            ),
+            Err(NcerObjRenderError::ZeroAffineScale)
+        ));
     }
 
     #[test]
