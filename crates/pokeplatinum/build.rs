@@ -6833,6 +6833,71 @@ fn write_easy3d_host_source(upstream_source_dir: &Path, out_dir: &Path) -> Resul
     Ok(output_path)
 }
 
+fn write_graphics_host_source(
+    upstream_source_dir: &Path,
+    out_dir: &Path,
+) -> Result<PathBuf, String> {
+    let source_path = upstream_source_dir.join("graphics.c");
+    let source = fs::read_to_string(&source_path).map_err(|error| {
+        format!(
+            "graphics.c upstream não pôde ser lido em {}: {error}",
+            source_path.display()
+        )
+    })?;
+    if source.len() > 2 * 1024 * 1024 {
+        return Err("graphics.c upstream excede o limite de preparação host".to_owned());
+    }
+
+    // The upstream code casts its host pointer through u32. On a 64-bit host
+    // that truncates the pointer before adding the source palette offset. Keep
+    // the original resource unchanged and use uintptr_t for the adjusted view.
+    const PALETTE_OFFSET: &str = "if (NNS_G2dGetUnpackedPaletteData(nclrBuffer, &palette)) {\n            palette->pRawData = (void *)((u32)palette->pRawData + srcOffset);\n\n            if (size == 0) {\n                size = palette->szByte - srcOffset;\n            }";
+    const PALETTE_OFFSET_HOST: &str = "if (NNS_G2dGetUnpackedPaletteData(nclrBuffer, &palette)) {\n            if (srcOffset > palette->szByte) {\n                Heap_Free(nclrBuffer);\n                return;\n            }\n            if (size == 0) {\n                size = palette->szByte - srcOffset;\n            }\n            if (size > palette->szByte - srcOffset) {\n                Heap_Free(nclrBuffer);\n                return;\n            }\n            palette->pRawData = (void *)((uintptr_t)palette->pRawData + (uintptr_t)srcOffset);";
+    if source.matches(PALETTE_OFFSET).count() != 1 {
+        return Err(
+            "graphics.c mudou o cálculo do offset da paleta; revisar a adaptação de ponteiros host"
+                .to_owned(),
+        );
+    }
+    let mut host_source = source.replacen(PALETTE_OFFSET, PALETTE_OFFSET_HOST, 1);
+
+    // The original function-pointer table is indexed by an enum. Refuse an
+    // invalid caller value before indexing it, and still release the NCLR.
+    const PALETTE_FUNCTION: &str = "static void LoadPaletteWithSrcOffset(void *nclrBuffer, enum PaletteLoadLocation loadLocation, u32 srcOffset, u32 offset, u32 size)\n{\n    if (nclrBuffer != NULL) {";
+    const PALETTE_FUNCTION_HOST: &str = "static void LoadPaletteWithSrcOffset(void *nclrBuffer, enum PaletteLoadLocation loadLocation, u32 srcOffset, u32 offset, u32 size)\n{\n    if (nclrBuffer != NULL) {\n        if ((u32)loadLocation >= (u32)(sizeof(sPaletteLoadFuncs) / sizeof(sPaletteLoadFuncs[0]))) {\n            Heap_Free(nclrBuffer);\n            return;\n        }";
+    if host_source.matches(PALETTE_FUNCTION).count() != 1 {
+        return Err(
+            "graphics.c mudou o ponto de validação de PaletteLoadLocation".to_owned(),
+        );
+    }
+    host_source = host_source.replacen(PALETTE_FUNCTION, PALETTE_FUNCTION_HOST, 1);
+
+    const OBJECT_FUNCTION: &str = "static u32 LoadObjectTiles(void *ncgrBuffer, enum DSScreen display, u32 offset, u32 size)\n{\n\n    if (ncgrBuffer != NULL) {";
+    const OBJECT_FUNCTION_HOST: &str = "static u32 LoadObjectTiles(void *ncgrBuffer, enum DSScreen display, u32 offset, u32 size)\n{\n\n    if (ncgrBuffer != NULL) {\n        if ((u32)display >= (u32)(sizeof(sDisplayObjectLoadFunc) / sizeof(sDisplayObjectLoadFunc[0]))) {\n            Heap_Free(ncgrBuffer);\n            return 0;\n        }";
+    if host_source.matches(OBJECT_FUNCTION).count() != 1 {
+        return Err("graphics.c mudou o ponto de validação de DSScreen".to_owned());
+    }
+    host_source = host_source.replacen(OBJECT_FUNCTION, OBJECT_FUNCTION_HOST, 1);
+
+    // Avoid leaking the compressed member if allocating its decoded buffer fails.
+    let old_failure = "            if (uncompBuf) {\n                MI_UncompressLZ8(data, uncompBuf);\n                Heap_Free(data);\n            }\n\n            data = uncompBuf;";
+    let new_failure = "            if (uncompBuf) {\n                MI_UncompressLZ8(data, uncompBuf);\n            }\n            Heap_Free(data);\n            data = uncompBuf;";
+    let occurrences = host_source.matches(old_failure).count();
+    if occurrences != 4 {
+        return Err(format!(
+            "graphics.c tem {occurrences} blocos de descompressão esperados; revisar o contrato host"
+        ));
+    }
+    host_source = host_source.replace(old_failure, new_failure);
+
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("não foi possível criar {}: {error}", out_dir.display()))?;
+    let output_path = out_dir.join("graphics_host.c");
+    fs::write(&output_path, host_source)
+        .map_err(|error| format!("cópia host de graphics.c não pôde ser gerada: {error}"))?;
+    Ok(output_path)
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR deve estar definido"),
@@ -6930,6 +6995,10 @@ fn main() {
         upstream_include_dir.join("render_view.h"),
         upstream_source_dir.join("gx_layers.c"),
         upstream_source_dir.join("bg_window.c"),
+        upstream_source_dir.join("graphics.c"),
+        upstream_include_dir.join("graphics.h"),
+        upstream_include_dir.join("bg_window.h"),
+        upstream_include_dir.join("heap.h"),
         upstream_include_dir.join("gx_layers.h"),
         upstream_include_dir.join("camera.h"),
         upstream_include_dir.join("constants/graphics.h"),
@@ -7603,6 +7672,9 @@ fn main() {
     println!("cargo:rerun-if-changed=shims/nitro.h");
     println!("cargo:rerun-if-changed=src/gx_layers.c");
     println!("cargo:rerun-if-changed=external/pokeplatinum/src/bg_window.c");
+    println!("cargo:rerun-if-changed=external/pokeplatinum/src/graphics.c");
+    println!("cargo:rerun-if-changed=external/pokeplatinum/include/graphics.h");
+    println!("cargo:rerun-if-changed=external/pokeplatinum/include/bg_window.h");
     println!("cargo:rerun-if-changed=include/gx_layers.h");
     println!("cargo:rerun-if-changed=include/constants/graphics.h");
     println!("cargo:rerun-if-changed=include/system.h");
@@ -7622,6 +7694,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/vram_transfer_upstream.c");
     println!("cargo:rerun-if-changed=src/nns_g2d_host.c");
     println!("cargo:rerun-if-changed=src/nns_g2d_resource.c");
+    println!("cargo:rerun-if-changed=src/graphics_upstream.c");
     println!("cargo:rerun-if-changed=src/render_view_upstream.c");
     println!("cargo:rerun-if-changed=src/render_oam_upstream.c");
     println!("cargo:rerun-if-changed=src/char_transfer_upstream.c");
@@ -8083,6 +8156,9 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
     // O upstream usa (u32)src/dest apenas para testes de alinhamento,
     // um cast válido no alvo ARM de 32 bits mas warning fatal em hosts 64-bit.
     // Criamos uma cópia de build com uintptr_t; o checkout upstream permanece intacto.
+    let _graphics_host_source = write_graphics_host_source(&upstream_source_dir, &out_dir)
+        .unwrap_or_else(|error| panic!("adaptação host graphics.c falhou: {error}"));
+
     let bg_window_source_path = upstream_source_dir.join("bg_window.c");
     let bg_window_source = fs::read_to_string(&bg_window_source_path)
         .unwrap_or_else(|error| panic!("bg_window.c original não pôde ser lido: {error}"));
@@ -8125,6 +8201,7 @@ int Arkeon_SaveData_CardSaveProbe(u32 address, const void *source, u32 length)
         // Original BgConfig/Window implementation; remains an archive member
         // until the title/opening application roots pull its services in.
         .file(&bg_window_host_source)
+        .file("src/graphics_upstream.c")
         // Original title-screen application callback and templates.
         // Host implementation of NitroSystem's NNS_G3dGlb camera/projection state.
         .file("src/nns_g3d_global.c")
