@@ -153,3 +153,12 @@ A adaptação host é limitada a correções necessárias para a ABI de 64 bits 
 O carregador agora compila como unidade host junto das views NCGR/NSCR/NCLR descritas na seção anterior. Os caminhos básicos de tiles, tilemap e paleta podem usar as APIs NNS G2D implementadas; a inclusão no archive não significa que a tela de abertura já esteja ligada ao loop jogável.
 
 Ainda pendem os contratos `NNS_G2dGetUnpackedCellBank`, `NNS_G2dGetUnpackedAnimBank`, `NNS_G2dGetUnpackedPaletteCompressInfo` e `NNS_G2dLoadPaletteEx`, assim como providers de VRAM estendida. Esses caminhos não devem ser chamados até a implementação real e os testes de ABI correspondentes.
+
+
+## 17. Incremento 10: transformação afim NANR no renderer OBJ
+
+O método render_nanr_cell_frame agora aplica as propriedades NANR Affine depois de rasterizar a célula NCER. A transformação interpreta escala em ponto fixo 20.12 e rotação como uma volta de 16 bits; deslocamento horizontal/vertical é aplicado no mesmo estágio. O reamostramento usa mapeamento inverso por pixel e preserva os pixels indexados, a prioridade OBJ e a máscara OBJ window. Escalas nulas são recusadas explicitamente, pois não possuem transformação inversa.
+
+Os testes sintéticos verificam escala horizontal 2x combinada com translação e a recusa de escala nula. A implementação é uma primeira integração host do resultado afim: ainda precisa ser comparada com o comportamento de NitroSystem em cenas reais e com os limites de precisão/ordem de transformação do jogo.
+
+Limites: isso não implementa ainda a pilha de matrizes e os flags de override de sprite.c; também não conecta a animação à cena game_opening, não processa NMCR/multicélulas e não comprova primeiro boot jogável. Não foi executado build/teste local nesta alteração; o status de CI consultado para o commit ainda não retornou verificações.
