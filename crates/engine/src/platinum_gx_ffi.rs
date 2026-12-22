@@ -691,11 +691,12 @@ pub unsafe extern "C" fn g3x_set_edge_color_table(rgb_8: *const u16) {
         return;
     }
 
-    let result = with_active_session_mut(|session| {
-        colors.iter().copied().enumerate().all(|(index, color)| {
-            write_u16(session, EDGE_COLOR_TABLE + (index as u32) * 2, color)
-        })
-    });
+    let result =
+        with_active_session_mut(|session| {
+            colors.iter().copied().enumerate().all(|(index, color)| {
+                write_u16(session, EDGE_COLOR_TABLE + (index as u32) * 2, color)
+            })
+        });
     if result != Some(true) {
         record_failure();
     }
@@ -729,11 +730,12 @@ pub unsafe extern "C" fn g3x_set_fog_table(fog_table: *const u32) {
         return;
     }
 
-    let result = with_active_session_mut(|session| {
-        words.iter().copied().enumerate().all(|(index, word)| {
-            write_u32(session, FOG_DENSITY_TABLE + (index as u32) * 4, word)
-        })
-    });
+    let result =
+        with_active_session_mut(|session| {
+            words.iter().copied().enumerate().all(|(index, word)| {
+                write_u32(session, FOG_DENSITY_TABLE + (index as u32) * 4, word)
+            })
+        });
     if result != Some(true) {
         record_failure();
     }
@@ -1249,7 +1251,9 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
         let _binding = bind_platinum_boot_api(&mut session);
-        let edge_colors = [0x001F_u16, 0x03E0, 0x7C00, 0x4210, 0x2108, 0x6318, 0x56B5, 0x7FFF];
+        let edge_colors = [
+            0x001F_u16, 0x03E0, 0x7C00, 0x4210, 0x2108, 0x6318, 0x56B5, 0x7FFF,
+        ];
         // Four 7-bit fog densities are packed in each little-endian u32.
         let fog_words = [
             0x7F_60_40_00_u32,
@@ -1295,7 +1299,9 @@ mod tests {
         let _binding = bind_platinum_boot_api(&mut session);
         let edge_seed = [0x1234_u16; 8];
         let fog_seed = [0x1234_5678_u32; 8];
-        let edge_invalid = [0x1234_u16, 0x1234, 0x1234, 0x1234, 0x1234, 0x1234, 0x1234, 0x9234];
+        let edge_invalid = [
+            0x1234_u16, 0x1234, 0x1234, 0x1234, 0x1234, 0x1234, 0x1234, 0x9234,
+        ];
         let mut fog_invalid = fog_seed;
         fog_invalid[7] = 0x0080_0000;
         let failures_before = gx_api_failure_count();
