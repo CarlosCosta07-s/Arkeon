@@ -4,6 +4,7 @@ use crate::guest_memory::{GuestAddress, GuestMemoryDomain};
 use crate::platinum_boot_ffi::with_active_session_mut;
 #[cfg(test)]
 use std::cell::Cell;
+use std::slice;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -32,6 +33,11 @@ const CLEAR_COLOR: u32 = 0x0400_0350;
 const CLEAR_DEPTH: u32 = 0x0400_0354;
 const FOG_COLOR: u32 = 0x0400_0358;
 const FOG_OFFSET: u32 = 0x0400_035C;
+const EDGE_COLOR_TABLE: u32 = 0x0400_0330;
+const FOG_DENSITY_TABLE: u32 = 0x0400_0360;
+const EDGE_COLOR_COUNT: usize = 8;
+const FOG_DENSITY_WORD_COUNT: usize = 8;
+const FOG_DENSITY_RESERVED_BITS: u32 = 0x8080_8080;
 const GX_STATUS: u32 = 0x0400_0600;
 const GXSTAT_GEOMETRY_BUSY: u32 = 1 << 27;
 const GXSTAT_MATRIX_STACK_ACK: u32 = 1 << 15;
@@ -660,6 +666,79 @@ pub extern "C" fn g3x_set_fog_color(rgb: u16, alpha: i32) {
     }
 }
 
+/// Escreve os oito valores RGB555 da tabela de contorno no MMIO do guest.
+///
+/// A tabela do DS ocupa 16 bytes em 0x04000330. O chamador fornece oito
+/// halfwords GXRgb; valores com o bit 15 ativo são recusados antes de qualquer
+/// escrita, para evitar deixar uma tabela parcialmente atualizada.
+///
+/// # Safety
+///
+/// `rgb_8` deve apontar para oito valores u16 legíveis e alinhados durante
+/// toda a chamada.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(export_name = "G3X_SetEdgeColorTable")]
+pub unsafe extern "C" fn g3x_set_edge_color_table(rgb_8: *const u16) {
+    if rgb_8.is_null() || (rgb_8 as usize) % core::mem::align_of::<u16>() != 0 {
+        record_failure();
+        return;
+    }
+
+    // SAFETY: validade e alinhamento do buffer fazem parte do contrato C desta API.
+    let colors = unsafe { slice::from_raw_parts(rgb_8, EDGE_COLOR_COUNT) };
+    if colors.iter().any(|color| color & !0x7FFF != 0) {
+        record_failure();
+        return;
+    }
+
+    let result = with_active_session_mut(|session| {
+        colors.iter().copied().enumerate().all(|(index, color)| {
+            write_u16(session, EDGE_COLOR_TABLE + (index as u32) * 2, color)
+        })
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
+/// Escreve a tabela de 32 densidades de fog (oito palavras empacotadas).
+///
+/// Cada u32 contém quatro densidades de 7 bits, na ordem little-endian
+/// observada pelo MMIO do DS. O bit alto de cada byte é reservado e deve ser
+/// zero. A região MMIO ocupa 32 bytes a partir de 0x04000360.
+///
+/// # Safety
+///
+/// `fog_table` deve apontar para oito valores u32 legíveis e alinhados durante
+/// toda a chamada.
+#[allow(non_snake_case, unsafe_code)]
+#[unsafe(export_name = "G3X_SetFogTable")]
+pub unsafe extern "C" fn g3x_set_fog_table(fog_table: *const u32) {
+    if fog_table.is_null() || (fog_table as usize) % core::mem::align_of::<u32>() != 0 {
+        record_failure();
+        return;
+    }
+
+    // SAFETY: validade e alinhamento do buffer fazem parte do contrato C desta API.
+    let words = unsafe { slice::from_raw_parts(fog_table, FOG_DENSITY_WORD_COUNT) };
+    if words
+        .iter()
+        .any(|word| word & FOG_DENSITY_RESERVED_BITS != 0)
+    {
+        record_failure();
+        return;
+    }
+
+    let result = with_active_session_mut(|session| {
+        words.iter().copied().enumerate().all(|(index, word)| {
+            write_u32(session, FOG_DENSITY_TABLE + (index as u32) * 4, word)
+        })
+    });
+    if result != Some(true) {
+        record_failure();
+    }
+}
+
 /// Define o retângulo de desenho 3D por meio do comando GX Viewport.
 #[allow(non_snake_case)]
 #[unsafe(export_name = "G3_ViewPort")]
@@ -1161,6 +1240,105 @@ mod tests {
         assert_eq!(state.3, Some(0x2A11_9234));
         assert_eq!(state.4, Some(0x5678));
         assert_eq!(state.5, Some(0x0017_2345));
+    }
+
+    #[test]
+    fn g3x_edge_and_fog_tables_copy_all_packed_values_to_guest_mmio() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let edge_colors = [0x001F_u16, 0x03E0, 0x7C00, 0x4210, 0x2108, 0x6318, 0x56B5, 0x7FFF];
+        // Four 7-bit fog densities are packed in each little-endian u32.
+        let fog_words = [
+            0x7F_60_40_00_u32,
+            0x70_50_30_10,
+            0x7E_6E_5E_4E,
+            0x7D_6D_5D_4D,
+            0x7C_6C_5C_4C,
+            0x7B_6B_5B_4B,
+            0x7A_6A_5A_4A,
+            0x79_69_59_49,
+        ];
+        let failures_before = gx_api_failure_count();
+
+        // SAFETY: os dois arrays têm o comprimento e alinhamento exigidos pela ABI.
+        unsafe {
+            super::g3x_set_edge_color_table(edge_colors.as_ptr());
+            super::g3x_set_fog_table(fog_words.as_ptr());
+        }
+
+        let state = with_active_session_mut(|active| {
+            let edge = core::array::from_fn(|index| {
+                super::read_u16(active, super::EDGE_COLOR_TABLE + (index as u32) * 2)
+                    .expect("registro edge color deve ser legível")
+            });
+            let fog = core::array::from_fn(|index| {
+                super::read_u32(active, super::FOG_DENSITY_TABLE + (index as u32) * 4)
+                    .expect("registro fog deve ser legível")
+            });
+            (edge, fog)
+        })
+        .expect("sessão guest deve continuar vinculada");
+        assert_eq!(state.0, edge_colors);
+        assert_eq!(state.1, fog_words);
+        assert_eq!(gx_api_failure_count(), failures_before);
+    }
+
+    #[test]
+    fn g3x_edge_and_fog_tables_reject_reserved_bits_without_partial_writes() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_platinum_boot_api(&mut session);
+        let edge_seed = [0x1234_u16; 8];
+        let fog_seed = [0x1234_5678_u32; 8];
+        let edge_invalid = [0x1234_u16, 0x1234, 0x1234, 0x1234, 0x1234, 0x1234, 0x1234, 0x9234];
+        let mut fog_invalid = fog_seed;
+        fog_invalid[7] = 0x0080_0000;
+        let failures_before = gx_api_failure_count();
+
+        // SAFETY: os buffers são válidos; apenas seus valores codificados são inválidos.
+        unsafe {
+            super::g3x_set_edge_color_table(edge_seed.as_ptr());
+            super::g3x_set_fog_table(fog_seed.as_ptr());
+        }
+        let before = with_active_session_mut(|active| {
+            let edge = core::array::from_fn(|index| {
+                super::read_u16(active, super::EDGE_COLOR_TABLE + (index as u32) * 2)
+                    .expect("registro edge color deve ser legível")
+            });
+            let fog = core::array::from_fn(|index| {
+                super::read_u32(active, super::FOG_DENSITY_TABLE + (index as u32) * 4)
+                    .expect("registro fog deve ser legível")
+            });
+            (edge, fog)
+        })
+        .expect("sessão guest deve continuar vinculada");
+
+        unsafe {
+            super::g3x_set_edge_color_table(edge_invalid.as_ptr());
+            super::g3x_set_fog_table(fog_invalid.as_ptr());
+        }
+
+        let after = with_active_session_mut(|active| {
+            let edge = core::array::from_fn(|index| {
+                super::read_u16(active, super::EDGE_COLOR_TABLE + (index as u32) * 2)
+                    .expect("registro edge color deve ser legível")
+            });
+            let fog = core::array::from_fn(|index| {
+                super::read_u32(active, super::FOG_DENSITY_TABLE + (index as u32) * 4)
+                    .expect("registro fog deve ser legível")
+            });
+            (edge, fog)
+        })
+        .expect("sessão guest deve continuar vinculada");
+
+        assert_eq!(before, (edge_seed, fog_seed));
+        assert_eq!(after, before, "tabelas inválidas não podem alterar MMIO");
+        assert_eq!(gx_api_failure_count(), failures_before + 2);
     }
 
     #[test]
