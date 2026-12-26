@@ -41,19 +41,49 @@ int Arkeon_Pokeplatinum_InitializeOsThreadHostState(void)
     return OS_GetCurrentThread() == &arkeon_launcher_thread ? 1 : 0;
 }
 
-int Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(uint64_t thread_id)
+uint64_t Arkeon_Pokeplatinum_OsThreadHostCurrentId(void)
 {
+    if (OSi_ThreadInfo.current == &arkeon_launcher_thread) {
+        return 0;
+    }
+    if (OSi_ThreadInfo.current == &arkeon_idle_thread) {
+        return 1;
+    }
+    return UINT64_MAX;
+}
+
+int Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(
+    uint64_t thread_id,
+    int previous_waiting,
+    int previous_terminated)
+{
+    OSThread *previous = OSi_ThreadInfo.current;
+    OSThread *next;
+
     if (OSi_ThreadInfo.list != &arkeon_launcher_thread) {
         return 0;
     }
 
     if (thread_id == 0) {
-        OSi_ThreadInfo.current = &arkeon_launcher_thread;
+        next = &arkeon_launcher_thread;
     } else if (thread_id == 1) {
-        OSi_ThreadInfo.current = &arkeon_idle_thread;
+        next = &arkeon_idle_thread;
     } else {
         return 0;
     }
+
+    if (previous == &arkeon_launcher_thread || previous == &arkeon_idle_thread) {
+        if (previous_terminated) {
+            previous->state = OS_THREAD_STATE_TERMINATED;
+        } else if (previous_waiting) {
+            previous->state = OS_THREAD_STATE_WAITING;
+        } else {
+            previous->state = OS_THREAD_STATE_READY;
+        }
+    }
+
+    next->state = OS_THREAD_STATE_READY;
+    OSi_ThreadInfo.current = next;
     return 1;
 }
 
@@ -73,6 +103,8 @@ void Arkeon_Pokeplatinum_OsThreadHostState(size_t *values)
     values[11] = sizeof(OSThreadInfo);
     values[12] = OSi_ThreadInfo.current == &arkeon_launcher_thread;
     values[13] = OSi_ThreadInfo.current == &arkeon_idle_thread;
+    values[14] = arkeon_launcher_thread.state == OS_THREAD_STATE_WAITING;
+    values[15] = arkeon_idle_thread.state == OS_THREAD_STATE_READY;
 }
 
 /*
