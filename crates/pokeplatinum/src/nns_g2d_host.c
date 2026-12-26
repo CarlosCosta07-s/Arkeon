@@ -171,6 +171,142 @@ void NNS_G2dLoadPalette(const NNSG2dPaletteData *data, u32 baseAddr, NNS_G2D_VRA
     proxy->bExtendedPlt = FALSE;
 }
 
+
+/*
+ * Loads each compressed palette into its indexed OBJ palette slot. Validate
+ * the complete request before the first VRAM write so malformed metadata
+ * cannot leave a partially updated palette bank.
+ */
+void NNS_G2dLoadPaletteEx(
+    const NNSG2dPaletteData *data,
+    const NNSG2dPaletteCompressInfo *compressInfo,
+    u32 baseAddr,
+    NNS_G2D_VRAM_TYPE type,
+    NNSG2dImagePaletteProxy *proxy)
+{
+    u32 paletteBytes;
+    u32 requiredBytes;
+    u32 i;
+
+    if (data == NULL || compressInfo == NULL || proxy == NULL) {
+        sRejected++;
+        return;
+    }
+    if (!ImageTypeSupported(type)) {
+        return;
+    }
+    if (data->bExtendedPlt) {
+        sRejected++;
+        return;
+    }
+
+    if (data->fmt == GX_TEXFMT_PLTT16) {
+        paletteBytes = 16u * sizeof(u16);
+    } else if (data->fmt == GX_TEXFMT_PLTT256) {
+        paletteBytes = 256u * sizeof(u16);
+    } else {
+        sRejected++;
+        return;
+    }
+
+    if (compressInfo->numPalette > 16u
+        || (compressInfo->numPalette != 0u
+            && (compressInfo->pPlttIdxTbl == NULL || data->pRawData == NULL))) {
+        sRejected++;
+        return;
+    }
+    requiredBytes = (u32)compressInfo->numPalette * paletteBytes;
+    if (data->szByte < requiredBytes) {
+        sRejected++;
+        return;
+    }
+
+    for (i = 0u; i < (u32)compressInfo->numPalette; i++) {
+        u32 destination;
+        u32 end;
+
+        if (compressInfo->pPlttIdxTbl[i] >= 16u) {
+            sRejected++;
+            return;
+        }
+        destination = (u32)compressInfo->pPlttIdxTbl[i] * paletteBytes;
+        if (baseAddr > 0x0200u
+            || destination > 0x0200u - baseAddr
+            || paletteBytes > 0x0200u - baseAddr - destination) {
+            sRejected++;
+            return;
+        }
+        end = baseAddr + destination + paletteBytes;
+        if (end > 0x0200u) {
+            sRejected++;
+            return;
+        }
+    }
+
+    for (i = 0u; i < (u32)compressInfo->numPalette; i++) {
+        u32 destination = baseAddr
+            + (u32)compressInfo->pPlttIdxTbl[i] * paletteBytes;
+        const u8 *source = (const u8 *)data->pRawData + i * paletteBytes;
+
+        if (((u32)type) & NNS_G2D_VRAM_TYPE_2DMAIN) {
+            GX_LoadOBJPltt(source, destination, paletteBytes);
+        }
+        if (((u32)type) & NNS_G2D_VRAM_TYPE_2DSUB) {
+            GXS_LoadOBJPltt(source, destination, paletteBytes);
+        }
+    }
+
+    proxy->fmt = data->fmt;
+    proxy->bExtendedPlt = FALSE;
+    if (((u32)type) & NNS_G2D_VRAM_TYPE_2DMAIN) {
+        proxy->vramLocation[0] = baseAddr;
+    }
+    if (((u32)type) & NNS_G2D_VRAM_TYPE_2DSUB) {
+        proxy->vramLocation[1] = baseAddr;
+    }
+}
+
+/* Test vector for the Rust ARM9-session OBJ-palette transfer integration test. */
+int Arkeon_NNS_G2dPaletteExProbe(void)
+{
+    u8 palette_bytes[64];
+    u16 palette_indices[2] = { 3u, 7u };
+    NNSG2dPaletteData data;
+    NNSG2dPaletteCompressInfo compress_info;
+    NNSG2dImagePaletteProxy proxy;
+    u32 i;
+
+    for (i = 0u; i < 32u; i++) {
+        palette_bytes[i] = (u8)(0x10u + i);
+        palette_bytes[32u + i] = (u8)(0x80u + i);
+    }
+
+    data.fmt = GX_TEXFMT_PLTT16;
+    data.szByte = sizeof(palette_bytes);
+    data.pRawData = palette_bytes;
+    data.bExtendedPlt = FALSE;
+
+    compress_info.numPalette = 2u;
+    compress_info.pad16 = 0u;
+    compress_info.pPlttIdxTbl = palette_indices;
+
+    NNS_G2dInitImagePaletteProxy(&proxy);
+    NNS_G2dLoadPaletteEx(
+        &data,
+        &compress_info,
+        0u,
+        NNS_G2D_VRAM_TYPE_2DBOTH,
+        &proxy);
+
+    if (proxy.fmt != GX_TEXFMT_PLTT16
+        || proxy.bExtendedPlt != FALSE
+        || proxy.vramLocation[0] != 0u
+        || proxy.vramLocation[1] != 0u) {
+        return 1;
+    }
+    return 0;
+}
+
 u32 NNS_G2dGetImagePaletteLocation(const NNSG2dImagePaletteProxy *proxy, NNS_G2D_VRAM_TYPE type)
 {
     if (type == NNS_G2D_VRAM_TYPE_2DMAIN) {
