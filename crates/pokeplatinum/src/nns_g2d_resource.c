@@ -24,9 +24,15 @@ typedef struct ArkeonNnsG2dResourceView {
         NNSG2dCharacterData character;
         NNSG2dPaletteData palette;
         NNSG2dPaletteCompressInfo palette_compress;
+        NNSG2dCellDataBank cell_bank;
         NNSG2dAnimBankData animation;
     } data;
     u16 *palette_indices;
+    NNSG2dCellData *cell_data;
+    NNSG2dCellDataWithBR *cells_with_br;
+    NNSG2dCellOAMAttrData *cell_oam_attrs;
+    NNSG2dVramTransferData *cell_vram_transfer;
+    NNSG2dCellVramTransferData *cell_transfer_entries;
     NNSG2dAnimSequenceData *animation_sequences;
     NNSG2dAnimFrameData *animation_frames;
     struct ArkeonNnsG2dResourceView *next;
@@ -42,6 +48,7 @@ enum {
     ARKEON_G2D_VIEW_PALETTE = 2u,
     ARKEON_G2D_VIEW_ANIMATION = 3u,
     ARKEON_G2D_VIEW_PALETTE_COMPRESS = 4u,
+    ARKEON_G2D_VIEW_CELL_BANK = 5u,
 };
 
 static ArkeonNnsG2dResourceView *sResourceViews;
@@ -162,6 +169,11 @@ void Arkeon_NNS_G2dResourceFreed(void *memory)
         if (view->source == memory) {
             *link = view->next;
             free(view->palette_indices);
+            free(view->cell_data);
+            free(view->cells_with_br);
+            free(view->cell_oam_attrs);
+            free(view->cell_vram_transfer);
+            free(view->cell_transfer_entries);
             free(view->animation_sequences);
             free(view->animation_frames);
             free(view);
@@ -335,6 +347,264 @@ BOOL NNS_G2dGetUnpackedPaletteData(
 }
 
 
+
+
+/*
+ * CEBK cell records are followed by a contiguous OAM-attribute array. Their
+ * 32-bit offsets are relative to the bank header or to that OAM array; expose
+ * host-native arrays instead of relocating pointers in the original file.
+ */
+BOOL NNS_G2dGetUnpackedCellBank(
+    void *resource,
+    NNSG2dCellDataBank **output)
+{
+    ArkeonNitroBlockView block;
+    ArkeonNnsG2dResourceView *view;
+    const u8 *payload;
+    u16 num_cells;
+    u16 cell_bank_attr;
+    u32 cells_offset;
+    u32 mapping_mode;
+    u32 transfer_offset;
+    u32 string_offset;
+    u32 extended_offset;
+    size_t cell_record_size;
+    size_t cell_records_bytes;
+    size_t oam_array_offset;
+    size_t total_oam_attrs = 0u;
+    size_t oam_bytes;
+    NNSG2dCellData *cells = NULL;
+    NNSG2dCellDataWithBR *cells_with_br = NULL;
+    NNSG2dCellOAMAttrData *oam_attrs = NULL;
+    NNSG2dVramTransferData *transfer = NULL;
+    NNSG2dCellVramTransferData *transfer_entries = NULL;
+    u32 i;
+
+    if (output == NULL) {
+        return FALSE;
+    }
+    *output = NULL;
+    if (!g2d_find_nitro_block(resource, "RECN", "KBEC", &block)
+        || block.payload_size < 24u) {
+        return FALSE;
+    }
+
+    payload = block.payload;
+    num_cells = g2d_read_u16(payload);
+    cell_bank_attr = g2d_read_u16(payload + 2u);
+    cells_offset = g2d_read_u32(payload + 4u);
+    mapping_mode = g2d_read_u32(payload + 8u);
+    transfer_offset = g2d_read_u32(payload + 12u);
+    string_offset = g2d_read_u32(payload + 16u);
+    extended_offset = g2d_read_u32(payload + 20u);
+
+    if ((cell_bank_attr & (u16)~NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u
+        || mapping_mode >= (u32)NNS_G2D_CHARACTERMAPPING_MAX
+        || cells_offset < 24u || (cells_offset & 3u) != 0u
+        || (size_t)cells_offset > block.payload_size
+        || (string_offset != 0u
+            && (string_offset < 24u || (size_t)string_offset >= block.payload_size))
+        || extended_offset != 0u) {
+        /* User extended cell attributes need a separate relocated view. */
+        return FALSE;
+    }
+
+    cell_record_size = (cell_bank_attr & NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u
+        ? 16u
+        : 8u;
+    if ((size_t)num_cells
+        > (block.payload_size - (size_t)cells_offset) / cell_record_size) {
+        return FALSE;
+    }
+    cell_records_bytes = (size_t)num_cells * cell_record_size;
+    oam_array_offset = (size_t)cells_offset + cell_records_bytes;
+    if (oam_array_offset > block.payload_size) {
+        return FALSE;
+    }
+
+    /*
+     * First pass validates every cell OAM range and accumulates the total
+     * sidecar size. OAM offsets are relative to the OAM array following cells.
+     */
+    for (i = 0u; i < (u32)num_cells; i++) {
+        const u8 *cell = payload + cells_offset + (size_t)i * cell_record_size;
+        u16 attr_count = g2d_read_u16(cell);
+        u32 attr_offset = g2d_read_u32(cell + 4u);
+        size_t attr_bytes = (size_t)attr_count
+            * sizeof(NNSG2dCellOAMAttrData);
+
+        if (attr_count != 0u) {
+            if ((attr_offset & 1u) != 0u
+                || (size_t)attr_offset > block.payload_size - oam_array_offset
+                || attr_bytes > block.payload_size - oam_array_offset - (size_t)attr_offset) {
+                return FALSE;
+            }
+        } else if (attr_offset != 0u
+            && (size_t)attr_offset > block.payload_size - oam_array_offset) {
+            return FALSE;
+        }
+        if (total_oam_attrs > SIZE_MAX - (size_t)attr_count) {
+            return FALSE;
+        }
+        total_oam_attrs += (size_t)attr_count;
+    }
+    if (total_oam_attrs > SIZE_MAX / sizeof(NNSG2dCellOAMAttrData)) {
+        return FALSE;
+    }
+    oam_bytes = total_oam_attrs * sizeof(NNSG2dCellOAMAttrData);
+
+    if (transfer_offset != 0u) {
+        u32 entries_offset;
+        size_t entries_absolute;
+
+        if (transfer_offset < 24u
+            || (transfer_offset & 3u) != 0u
+            || (size_t)transfer_offset > block.payload_size
+            || block.payload_size - (size_t)transfer_offset < 8u) {
+            return FALSE;
+        }
+        entries_offset = g2d_read_u32(payload + transfer_offset + 4u);
+        if (num_cells != 0u) {
+            if (entries_offset < 8u || (entries_offset & 3u) != 0u
+                || (size_t)entries_offset > block.payload_size - (size_t)transfer_offset) {
+                return FALSE;
+            }
+            entries_absolute = (size_t)transfer_offset + (size_t)entries_offset;
+            if ((size_t)num_cells
+                > (block.payload_size - entries_absolute)
+                    / sizeof(NNSG2dCellVramTransferData)) {
+                return FALSE;
+            }
+        } else {
+            entries_absolute = 0u;
+            if (entries_offset != 0u
+                && ((size_t)entries_offset > block.payload_size - (size_t)transfer_offset)) {
+                return FALSE;
+            }
+        }
+    }
+
+    if ((cell_bank_attr & NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u) {
+        if (num_cells != 0u) {
+            cells_with_br = (NNSG2dCellDataWithBR *)calloc(
+                (size_t)num_cells, sizeof(*cells_with_br));
+            if (cells_with_br == NULL) {
+                return FALSE;
+            }
+        }
+    } else if (num_cells != 0u) {
+        cells = (NNSG2dCellData *)calloc((size_t)num_cells, sizeof(*cells));
+        if (cells == NULL) {
+            return FALSE;
+        }
+    }
+    if (total_oam_attrs != 0u) {
+        oam_attrs = (NNSG2dCellOAMAttrData *)calloc(
+            total_oam_attrs, sizeof(*oam_attrs));
+        if (oam_attrs == NULL) {
+            free(cells);
+            free(cells_with_br);
+            return FALSE;
+        }
+    }
+
+    if (transfer_offset != 0u) {
+        u32 entries_offset = g2d_read_u32(payload + transfer_offset + 4u);
+        transfer = (NNSG2dVramTransferData *)calloc(1u, sizeof(*transfer));
+        if (transfer == NULL) {
+            free(cells);
+            free(cells_with_br);
+            free(oam_attrs);
+            return FALSE;
+        }
+        transfer->szByteMax = g2d_read_u32(payload + transfer_offset);
+        if (num_cells != 0u) {
+            transfer_entries = (NNSG2dCellVramTransferData *)calloc(
+                (size_t)num_cells, sizeof(*transfer_entries));
+            if (transfer_entries == NULL) {
+                free(cells);
+                free(cells_with_br);
+                free(oam_attrs);
+                free(transfer);
+                return FALSE;
+            }
+            for (i = 0u; i < (u32)num_cells; i++) {
+                const u8 *entry = payload + transfer_offset
+                    + entries_offset
+                    + (size_t)i * sizeof(NNSG2dCellVramTransferData);
+                transfer_entries[i].srcDataOffset = g2d_read_u32(entry);
+                transfer_entries[i].szByte = g2d_read_u32(entry + 4u);
+            }
+        }
+        transfer->pCellTransferDataArray = transfer_entries;
+    }
+
+    {
+        size_t oam_cursor = 0u;
+        for (i = 0u; i < (u32)num_cells; i++) {
+            const u8 *cell = payload + cells_offset + (size_t)i * cell_record_size;
+            NNSG2dCellData *host_cell;
+            u16 attr_count = g2d_read_u16(cell);
+            u32 attr_offset = g2d_read_u32(cell + 4u);
+            size_t j;
+
+            if ((cell_bank_attr & NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u) {
+                host_cell = &cells_with_br[i].cellData;
+                cells_with_br[i].boundingRect.maxX = (s16)g2d_read_u16(cell + 8u);
+                cells_with_br[i].boundingRect.maxY = (s16)g2d_read_u16(cell + 10u);
+                cells_with_br[i].boundingRect.minX = (s16)g2d_read_u16(cell + 12u);
+                cells_with_br[i].boundingRect.minY = (s16)g2d_read_u16(cell + 14u);
+            } else {
+                host_cell = &cells[i];
+            }
+            host_cell->numOAMAttrs = attr_count;
+            host_cell->cellAttr = g2d_read_u16(cell + 2u);
+            host_cell->pOamAttrArray = attr_count == 0u
+                ? NULL
+                : oam_attrs + oam_cursor;
+
+            for (j = 0u; j < (size_t)attr_count; j++) {
+                const u8 *source_attr = payload + oam_array_offset
+                    + (size_t)attr_offset
+                    + j * sizeof(NNSG2dCellOAMAttrData);
+                NNSG2dCellOAMAttrData *destination_attr = &oam_attrs[oam_cursor + j];
+                destination_attr->attr0 = g2d_read_u16(source_attr);
+                destination_attr->attr1 = g2d_read_u16(source_attr + 2u);
+                destination_attr->attr2 = g2d_read_u16(source_attr + 4u);
+            }
+            oam_cursor += (size_t)attr_count;
+        }
+    }
+
+    view = g2d_new_resource_view(resource, ARKEON_G2D_VIEW_CELL_BANK);
+    if (view == NULL) {
+        free(cells);
+        free(cells_with_br);
+        free(oam_attrs);
+        free(transfer);
+        free(transfer_entries);
+        return FALSE;
+    }
+
+    view->cell_data = cells;
+    view->cells_with_br = cells_with_br;
+    view->cell_oam_attrs = oam_attrs;
+    view->cell_vram_transfer = transfer;
+    view->cell_transfer_entries = transfer_entries;
+    view->data.cell_bank.numCells = num_cells;
+    view->data.cell_bank.cellBankAttr = cell_bank_attr;
+    view->data.cell_bank.pCellDataArrayHead =
+        (NNSG2dCellData *)(
+            cells_with_br != NULL ? (void *)cells_with_br : (void *)cells);
+    view->data.cell_bank.mappingMode = (NNSG2dCharacterDataMappingType)mapping_mode;
+    view->data.cell_bank.pVramTransferData = transfer;
+    view->data.cell_bank.pStringBank =
+        string_offset == 0u ? NULL : (void *)(payload + string_offset);
+    view->data.cell_bank.pExtendedData = NULL;
+    *output = &view->data.cell_bank;
+    (void)oam_bytes;
+    return TRUE;
+}
 
 /*
  * PCMP is a compact NCLR block: count, reserved word, then a body-relative
@@ -863,6 +1133,11 @@ void Arkeon_NNS_G2dResourceReset(void)
     while (view != NULL) {
         ArkeonNnsG2dResourceView *next = view->next;
         free(view->palette_indices);
+        free(view->cell_data);
+        free(view->cells_with_br);
+        free(view->cell_oam_attrs);
+        free(view->cell_vram_transfer);
+        free(view->cell_transfer_entries);
         free(view->animation_sequences);
         free(view->animation_frames);
         free(view);
