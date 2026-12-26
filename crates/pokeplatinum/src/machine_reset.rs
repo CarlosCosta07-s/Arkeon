@@ -194,6 +194,16 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
         UnitGlobalReset::ClearedByMachineReset,
     ),
     ("sCache", UnitGlobalReset::ClearedByMachineReset),
+    // Callback counters used only by the synthetic NNS G2D controller probe;
+    // the probe explicitly resets both values before observing them.
+    (
+        "sAnimCtrlProbeCallbackCount",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sAnimCtrlProbeCallbackFrame",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
     // Subconjunto original de rtc.c.
     ("sRTCState", UnitGlobalReset::ClearedByMachineReset),
     // brightness_controller.c original: transições das telas superior e inferior.
