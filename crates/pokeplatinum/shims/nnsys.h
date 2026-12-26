@@ -756,6 +756,7 @@ BOOL NNS_G2dGetUnpackedCharacterData(void *resource, NNSG2dCharacterData **outpu
 BOOL NNS_G2dGetUnpackedScreenData(void *resource, NNSG2dScreenData **output);
 BOOL NNS_G2dGetUnpackedPaletteData(void *resource, NNSG2dPaletteData **output);
 BOOL NNS_G2dGetUnpackedCellBank(void *resource, NNSG2dCellDataBank **output);
+const NNSG2dCellData *NNS_G2dGetCellDataByIdx(const NNSG2dCellDataBank *bank, uint16_t index);
 BOOL NNS_G2dGetUnpackedAnimBank(void *resource, NNSG2dAnimBankData **output);
 const NNSG2dAnimSequence *NNS_G2dGetAnimSequenceByIdx(const NNSG2dAnimBankData *bank, uint16_t index);
 BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *resource, NNSG2dPaletteCompressInfo **output);
