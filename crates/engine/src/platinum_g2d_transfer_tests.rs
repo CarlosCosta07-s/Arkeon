@@ -23,7 +23,6 @@ const VRAM_2D_SUB: u32 = 2;
 const VRAM_3D_MAIN: u32 = 0;
 const ADDR_NONE: u32 = 0xFFFF_FFFF;
 const GX_OBJVRAMMODE_CHAR_1D_32K: u32 = 1 << 4;
-const NNS_GFD_DST_2D_OBJ_CHAR_MAIN: u32 = 19;
 
 #[repr(C)]
 struct CharacterData {
