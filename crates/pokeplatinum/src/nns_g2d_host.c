@@ -595,6 +595,95 @@ void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u
     }
 }
 
+int Arkeon_NNS_G2dRendererAbiProbe(void)
+{
+    NNSG2dRendererInstance renderer;
+    NNSG2dRenderSurface main_surface;
+    NNSG2dRenderSurface sub_surface;
+    NNSG2dImageProxy image_proxy;
+    NNSG2dImagePaletteProxy palette_proxy;
+    NNSG2dPaletteSwapTable palette_table;
+    const u32 before_rejected = Arkeon_NNS_G2dRejectedCount();
+
+    memset(&image_proxy, 0, sizeof(image_proxy));
+    memset(&palette_proxy, 0, sizeof(palette_proxy));
+    memset(&palette_table, 0, sizeof(palette_table));
+
+    NNS_G2dInitRenderer(&renderer);
+    if (renderer.rendererCore.pCurrentTargetSurface != NULL
+        || renderer.rendererCore.affineOverwriteMode != NNS_G2D_RND_AFFINE_OVERWRITE_DOUBLE
+        || renderer.rendererCore.pImgProxy != NULL
+        || renderer.rendererCore.pPltProxy != NULL
+        || renderer.rendererCore.flipFlag != NNS_G2D_RENDERERFLIP_NONE
+        || renderer.rendererCore.bDrawEnable != TRUE
+        || renderer.pTargetSurfaceList != NULL
+        || renderer.pCurrentSurface != NULL
+        || renderer.pPaletteSwapTbl != NULL
+        || renderer.opzHint != NNS_G2D_RDR_OPZHINT_NONE
+        || renderer.spriteZoffsetStep != 0
+        || renderer.overwriteEnableFlag != NNS_G2D_RND_OVERWRITE_NONE) {
+        return 1;
+    }
+
+    NNS_G2dInitRenderSurface(&main_surface);
+    NNS_G2dInitRenderSurface(&sub_surface);
+    if (main_surface.bActive != TRUE
+        || main_surface.type != NNS_G2D_SURFACETYPE_MAX
+        || main_surface.pNextSurface != NULL
+        || main_surface.viewRect.posTopLeft.x != 0
+        || main_surface.viewRect.posTopLeft.y != 0
+        || main_surface.viewRect.sizeView.x != 0
+        || main_surface.viewRect.sizeView.y != 0) {
+        return 2;
+    }
+
+    main_surface.type = NNS_G2D_SURFACETYPE_MAIN2D;
+    sub_surface.type = NNS_G2D_SURFACETYPE_SUB2D;
+    NNS_G2dAddRendererTargetSurface(&renderer, &main_surface);
+    NNS_G2dAddRendererTargetSurface(&renderer, &sub_surface);
+    if (renderer.pTargetSurfaceList != &sub_surface
+        || sub_surface.pNextSurface != &main_surface
+        || main_surface.pNextSurface != NULL) {
+        return 3;
+    }
+
+    NNS_G2dSetRendererImageProxy(&renderer, &image_proxy, &palette_proxy);
+    NNS_G2dSetRendererPaletteTbl(&renderer, &palette_table);
+    NNS_G2dSetRendererSpriteZoffset(&renderer, FX32_ONE / 2);
+    NNS_G2dSetRendererOverwriteEnable(
+        &renderer,
+        NNS_G2D_RND_OVERWRITE_PRIORITY | NNS_G2D_RND_OVERWRITE_MOSAIC);
+    NNS_G2dSetRendererOverwriteDisable(&renderer, NNS_G2D_RND_OVERWRITE_MOSAIC);
+    NNS_G2dSetRendererOverwritePriority(&renderer, 3u);
+    NNS_G2dSetRendererOverwriteMosaicFlag(&renderer, TRUE);
+    NNS_G2dSetRendererOverwriteOBJMode(&renderer, GX_OAM_MODE_NORMAL);
+    NNS_G2dSetRendererOverwritePlttNo(&renderer, 5u);
+    NNS_G2dSetRendererOverwritePlttNoOffset(&renderer, 2u);
+    if (renderer.rendererCore.pImgProxy != &image_proxy
+        || renderer.rendererCore.pPltProxy != &palette_proxy
+        || renderer.pPaletteSwapTbl != &palette_table
+        || renderer.spriteZoffsetStep != FX32_ONE / 2
+        || renderer.overwriteEnableFlag != NNS_G2D_RND_OVERWRITE_PRIORITY
+        || renderer.overwritePriority != 3u
+        || renderer.overwriteMosaicFlag != TRUE
+        || renderer.overwriteObjMode != GX_OAM_MODE_NORMAL
+        || renderer.overwritePlttNo != 5u
+        || renderer.overwritePlttNoOffset != 2u) {
+        return 4;
+    }
+
+    /* Duplicate registration is rejected without corrupting the linked list. */
+    NNS_G2dAddRendererTargetSurface(&renderer, &main_surface);
+    if (renderer.pTargetSurfaceList != &sub_surface
+        || sub_surface.pNextSurface != &main_surface
+        || main_surface.pNextSurface != NULL
+        || Arkeon_NNS_G2dRejectedCount() != before_rejected + 1u) {
+        return 5;
+    }
+
+    return 0;
+}
+
 /* ---- cell transfer state manager ---------------------------------------- */
 
 #define CELL_TRANSFER_ENGINE_COUNT 3u
