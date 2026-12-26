@@ -152,7 +152,7 @@ A adaptação host é limitada a correções necessárias para a ABI de 64 bits 
 
 O carregador agora compila como unidade host junto das views NCGR/NSCR/NCLR descritas na seção anterior. Os caminhos básicos de tiles, tilemap e paleta podem usar as APIs NNS G2D implementadas; a inclusão no archive não significa que a tela de abertura já esteja ligada ao loop jogável.
 
-Ainda pendem os contratos `NNS_G2dGetUnpackedCellBank` e `NNS_G2dLoadPaletteEx`, assim como providers de VRAM estendida. Os contratos `NNS_G2dGetUnpackedAnimBank` e `NNS_G2dGetUnpackedPaletteCompressInfo` foram implementados nos incrementos 12 e 13 abaixo. Os demais caminhos não devem ser chamados até a implementação real e os testes de ABI correspondentes.
+Os contratos `NNS_G2dGetUnpackedCellBank`, `NNS_G2dLoadPaletteEx`, `NNS_G2dGetUnpackedAnimBank` e `NNS_G2dGetUnpackedPaletteCompressInfo` já têm providers host-native e probes sintéticos nos incrementos 12–15. Permanecem pendentes os caminhos de paleta estendida F/G/I, atributos estendidos de célula, transferência de caracteres por célula e a integração completa de `sprite.c`/`game_opening`.
 
 
 ## 17. Incremento 10: transformação afim NANR no renderer OBJ
@@ -161,7 +161,7 @@ O método render_nanr_cell_frame agora aplica as propriedades NANR Affine depois
 
 Os testes sintéticos verificam escala horizontal 2x combinada com translação e a recusa de escala nula. A implementação é uma primeira integração host do resultado afim: ainda precisa ser comparada com o comportamento de NitroSystem em cenas reais e com os limites de precisão/ordem de transformação do jogo.
 
-Limites: isso não implementa ainda a pilha de matrizes e os flags de override de sprite.c; também não conecta a animação à cena game_opening, não processa NMCR/multicélulas e não comprova primeiro boot jogável. Não foi executado build/teste local nesta alteração; o status de CI consultado para o commit ainda não retornou verificações.
+Limites: a transformação afim já é aplicada pelo renderer host, mas não substitui a pilha de matrizes e os flags de override de `sprite.c`. O parser NMCR e a resolução de dados da multicélula foram adicionados no incremento 11; a composição e a execução das animações-filhas continuam pendentes. Isso ainda não conecta a cena completa `game_opening` nem comprova primeiro boot jogável.
 
 
 ## 18. Incremento 11: parser NMCR e resolução do nível multicélula (21/12/2026)
@@ -185,7 +185,7 @@ O provider C NNS_G2dGetUnpackedAnimBank agora reconhece o recurso RNAN/KNBA e va
 
 As arrays host-native ficam em sidecars vinculados à alocação original e são liberadas pelo observador de Heap_Free ou pelo reset do módulo. A prova sintética cobre sequências INDEX, SRT e T, ponteiros relocados, durações, offsets inválidos e bloco truncado. NNS_G2dGetAnimSequenceByIdx está implementado sobre essa view e testa o índice zero, o último válido, o primeiro inválido e 0xFFFF. O teste C/Rust existente chama o probe junto das verificações dos recursos NCGR, NSCR, NCLR, NCER, PCMP e NANR.
 
-Limite: o provider fecha a leitura/relocação do banco NANR e a consulta de sequências, mas não implementa o controlador temporal NNS, a aplicação das propriedades dos frames à célula, a pilha de matrizes de sprite, a emissão OAM integrada por sprite.c nem a execução da cena de abertura. A validação completa ainda depende de CI; não comprova primeiro boot jogável.
+Limite histórico atualizado pelos incrementos 23 e 24: o controlador temporal NNS e a aplicação de propriedades `INDEX`, `INDEX_SRT` e `INDEX_T` à célula host já estão implementados e cobertos por probes. Ainda faltam a pilha de matrizes/overrides de sprite, a integração completa de `sprite.c`, o fluxo de OAM da cena e a execução de `game_opening`. Isso não comprova primeiro boot jogável.
 
 
 ## 20. Incremento 13: view host do índice de paletas PCMP
@@ -210,4 +210,20 @@ O provider NNS_G2dGetUnpackedCellBank agora localiza RECN/KBEC e valida a tabela
 
 O probe sintético verifica os dois layouts de célula (com e sem bounding rectangle), múltiplos OAMs, retângulos com coordenadas negativas, o descritor/tabela de transferências, offsets inválidos e bloco truncado. NNS_G2dGetCellDataByIdx também valida o banco e o índice, retornando as duas células de teste e recusando o primeiro índice após o fim e 0xFFFF. A liberação dos sidecars está ligada ao observador Heap_Free e ao reset de recursos G2D.
 
-Limite: blocos `pExtendedData` de atributos adicionais de célula ainda são recusados em vez de expor offsets sem relocação. Isso não implementa o controlador NANR, desenho de células, multicélulas, pilha de matrizes ou a cena de abertura. O provider precisa passar no CI e ser exercitado por recursos reais antes de ser considerado pronto para o jogo.
+Limite: blocos `pExtendedData` de atributos adicionais de célula ainda são recusados em vez de expor offsets sem relocação. A seleção da célula por frame e a atualização SRT agora são cobertas pelo incremento 24, mas isso não implementa o upload de caracteres por célula, a pilha de matrizes, os overrides de sprite, o ciclo de OAM integrado nem a cena de abertura. O provider ainda precisa passar no CI e ser exercitado com recursos reais.
+
+## 23. Incremento 16: controlador temporal de animação NNS
+
+O host agora fornece o controlador NNS usado por NANR: inicialização, vínculo de sequência, seleção de frame, avanço por delta FX32, restart, velocidade negativa, modos forward/reverse e loop, callback de frame e callback de última passagem. O cursor de frame é validado contra a sequência antes de cada operação; a multiplicação de tempo usa intermediário de 64 bits, o avanço excessivo é limitado e sequências com durações zero não podem criar loop infinito.
+
+O contrato de callback de último frame preserva o instante acumulado da sequência, enquanto callbacks por frame recebem o índice do frame alcançado. A direção `bReverse` é preservada ao vincular outra sequência, como no código Nitro de referência; testes que desejam iniciar em forward depois de uma reprodução reversa limpam esse estado explicitamente.
+
+O probe C/Rust verifica bind inicial, limites temporais, forward/reverse loop, término de sequência forward, callbacks, velocidade negativa, frames de duração zero e sequência inválida. A execução CI que contém essas alterações ainda precisa ser validada em Linux e Windows.
+
+## 24. Incremento 17: ponte entre NANR e célula NCER
+
+O host agora implementa `NNS_G2dInitCellAnimation`, `NNS_G2dSetCellAnimationSequence`, `NNS_G2dTickCellAnimation`, `NNS_G2dSetCellAnimationCurrentFrame`, `NNS_G2dRestartCellAnimation` e `NNS_G2dSetCellAnimationSpeed`. Ao mudar o frame ativo, o bridge interpreta a propriedade NANR, resolve o índice pelo `NNS_G2dGetCellDataByIdx` e atualiza `pCurrentCell` e `NNSG2dSRTControl`.
+
+Os três elementos suportados pelo parser — `INDEX`, `INDEX_SRT` e `INDEX_T` — são tratados separadamente. O caso simples mantém escala unitária; `INDEX_SRT` aplica escala, rotação e translação; `INDEX_T` aplica apenas translação. Índices de célula fora do banco resultam em `pCurrentCell == NULL`, sem leitura fora da tabela. O init mantém o handle de transferência no estado inválido porque o caminho de upload de caracteres por célula ainda não foi implementado.
+
+O probe C/Rust cobre seleção de célula, avanço de frame, seleção manual, restart, escala/rotação/translação, índice inválido, sequência nula e alteração de velocidade. Isso valida a ponte de dados entre relógio NANR e célula NCER; não liga ainda o resultado à pilha de matrizes, ao upload VRAM ou ao pipeline OAM completo.
