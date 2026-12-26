@@ -385,7 +385,6 @@ mod tests {
     }
 }
 
-
 /// Registers the session-bound OBJ/OAM transfers behind the host NNS G2D ABI.
 /// The callbacks remain valid for the process lifetime; each call resolves the
 /// current thread's GuestMemorySession binding.
