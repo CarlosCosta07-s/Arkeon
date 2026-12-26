@@ -75,12 +75,15 @@ void Arkeon_NNS_G2dRecordRejected(void)
 
 void NNS_G2dInitImageProxy(NNSG2dImageProxy *proxy)
 {
+    proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_3DMAIN] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->attr.sizeS = 0u;
+    proxy->attr.sizeT = 0u;
     proxy->attr.fmt = GX_TEXFMT_NONE;
-    proxy->attr.sizeS = 0;
-    proxy->attr.sizeT = 0;
     proxy->attr.bExtendedPlt = FALSE;
-    proxy->vramLocation[0] = NNS_G2D_VRAM_ADDR_NONE;
-    proxy->vramLocation[1] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->attr.plttUse = 0u;
+    proxy->attr.mappingType = GX_OBJVRAMMODE_CHAR_2D;
 }
 
 static BOOL ImageTypeSupported(NNS_G2D_VRAM_TYPE type)
@@ -96,14 +99,15 @@ static BOOL ImageTypeSupported(NNS_G2D_VRAM_TYPE type)
 static void RecordImage(const NNSG2dCharacterData *data, u32 baseAddr, NNS_G2D_VRAM_TYPE type,
     NNSG2dImageProxy *proxy)
 {
+    proxy->attr.sizeS = (u32)data->W * 8u;
+    proxy->attr.sizeT = (u32)data->H * 8u;
     proxy->attr.fmt = data->pixelFmt;
-    proxy->attr.sizeS = (u16)(data->W * 8);
-    proxy->attr.sizeT = (u16)(data->H * 8);
+    proxy->attr.mappingType = data->mappingType;
     if (((u32)type) & NNS_G2D_VRAM_TYPE_2DMAIN) {
-        proxy->vramLocation[0] = baseAddr;
+        proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] = baseAddr;
     }
     if (((u32)type) & NNS_G2D_VRAM_TYPE_2DSUB) {
-        proxy->vramLocation[1] = baseAddr;
+        proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB] = baseAddr;
     }
 }
 
@@ -164,10 +168,10 @@ void NNS_G2dLoadImageVramTransfer(const NNSG2dCharacterData *data, u32 baseAddr,
 u32 NNS_G2dGetImageLocation(const NNSG2dImageProxy *proxy, NNS_G2D_VRAM_TYPE type)
 {
     if (type == NNS_G2D_VRAM_TYPE_2DMAIN) {
-        return proxy->vramLocation[0];
+        return proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN];
     }
     if (type == NNS_G2D_VRAM_TYPE_2DSUB) {
-        return proxy->vramLocation[1];
+        return proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB];
     }
     return NNS_G2D_VRAM_ADDR_NONE;
 }
@@ -181,8 +185,9 @@ void NNS_G2dInitImagePaletteProxy(NNSG2dImagePaletteProxy *proxy)
 {
     proxy->fmt = GX_TEXFMT_NONE;
     proxy->bExtendedPlt = FALSE;
-    proxy->vramLocation[0] = NNS_G2D_VRAM_ADDR_NONE;
-    proxy->vramLocation[1] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_3DMAIN] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] = NNS_G2D_VRAM_ADDR_NONE;
+    proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB] = NNS_G2D_VRAM_ADDR_NONE;
 }
 
 void NNS_G2dLoadPalette(const NNSG2dPaletteData *data, u32 baseAddr, NNS_G2D_VRAM_TYPE type,
@@ -197,11 +202,11 @@ void NNS_G2dLoadPalette(const NNSG2dPaletteData *data, u32 baseAddr, NNS_G2D_VRA
     }
     if (((u32)type) & NNS_G2D_VRAM_TYPE_2DMAIN) {
         GX_LoadOBJPltt(data->pRawData, baseAddr, data->szByte);
-        proxy->vramLocation[0] = baseAddr;
+        proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] = baseAddr;
     }
     if (((u32)type) & NNS_G2D_VRAM_TYPE_2DSUB) {
         GXS_LoadOBJPltt(data->pRawData, baseAddr, data->szByte);
-        proxy->vramLocation[1] = baseAddr;
+        proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB] = baseAddr;
     }
     proxy->fmt = data->fmt;
     proxy->bExtendedPlt = FALSE;
@@ -297,10 +302,10 @@ void NNS_G2dLoadPaletteEx(
     proxy->fmt = data->fmt;
     proxy->bExtendedPlt = FALSE;
     if (((u32)type) & NNS_G2D_VRAM_TYPE_2DMAIN) {
-        proxy->vramLocation[0] = baseAddr;
+        proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] = baseAddr;
     }
     if (((u32)type) & NNS_G2D_VRAM_TYPE_2DSUB) {
-        proxy->vramLocation[1] = baseAddr;
+        proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB] = baseAddr;
     }
 }
 
@@ -338,8 +343,8 @@ int Arkeon_NNS_G2dPaletteExProbe(void)
 
     if (proxy.fmt != GX_TEXFMT_PLTT16
         || proxy.bExtendedPlt != FALSE
-        || proxy.vramLocation[0] != 0u
-        || proxy.vramLocation[1] != 0u) {
+        || proxy.vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] != 0u
+        || proxy.vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB] != 0u) {
         return 1;
     }
     return 0;
@@ -348,10 +353,10 @@ int Arkeon_NNS_G2dPaletteExProbe(void)
 u32 NNS_G2dGetImagePaletteLocation(const NNSG2dImagePaletteProxy *proxy, NNS_G2D_VRAM_TYPE type)
 {
     if (type == NNS_G2D_VRAM_TYPE_2DMAIN) {
-        return proxy->vramLocation[0];
+        return proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN];
     }
     if (type == NNS_G2D_VRAM_TYPE_2DSUB) {
-        return proxy->vramLocation[1];
+        return proxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DSUB];
     }
     return NNS_G2D_VRAM_ADDR_NONE;
 }
@@ -694,7 +699,8 @@ static s32 g2d_renderer_sign_extend_y(u16 attr0)
 
 static void g2d_renderer_set_oam_position(
     GXOamAttr *oam,
-    const MtxFx32 *matrix)
+    const MtxFx32 *matrix,
+    const NNSG2dViewRect *view_rect)
 {
     const s32 x = g2d_renderer_sign_extend_x(oam->attr1);
     const s32 y = g2d_renderer_sign_extend_y(oam->attr0);
@@ -702,10 +708,12 @@ static void g2d_renderer_set_oam_position(
     const fx32 y_fx = (fx32)(y * FX32_ONE);
     const fx32 transformed_x =
         g2d_renderer_fx_mul(matrix->_00, x_fx)
-        + g2d_renderer_fx_mul(matrix->_01, y_fx) + matrix->_20;
+        + g2d_renderer_fx_mul(matrix->_01, y_fx) + matrix->_20
+        - (view_rect != NULL ? view_rect->posTopLeft.x : 0);
     const fx32 transformed_y =
         g2d_renderer_fx_mul(matrix->_10, x_fx)
-        + g2d_renderer_fx_mul(matrix->_11, y_fx) + matrix->_21;
+        + g2d_renderer_fx_mul(matrix->_11, y_fx) + matrix->_21
+        - (view_rect != NULL ? view_rect->posTopLeft.y : 0);
     const s32 out_x = transformed_x / FX32_ONE;
     const s32 out_y = transformed_y / FX32_ONE;
 
@@ -858,6 +866,19 @@ static void g2d_renderer_draw_cell_to_surface(
     core->pFuncOamAffineRegister = surface->pFuncOamAffineRegister;
     core->pCurrentMxt = matrix;
     core->bDrawEnable = TRUE;
+    {
+        const u32 mapping = renderer->rendererCore.pImgProxy != NULL
+            ? renderer->rendererCore.pImgProxy->attr.mappingType
+            : (u32)GX_OBJVRAMMODE_CHAR_2D;
+        const u32 size_shift = ((mapping >> 20) & 3u) + 5u;
+        const NNS_G2D_VRAM_TYPE vram_type = (NNS_G2D_VRAM_TYPE)surface->type;
+        const u32 image_addr = renderer->rendererCore.pImgProxy != NULL
+            ? NNS_G2dGetImageLocation(renderer->rendererCore.pImgProxy, vram_type)
+            : NNS_G2D_VRAM_ADDR_NONE;
+        core->base2DCharOffset = image_addr == NNS_G2D_VRAM_ADDR_NONE
+            ? 0u
+            : (image_addr >> size_shift);
+    }
 
     if (surface->pBeforeDrawCellBackFuncCore != NULL) {
         surface->pBeforeDrawCellBackFuncCore(core, cell);
@@ -895,7 +916,14 @@ static void g2d_renderer_draw_cell_to_surface(
             continue;
         }
 
-        g2d_renderer_set_oam_position(oam, matrix);
+        g2d_renderer_set_oam_position(oam, matrix, &surface->viewRect);
+        {
+            const u32 char_mask = 0x03FFu;
+            const u32 char_number = (u32)oam->attr2 & char_mask;
+            const u32 base_offset = core->base2DCharOffset;
+            oam->attr2 = (u16)((oam->attr2 & (u16)~char_mask)
+                | ((char_number + base_offset) & char_mask));
+        }
         if (affine) {
             MtxFx22 m22;
             if (surface->pFuncOamAffineRegister == NULL) {
