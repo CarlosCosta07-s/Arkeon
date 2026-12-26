@@ -766,6 +766,16 @@ static BOOL g2d_cell_transfer_probe_register(
 int Arkeon_NNS_G2dCellTransferProbe(void)
 {
     NNSG2dCellTransferState states[1];
+    NNSG2dCellData cells[3];
+    NNSG2dCellVramTransferData transfer_entries[3] = {
+        { 0u, 8u }, { 4u, 8u }, { 8u, 16u }
+    };
+    NNSG2dVramTransferData transfer_data;
+    NNSG2dCellDataBank cell_bank;
+    NNSG2dAnimFrameData animation_frame;
+    NNSG2dAnimSequence animation_sequence;
+    NNSG2dCellAnimation cell_animation;
+    u16 animation_cell_index = 2u;
     u8 ncgr[64] = { 0 };
     u8 ncbr[64] = { 0 };
     u32 handle;
@@ -786,16 +796,50 @@ int Arkeon_NNS_G2dCellTransferProbe(void)
         CELL_TRANSFER_PROBE_FAIL(1);
     }
 
-    NNSi_G2dInitCellTransferState(
-        handle, 0x100u, 0x200u, 0x300u, 32u, ncgr, ncbr, sizeof(ncgr));
+    memset(cells, 0, sizeof(cells));
+    memset(&transfer_data, 0, sizeof(transfer_data));
+    memset(&cell_bank, 0, sizeof(cell_bank));
+    memset(&animation_frame, 0, sizeof(animation_frame));
+    memset(&animation_sequence, 0, sizeof(animation_sequence));
+    memset(&cell_animation, 0, sizeof(cell_animation));
+
+    transfer_data.szByteMax = 32u;
+    transfer_data.pCellTransferDataArray = transfer_entries;
+    cell_bank.numCells = 3u;
+    cell_bank.pCellDataArrayHead = cells;
+    cell_bank.pVramTransferData = &transfer_data;
+
+    animation_frame.pContent = &animation_cell_index;
+    animation_frame.frames = 1u;
+    animation_sequence.numFrames = 1u;
+    animation_sequence.loopStartFrameIdx = 0u;
+    animation_sequence.animType = NNS_G2D_ANIMELEMENT_INDEX;
+    animation_sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP;
+    animation_sequence.pAnmFrameArray = &animation_frame;
+
+    NNS_G2dInitCellAnimationVramTransfered(
+        &cell_animation,
+        &animation_sequence,
+        &cell_bank,
+        handle,
+        0x100u,
+        0x200u,
+        0x300u,
+        ncgr,
+        ncbr,
+        sizeof(ncgr));
     if (states[0].bActive == FALSE
         || states[0].dstAddr[0] != 0x100u
         || states[0].dstAddr[1] != 0x200u
-        || states[0].dstAddr[2] != 0x300u) {
+        || states[0].dstAddr[2] != 0x300u
+        || cell_animation.cellTransferStateHandle != handle
+        || cell_animation.pCurrentCell != &cells[2]
+        || states[0].srcOffset != 8u
+        || states[0].szByte != 16u
+        || states[0].bTransferRequested != 7u) {
         CELL_TRANSFER_PROBE_FAIL(2);
     }
 
-    NNS_G2dSetCellTransferStateRequested(handle, 8u, 16u);
     if (states[0].bTransferRequested != 7u) {
         CELL_TRANSFER_PROBE_FAIL(3);
     }
