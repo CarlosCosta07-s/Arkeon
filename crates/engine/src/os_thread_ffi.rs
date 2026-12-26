@@ -66,6 +66,33 @@ fn with_active_session_mut<R>(operation: impl FnOnce(&mut GuestMemorySession) ->
     Some(operation(unsafe { pointer.as_mut() }))
 }
 
+/// Publica OSi_ThreadInfo.current quando o binding representa launcher ou idle.
+///
+/// A thread host idle chama esta função ao receber o token; funções Nitro que
+/// bloqueiam chamam-na novamente ao retomar. O pump também é usado em testes
+/// headless sem OS_InitThread, portanto a ausência dos registros C é um no-op.
+pub(crate) fn publish_bound_os_thread_host_current() -> bool {
+    let Some(thread_id) = OsThreadHostRuntime::bound_current_thread_id() else {
+        return false;
+    };
+    if thread_id.get() > 1 {
+        // O registro OSThread C de usuário ainda não foi implementado.
+        return false;
+    }
+
+    let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
+    if state[2] == 0 {
+        // O scheduler pode ser usado isoladamente sem os objetos C do NitroSDK.
+        return true;
+    }
+
+    let published = arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(thread_id.get());
+    if !published {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+    published
+}
+
 /// Número de chamadas OS_* de thread sem sessão válida ou com falha no host.
 #[must_use]
 pub fn os_thread_api_failure_count() -> u64 {
@@ -112,11 +139,11 @@ pub extern "C" fn os_is_thread_available() -> i32 {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_YieldThread")]
 pub extern "C" fn os_yield_thread() {
-    if !matches!(
-        OsThreadHostRuntime::yield_bound_current_thread(),
-        Ok(Some(_))
-    ) {
-        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    match OsThreadHostRuntime::yield_bound_current_thread() {
+        Ok(Some(_)) => {
+            let _ = publish_bound_os_thread_host_current();
+        }
+        _ => API_FAILURES.fetch_add(1, Ordering::Relaxed),
     }
 }
 
@@ -124,11 +151,11 @@ pub extern "C" fn os_yield_thread() {
 #[allow(non_snake_case)]
 #[unsafe(export_name = "OS_RescheduleThread")]
 pub extern "C" fn os_reschedule_thread() {
-    if !matches!(
-        OsThreadHostRuntime::reschedule_bound_current_thread(),
-        Ok(Some(_))
-    ) {
-        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    match OsThreadHostRuntime::reschedule_bound_current_thread() {
+        Ok(Some(_)) => {
+            let _ = publish_bound_os_thread_host_current();
+        }
+        _ => API_FAILURES.fetch_add(1, Ordering::Relaxed),
     }
 }
 
@@ -150,7 +177,10 @@ pub extern "C" fn os_disable_scheduler() -> u32 {
 #[unsafe(export_name = "OS_EnableScheduler")]
 pub extern "C" fn os_enable_scheduler() -> u32 {
     match OsThreadHostRuntime::enable_bound_current_scheduler() {
-        Ok(Some(previous_depth)) => previous_depth,
+        Ok(Some(previous_depth)) => {
+            let _ = publish_bound_os_thread_host_current();
+            previous_depth
+        }
         _ => {
             API_FAILURES.fetch_add(1, Ordering::Relaxed);
             0
@@ -189,11 +219,11 @@ pub extern "C" fn os_sleep(milliseconds: u32) {
     }
 
     let duration = os_sleep_duration(milliseconds);
-    if !matches!(
-        OsThreadHostRuntime::sleep_bound_current_thread_for(duration),
-        Ok(Some(_))
-    ) {
-        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+    match OsThreadHostRuntime::sleep_bound_current_thread_for(duration) {
+        Ok(Some(_)) => {
+            let _ = publish_bound_os_thread_host_current();
+        }
+        _ => API_FAILURES.fetch_add(1, Ordering::Relaxed),
     }
 }
 
@@ -241,7 +271,7 @@ mod tests {
         // O C original recebe objetos host-native, separados dos wires guest.
         assert_eq!(
             arkeon_pokeplatinum::system_abi::os_thread_host_state(),
-            [1, 1, 1, 1, 0, 16, 1, 1, 1, 32, 272, 32]
+            [1, 1, 1, 1, 0, 16, 1, 1, 1, 32, 272, 32, 1, 0]
         );
 
         // A segunda chamada não cria identidades adicionais.
@@ -251,6 +281,9 @@ mod tests {
 
     #[test]
     fn os_yield_hands_off_the_run_token_and_waits_for_resumption() {
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         use super::{os_init_thread, os_yield_thread};
         use crate::guest_memory::GuestMemorySession;
         use arkeon_ds_services::OsThreadPriority;
@@ -402,4 +435,51 @@ mod tests {
         assert_eq!(runtime.thread_count(), 2);
         assert_eq!(os_thread_api_failure_count(), before);
     }
+    #[test]
+    fn os_yield_publishes_the_active_launcher_and_idle_c_thread_records() {
+        use super::{os_init_thread, os_yield_thread, publish_bound_os_thread_host_current};
+        use crate::guest_memory::GuestMemorySession;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session = GuestMemorySession::new(64, 32);
+        session.with_os_thread_c_api(|| os_init_thread());
+
+        let runtime = session
+            .os_thread_host_runtime()
+            .expect("scheduler Nitro inicializado");
+        let (launcher, _) = runtime.system_threads().expect("launcher e idle");
+        let wait_queue = session.os_irq_wait_queue().expect("fila IRQ da sessão");
+        let idle_published = Arc::new(AtomicBool::new(false));
+        let idle_is_current = Arc::new(AtomicBool::new(false));
+        let published_flag = Arc::clone(&idle_published);
+        let current_flag = Arc::clone(&idle_is_current);
+
+        let idle_pump = runtime
+            .spawn_idle_halt_hook(wait_queue, move || {
+                published_flag.store(
+                    publish_bound_os_thread_host_current(),
+                    Ordering::Release,
+                );
+                let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
+                current_flag.store(state[12] == 0 && state[13] == 1, Ordering::Release);
+            })
+            .expect("iniciar a thread host idle");
+
+        let _launcher_binding = session
+            .bind_os_thread_execution(launcher)
+            .expect("vincular launcher");
+        os_yield_thread();
+
+        assert!(idle_published.load(Ordering::Acquire));
+        assert!(idle_is_current.load(Ordering::Acquire));
+        let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
+        assert_eq!(&state[12..14], &[1, 0], "launcher deve ser republicado ao retomar");
+
+        drop(idle_pump);
+    }
+
 }
