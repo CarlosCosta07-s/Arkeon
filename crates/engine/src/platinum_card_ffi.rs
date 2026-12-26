@@ -732,6 +732,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn card_backup_uses_lock_ids_allocated_by_the_real_os_system_work_pool() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
