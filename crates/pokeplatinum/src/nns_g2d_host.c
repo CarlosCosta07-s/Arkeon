@@ -184,6 +184,7 @@ void NNS_G2dLoadPaletteEx(
     NNS_G2D_VRAM_TYPE type,
     NNSG2dImagePaletteProxy *proxy)
 {
+    const u16 *paletteIndices;
     u32 paletteBytes;
     u32 requiredBytes;
     u32 i;
@@ -215,6 +216,7 @@ void NNS_G2dLoadPaletteEx(
         sRejected++;
         return;
     }
+    paletteIndices = (const u16 *)compressInfo->pPlttIdxTbl;
     requiredBytes = (u32)compressInfo->numPalette * paletteBytes;
     if (data->szByte < requiredBytes) {
         sRejected++;
@@ -225,7 +227,7 @@ void NNS_G2dLoadPaletteEx(
         u32 destination;
         u32 end;
 
-        if (compressInfo->pPlttIdxTbl[i] >= 16u) {
+        if (paletteIndices[i] >= 16u) {
             sRejected++;
             return;
         }
