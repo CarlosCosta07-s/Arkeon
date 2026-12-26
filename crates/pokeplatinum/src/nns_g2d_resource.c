@@ -672,10 +672,10 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     animation_payload[100] = 0x05u;
     animation_payload[102] = 0x34u;
     animation_payload[103] = 0x12u;
-    animation_payload[120] = 0x07u;
-    animation_payload[124] = 0xFCu;
-    animation_payload[125] = 0xFFu;
-    animation_payload[126] = 0x05u;
+    animation_payload[116] = 0x07u;
+    animation_payload[120] = 0xFCu;
+    animation_payload[121] = 0xFFu;
+    animation_payload[122] = 0x05u;
 
     if (!NNS_G2dGetUnpackedAnimBank(nanr, &animation)
         || animation == NULL
@@ -719,6 +719,19 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     if (NNS_G2dGetUnpackedAnimBank(nanr, &animation) || animation != NULL) {
         Arkeon_NNS_G2dResourceFreed(nanr);
         return 7;
+    }
+    animation_payload[4] = 24u;
+    animation_payload[5] = 0u;
+    animation_payload[6] = 0u;
+    animation_payload[7] = 0u;
+    animation_payload[72] = 0xFCu;
+    animation_payload[73] = 0xFFu;
+    animation_payload[74] = 0xFFu;
+    animation_payload[75] = 0xFFu;
+    nanr[20] = (u8)(sizeof(nanr) - 16u);
+    if (NNS_G2dGetUnpackedAnimBank(nanr, &animation) || animation != NULL) {
+        Arkeon_NNS_G2dResourceFreed(nanr);
+        return 8;
     }
     return 0;
 }
