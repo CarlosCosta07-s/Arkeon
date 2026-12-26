@@ -143,7 +143,9 @@ pub extern "C" fn os_yield_thread() {
         Ok(Some(_)) => {
             let _ = publish_bound_os_thread_host_current();
         }
-        _ => API_FAILURES.fetch_add(1, Ordering::Relaxed),
+        _ => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -155,7 +157,9 @@ pub extern "C" fn os_reschedule_thread() {
         Ok(Some(_)) => {
             let _ = publish_bound_os_thread_host_current();
         }
-        _ => API_FAILURES.fetch_add(1, Ordering::Relaxed),
+        _ => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -223,7 +227,9 @@ pub extern "C" fn os_sleep(milliseconds: u32) {
         Ok(Some(_)) => {
             let _ = publish_bound_os_thread_host_current();
         }
-        _ => API_FAILURES.fetch_add(1, Ordering::Relaxed),
+        _ => {
+            API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
