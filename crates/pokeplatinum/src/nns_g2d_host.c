@@ -466,39 +466,133 @@ BOOL NNS_G2dCellHasBR(const NNSG2dCellData *cell)
 
 void NNS_G2dInitRenderer(NNSG2dRendererInstance *renderer)
 {
-    renderer->spriteZoffset = 0;
-    for (u32 i = 0; i < NNS_G2D_RENDERER_MAX_SURFACES; i++) {
-        renderer->pTargetSurfaces[i] = NULL;
+    if (renderer == NULL) {
+        sRejected++;
+        return;
     }
-    renderer->numTargetSurfaces = 0;
-    renderer->pImageProxy = NULL;
-    renderer->pPaletteProxy = NULL;
+    memset(renderer, 0, sizeof(*renderer));
+    renderer->rendererCore.affineOverwriteMode = NNS_G2D_RND_AFFINE_OVERWRITE_DOUBLE;
+    renderer->rendererCore.flipFlag = NNS_G2D_RENDERERFLIP_NONE;
+    renderer->rendererCore.bDrawEnable = TRUE;
+    renderer->opzHint = NNS_G2D_RDR_OPZHINT_NONE;
+    renderer->spriteZoffsetStep = 0;
+    renderer->overwriteEnableFlag = NNS_G2D_RND_OVERWRITE_NONE;
+    renderer->overwritePriority = 0;
+    renderer->overwritePlttNo = 0;
+    renderer->overwriteObjMode = GX_OAM_MODE_NORMAL;
+    renderer->overwriteMosaicFlag = FALSE;
+    renderer->overwritePlttNoOffset = 0;
 }
 
 void NNS_G2dSetRendererSpriteZoffset(NNSG2dRendererInstance *renderer, fx32 zOffset)
 {
-    renderer->spriteZoffset = zOffset;
+    if (renderer != NULL) {
+        renderer->spriteZoffsetStep = zOffset;
+    }
 }
 
 void NNS_G2dInitRenderSurface(NNSG2dRenderSurface *surface)
 {
-    surface->viewRect.posTopLeft = (VecFx32) { 0, 0, 0 };
-    surface->viewRect.sizeView = (VecFx32) { 0, 0, 0 };
-    surface->pFuncOamRegister = NULL;
-    surface->pFuncOamAffineRegister = NULL;
-    surface->pFuncVisibilityCulling = NULL;
-    surface->type = NNS_G2D_SURFACETYPE_MAX;
-    surface->pNext = NULL;
-}
-
-/* A full renderer (all slots used) refuses the surface and counts it. */
-void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface)
-{
-    if (renderer->numTargetSurfaces >= NNS_G2D_RENDERER_MAX_SURFACES) {
+    if (surface == NULL) {
         sRejected++;
         return;
     }
-    renderer->pTargetSurfaces[renderer->numTargetSurfaces++] = surface;
+    memset(surface, 0, sizeof(*surface));
+    surface->bActive = TRUE;
+    surface->type = NNS_G2D_SURFACETYPE_MAX;
+}
+
+void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface)
+{
+    NNSG2dRenderSurface *current;
+
+    if (renderer == NULL || surface == NULL) {
+        sRejected++;
+        return;
+    }
+    for (current = renderer->pTargetSurfaceList; current != NULL; current = current->pNextSurface) {
+        if (current == surface) {
+            sRejected++;
+            return;
+        }
+    }
+    surface->pNextSurface = renderer->pTargetSurfaceList;
+    renderer->pTargetSurfaceList = surface;
+}
+
+void NNS_G2dSetRendererImageProxy(
+    NNSG2dRendererInstance *renderer,
+    const NNSG2dImageProxy *imageProxy,
+    const NNSG2dImagePaletteProxy *paletteProxy)
+{
+    if (renderer == NULL) {
+        sRejected++;
+        return;
+    }
+    renderer->rendererCore.pImgProxy = imageProxy;
+    renderer->rendererCore.pPltProxy = paletteProxy;
+}
+
+void NNS_G2dSetRendererPaletteTbl(
+    NNSG2dRendererInstance *renderer,
+    const NNSG2dPaletteSwapTable *paletteSwapTable)
+{
+    if (renderer != NULL) {
+        renderer->pPaletteSwapTbl = paletteSwapTable;
+    }
+}
+
+void NNS_G2dSetRendererOverwriteEnable(
+    NNSG2dRendererInstance *renderer,
+    NNSG2dRendererOverwriteParam flag)
+{
+    if (renderer != NULL) {
+        renderer->overwriteEnableFlag |= (u32)flag;
+    }
+}
+
+void NNS_G2dSetRendererOverwriteDisable(
+    NNSG2dRendererInstance *renderer,
+    NNSG2dRendererOverwriteParam flag)
+{
+    if (renderer != NULL) {
+        renderer->overwriteEnableFlag &= ~(u32)flag;
+    }
+}
+
+void NNS_G2dSetRendererOverwritePriority(NNSG2dRendererInstance *renderer, u16 priority)
+{
+    if (renderer != NULL) {
+        renderer->overwritePriority = priority;
+    }
+}
+
+void NNS_G2dSetRendererOverwriteMosaicFlag(NNSG2dRendererInstance *renderer, BOOL enabled)
+{
+    if (renderer != NULL) {
+        renderer->overwriteMosaicFlag = enabled;
+    }
+}
+
+void NNS_G2dSetRendererOverwriteOBJMode(NNSG2dRendererInstance *renderer, GXOamMode mode)
+{
+    if (renderer != NULL) {
+        renderer->overwriteObjMode = mode;
+    }
+}
+
+void NNS_G2dSetRendererOverwritePlttNo(NNSG2dRendererInstance *renderer, u16 palette)
+{
+    if (renderer != NULL) {
+        renderer->overwritePlttNo = palette;
+    }
+}
+
+void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u16 offset)
+{
+    if (renderer != NULL) {
+        renderer->overwritePlttNoOffset = offset;
+    }
 }
 
 /* ---- cell transfer state manager ---------------------------------------- */
