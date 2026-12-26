@@ -431,6 +431,9 @@ impl<C: IdleFrameCallbacks> IdleFramePump<C> {
             .spawn_idle_halt_hook_with_return(
                 wait_queue,
                 move || {
+                    // Keep the native C NitroSDK view aligned with the idle host
+                    // thread before its halt hook or IRQ dispatcher touches game state.
+                    let _ = crate::os_thread_ffi::publish_bound_os_thread_host_current();
                     // Nitro Idle does not advance the clock. It blocks here until
                     // the independent display/Timer3 worker latches an IRQ or
                     // a VBlank boundary asks it to drain another host source.
