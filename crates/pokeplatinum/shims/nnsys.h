@@ -992,6 +992,11 @@ typedef void (*NNSG2dRndDrawOamCallBack)(
     u16 oamIdx,
     const MtxFx32 *matrix);
 
+struct NNSG2dViewRect {
+    NNSG2dFVec2 posTopLeft;
+    NNSG2dFVec2 sizeView;
+};
+
 typedef struct NNSG2dRndCoreSurface {
     NNSG2dViewRect viewRect;
     BOOL bActive;
