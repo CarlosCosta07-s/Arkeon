@@ -20,7 +20,12 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_OsThreadHostAbiLayout(values: *mut usize);
     fn Arkeon_Pokeplatinum_InitializeOsThreadHostState() -> i32;
     fn Arkeon_Pokeplatinum_OsThreadHostState(values: *mut usize);
-    fn Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(thread_id: u64) -> i32;
+    fn Arkeon_Pokeplatinum_OsThreadHostCurrentId() -> u64;
+    fn Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(
+        thread_id: u64,
+        previous_waiting: i32,
+        previous_terminated: i32,
+    ) -> i32;
 }
 
 #[cfg(test)]
@@ -105,11 +110,23 @@ pub fn initialize_os_thread_host_state() -> bool {
 /// Returns the initialized host C thread-info prefix and launcher/idle metadata.
 #[must_use]
 #[allow(unsafe_code)]
-pub fn os_thread_host_state() -> [usize; 14] {
-    let mut values = [0_usize; 14];
-    // SAFETY: the C helper writes exactly fourteen scalar metadata values.
+pub fn os_thread_host_state() -> [usize; 16] {
+    let mut values = [0_usize; 16];
+    // SAFETY: the C helper writes exactly sixteen scalar metadata values.
     unsafe { Arkeon_Pokeplatinum_OsThreadHostState(values.as_mut_ptr()) };
     values
+}
+
+/// Retorna o ID Nitro do registro C que ocupa OSi_ThreadInfo.current.
+///
+/// Somente os registros de sistema têm IDs neste adaptador; u64::MAX indica
+/// que o ponteiro atual não corresponde ao launcher nem ao idle.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn os_thread_host_current_id() -> Option<u64> {
+    // SAFETY: o helper retorna um ID numérico e nunca expõe ponteiros C.
+    let id = unsafe { Arkeon_Pokeplatinum_OsThreadHostCurrentId() };
+    (id != u64::MAX).then_some(id)
 }
 
 /// Publica o registro C host-native que corresponde à identidade Nitro ativa.
@@ -118,10 +135,20 @@ pub fn os_thread_host_state() -> [usize; 14] {
 /// de usuário exigem criação/registro C e não podem ser mapeadas por este helper.
 #[must_use]
 #[allow(unsafe_code)]
-pub fn publish_os_thread_host_current(thread_id: u64) -> bool {
-    // SAFETY: o argumento é um ID numérico; o helper C aceita somente os dois
-    // registros estáticos próprios e nunca converte o ID em ponteiro.
-    unsafe { Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(thread_id) == 1 }
+pub fn publish_os_thread_host_current(
+    thread_id: u64,
+    previous_waiting: bool,
+    previous_terminated: bool,
+) -> bool {
+    // SAFETY: os argumentos são IDs/flags escalares; o helper C aceita somente
+    // os dois registros estáticos próprios e nunca converte o ID em ponteiro.
+    unsafe {
+        Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(
+            thread_id,
+            i32::from(previous_waiting),
+            i32::from(previous_terminated),
+        ) == 1
+    }
 }
 
 /// Returns the native C ABI of OSThread/OSThreadInfo as compiled for this host.
