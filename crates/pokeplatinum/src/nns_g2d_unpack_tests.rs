@@ -10,6 +10,7 @@ fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
     // toda view alocada é liberada pelo hook de ciclo de vida antes de retornar.
     unsafe extern "C" {
         fn Arkeon_NNS_G2dAnimControllerProbe() -> i32;
+        fn Arkeon_NNS_G2dCellAnimationProbe() -> i32;
     }
 
     let result = unsafe { Arkeon_NNS_G2dUnpackedResourceProbe() };
@@ -21,5 +22,13 @@ fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
     assert_eq!(
         animation_result, 0,
         "NNS G2D animation controller probe stage {animation_result}"
+    );
+
+    // SAFETY: o probe usa bancos, sequências, frames e propriedades stack-local;
+    // não registra transferência VRAM nem guarda ponteiros após retornar.
+    let cell_animation_result = unsafe { Arkeon_NNS_G2dCellAnimationProbe() };
+    assert_eq!(
+        cell_animation_result, 0,
+        "NNS G2D cell animation probe stage {cell_animation_result}"
     );
 }
