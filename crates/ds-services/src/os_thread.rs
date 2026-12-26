@@ -1885,6 +1885,17 @@ impl OsThreadHostRuntime {
             .ok_or(OsThreadSchedulerError::NoCurrentThread)
     }
 
+    /// Identidade Nitro associada à thread de sistema operacional que executa esta chamada.
+    ///
+    /// O valor é thread-local: ele identifica o titular do run-token no contexto
+    /// hospedeiro atual, sem consultar ou inferir o ponteiro C global do NitroSDK.
+    #[must_use]
+    pub fn bound_current_thread_id() -> Option<OsThreadId> {
+        ACTIVE_OS_THREAD_BINDING.with(|binding| {
+            binding.borrow().as_ref().map(|active| active.thread_id)
+        })
+    }
+
     /// Executa OS_YieldThread pela identidade vinculada à thread host atual.
     ///
     /// Fora de uma thread Nitro vinculada retorna None, permitindo que a ABI C
