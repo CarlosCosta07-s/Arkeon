@@ -890,7 +890,7 @@ mod tests {
         let mut guest = synthetic_arm9_guest_session();
         guest
             .memory_mut()
-            .with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+            .with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
         guest
             .memory_mut()
             .initialize_os_lock_pair_with_host_peer(32)
@@ -1101,7 +1101,7 @@ mod tests {
         let mut guest = synthetic_arm9_guest_session();
         guest
             .memory_mut()
-            .with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+            .with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
         guest
             .memory_mut()
             .initialize_os_lock_pair_with_host_peer(32)
@@ -1334,7 +1334,7 @@ mod tests {
         let mut guest = synthetic_arm9_guest_session();
         guest
             .memory_mut()
-            .with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+            .with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
         guest
             .memory_mut()
             .initialize_os_lock_pair_with_host_peer(32)
