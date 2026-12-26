@@ -855,7 +855,7 @@ BOOL NNS_G2dGetUnpackedAnimBank(
         const u8 *frame_entry = payload + frame_offset + (size_t)i * 8u;
         u32 property_offset = g2d_read_u32(frame_entry);
 
-        frames[i].pContent = payload + contents_offset + property_offset;
+        frames[i].pContent = (void *)(payload + contents_offset + property_offset);
         frames[i].frames = g2d_read_u16(frame_entry + 4u);
         frames[i].pad16 = g2d_read_u16(frame_entry + 6u);
     }
