@@ -267,6 +267,8 @@ const NNSG2dCellBoundingRectS16 *NNS_G2dGetCellBoundingRect(
     const NNSG2dCellData *cell);
 fx32 NNS_G2dGetCellBoundingSphereR(const NNSG2dCellData *cell);
 BOOL NNS_G2dCellHasBR(const NNSG2dCellData *cell);
+int Arkeon_NNS_G2dRenderViewProbe(void);
+int Arkeon_NNS_G2dRenderOamSurfaceProbe(void);
 
 typedef enum NNSG2dAnimCallbackType {
     NNS_G2D_ANMCALLBACKTYPE_NONE = 0,
