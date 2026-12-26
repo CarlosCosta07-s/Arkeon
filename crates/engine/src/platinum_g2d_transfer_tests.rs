@@ -45,8 +45,8 @@ struct PaletteData {
 
 #[repr(C)]
 struct ImageProxy {
-    attr: [u32; 3],
-    location: [u32; 2],
+    vram_location: [u32; 3],
+    attr: [u32; 6],
 }
 
 #[repr(C)]
@@ -118,7 +118,7 @@ unsafe extern "C" {
     fn PlttTransfer_Init(capacity: i32, heap: u32);
     fn PlttTransfer_Free();
     fn PlttTransfer_RequestWholeRange(t: *const PlttTaskTemplate) -> i32;
-    fn PlttTransfer_GetPaletteProxy(id: i32) -> *const [u32; 4];
+    fn PlttTransfer_GetPaletteProxy(id: i32) -> *const [u32; 5];
     fn VramTransfer_New(capacity: u32, heap: u32);
     fn VramTransfer_Free();
     fn VramTransfer_Process();
@@ -314,7 +314,7 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         assert_eq!(PlttTransfer_RequestWholeRange(&ptask), 1);
         let pproxy = PlttTransfer_GetPaletteProxy(9);
         assert!(!pproxy.is_null());
-        let pal_location = (*pproxy)[2]; // vramLocation[0]
+        let pal_location = (*pproxy)[3]; // 2D main: fmt, extended, 3D, main, sub
         assert_ne!(pal_location, ADDR_NONE);
         let mut pal = [0_u8; 64];
         read_guest(0x0500_0200 + pal_location, &mut pal);
@@ -326,8 +326,8 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
 
         // Mapeamento 2D: linhas de tiles com passo de 0x400 bytes.
         let mut proxy2d = ImageProxy {
-            attr: [0; 3],
-            location: [0; 2],
+            vram_location: [ADDR_NONE; 3],
+            attr: [0; 6],
         };
         NNS_G2dInitImageProxy(&mut proxy2d);
         let char2d = CharacterData {
