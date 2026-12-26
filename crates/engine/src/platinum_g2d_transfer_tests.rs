@@ -134,6 +134,7 @@ unsafe extern "C" {
         proxy: *mut ImageProxy,
     );
     fn NNS_G2dGetNewCellTransferStateHandle() -> u32;
+    fn Arkeon_NNS_G2dCellTransferProbe() -> i32;
     fn NNS_G2dFreeCellTransferStateHandle(handle: u32);
     fn NNSi_G2dInitCellTransferState(
         handle: u32,
@@ -387,6 +388,15 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         NNS_G2dFreeCellTransferStateHandle(handle);
         CellTransfer_Free(states);
         VramTransfer_Free();
+
+        // SAFETY: o probe também usa o gerenciador C global; ele roda dentro
+        // deste teste, que mantém IRQ_CONTROL_TEST_LOCK, e após liberar a
+        // tabela heap-backed usada pelo teste de integração acima.
+        let cell_transfer_probe = unsafe { Arkeon_NNS_G2dCellTransferProbe() };
+        assert_eq!(
+            cell_transfer_probe, 0,
+            "NNS G2D cell transfer probe stage {cell_transfer_probe}"
+        );
 
         PlttTransfer_Free();
         CharTransfer_Free();
