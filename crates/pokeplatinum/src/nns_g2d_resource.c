@@ -504,7 +504,7 @@ BOOL NNS_G2dGetUnpackedCellBank(
         }
     }
     if (oam_entry_count != 0u) {
-        oam_attrs = (NNSG2dCellOAMAttrData *)calloc(
+        oam_attrs = (GXOamAttr *)calloc(
             oam_entry_count, sizeof(*oam_attrs));
         if (oam_attrs == NULL) {
             free(cells);
@@ -1076,20 +1076,19 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         return 12;
     }
     {
-        NNSG2dCellDataWithBR *cells =
-            (NNSG2dCellDataWithBR *)cell_bank->pCellDataArrayHead;
+        NNSG2dCellData *cells = cell_bank->pCellDataArrayHead;
         NNSG2dCellVramTransferData *transfers =
             cell_bank->pVramTransferData->pCellTransferDataArray;
-        if (cells[0].cellData.numOAMAttrs != 2u
-            || cells[0].cellData.cellAttr != 0x1234u
-            || cells[0].cellData.pOamAttrArray == NULL
-            || cells[0].cellData.pOamAttrArray[0].attr0 != 0x0101u
-            || cells[0].cellData.pOamAttrArray[1].attr2 != 0x0606u
+        if ((cells[0].cellAttr & NNS_G2D_CELLATTR_HAS_BR) == 0u
+            || cells[0].numOAMAttrs != 2u
+            || cells[0].pOamAttrArray == NULL
+            || cells[0].pOamAttrArray[0].attr0 != 0x0101u
+            || cells[0].pOamAttrArray[1].attr2 != 0x0606u
             || cells[0].boundingRect.maxX != 100
             || cells[0].boundingRect.minX != -100
-            || cells[1].cellData.numOAMAttrs != 1u
-            || cells[1].cellData.pOamAttrArray == NULL
-            || cells[1].cellData.pOamAttrArray[0].attr1 != 0x0808u
+            || cells[1].numOAMAttrs != 1u
+            || cells[1].pOamAttrArray == NULL
+            || cells[1].pOamAttrArray[0].attr1 != 0x0808u
             || cells[1].boundingRect.maxY != 30
             || cells[1].boundingRect.minY != -30
             || cell_bank->pVramTransferData->szByteMax != 64u
@@ -1128,8 +1127,9 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         || cell_bank->cellBankAttr != 0u
         || cell_bank->mappingMode != NNS_G2D_CHARACTERMAPPING_2D
         || cell_bank->pVramTransferData != NULL
+        || (cell_bank->pCellDataArrayHead[0].cellAttr & NNS_G2D_CELLATTR_HAS_BR) != 0u
         || cell_bank->pCellDataArrayHead[0].numOAMAttrs != 1u
-        || cell_bank->pCellDataArrayHead[0].cellAttr != 0x1111u
+        || cell_bank->pCellDataArrayHead[0].cellAttr != 0x1110u
         || cell_bank->pCellDataArrayHead[0].pOamAttrArray[0].attr2 != 0x0C0Cu
         || cell_bank->pCellDataArrayHead[1].numOAMAttrs != 2u
         || cell_bank->pCellDataArrayHead[1].cellAttr != 0x2222u
