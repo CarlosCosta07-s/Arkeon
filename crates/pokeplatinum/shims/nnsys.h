@@ -254,6 +254,10 @@ struct NNSG2dCellData {
     s16 boundingSphereR;
     s16 pad16_;
 };
+const NNSG2dCellBoundingRectS16 *NNS_G2dGetCellBoundingRect(
+    const NNSG2dCellData *cell);
+fx32 NNS_G2dGetCellBoundingSphereR(const NNSG2dCellData *cell);
+BOOL NNS_G2dCellHasBR(const NNSG2dCellData *cell);
 
 typedef enum NNSG2dAnimCallbackType {
     NNS_G2D_ANMCALLBACKTYPE_NONE = 0,
