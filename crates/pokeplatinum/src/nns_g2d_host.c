@@ -231,7 +231,7 @@ void NNS_G2dLoadPaletteEx(
             sRejected++;
             return;
         }
-        destination = (u32)compressInfo->pPlttIdxTbl[i] * paletteBytes;
+        destination = (u32)paletteIndices[i] * paletteBytes;
         if (baseAddr > 0x0200u
             || destination > 0x0200u - baseAddr
             || paletteBytes > 0x0200u - baseAddr - destination) {
@@ -247,7 +247,7 @@ void NNS_G2dLoadPaletteEx(
 
     for (i = 0u; i < (u32)compressInfo->numPalette; i++) {
         u32 destination = baseAddr
-            + (u32)compressInfo->pPlttIdxTbl[i] * paletteBytes;
+            + (u32)paletteIndices[i] * paletteBytes;
         const u8 *source = (const u8 *)data->pRawData + i * paletteBytes;
 
         if (((u32)type) & NNS_G2D_VRAM_TYPE_2DMAIN) {
