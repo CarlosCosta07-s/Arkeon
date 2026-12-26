@@ -72,6 +72,20 @@ static u64 g2d_read_u64(const u8 *bytes)
         | ((u64)g2d_read_u32(bytes + 4) << 32);
 }
 
+static void g2d_write_u16(u8 *bytes, u16 value)
+{
+    bytes[0] = (u8)(value & 0xFFu);
+    bytes[1] = (u8)(value >> 8);
+}
+
+static void g2d_write_u32(u8 *bytes, u32 value)
+{
+    bytes[0] = (u8)(value & 0xFFu);
+    bytes[1] = (u8)((value >> 8) & 0xFFu);
+    bytes[2] = (u8)((value >> 16) & 0xFFu);
+    bytes[3] = (u8)((value >> 24) & 0xFFu);
+}
+
 /*
  * Validates the common Nitro header and walks its bounded section table.
  * Signatures are compared as stored little-endian bytes ("RAHC", "NRCS",
@@ -895,12 +909,15 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     u8 nscr[40] = { 0 };
     u8 nclr[72] = { 0 };
     u8 pcmp[40] = { 0 };
+    u8 ncer[124] = { 0 };
     u8 nanr[148] = { 0 };
     NNSG2dCharacterData *character = NULL;
     NNSG2dScreenData *screen = NULL;
     NNSG2dPaletteData *palette = NULL;
     NNSG2dPaletteCompressInfo *compress_info = NULL;
+    NNSG2dCellDataBank *cell_bank = NULL;
     NNSG2dAnimBankData *animation = NULL;
+    u8 *cell_payload = ncer + 24u;
     u8 *animation_payload = nanr + 24u;
 
     memcpy(ncgr, "RGCN", 4u);
@@ -1007,6 +1024,121 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         || compress_info != NULL) {
         Arkeon_NNS_G2dResourceFreed(pcmp);
         return 11;
+    }
+
+    /* Synthetic NCER: two cells with bounding rectangles and OAM data. */
+    memcpy(ncer, "RECN", 4u);
+    ncer[4] = 0xFFu; ncer[5] = 0xFEu;
+    ncer[6] = 0x00u; ncer[7] = 0x01u;
+    g2d_write_u32(ncer + 8u, (u32)sizeof(ncer));
+    g2d_write_u16(ncer + 12u, 16u);
+    g2d_write_u16(ncer + 14u, 1u);
+    memcpy(ncer + 16u, "KBEC", 4u);
+    g2d_write_u32(ncer + 20u, (u32)sizeof(ncer) - 16u);
+
+    g2d_write_u16(cell_payload, 2u);
+    g2d_write_u16(cell_payload + 2u, NNS_G2D_CELLBK_ATTR_CELLWITHBR);
+    g2d_write_u32(cell_payload + 4u, 24u); /* cell records */
+    g2d_write_u32(cell_payload + 8u, NNS_G2D_CHARACTERMAPPING_1D_32);
+    g2d_write_u32(cell_payload + 12u, 76u); /* VRAM transfer descriptor */
+    g2d_write_u32(cell_payload + 16u, 0u); /* no string bank */
+    g2d_write_u32(cell_payload + 20u, 0u); /* no extended attributes */
+
+    /* Cell 0 has two OAM entries and a signed bounding rectangle. */
+    g2d_write_u16(cell_payload + 24u, 2u);
+    g2d_write_u16(cell_payload + 26u, 0x1234u);
+    g2d_write_u32(cell_payload + 28u, 0u); /* OAM offset relative to OAM array */
+    g2d_write_u16(cell_payload + 32u, 100u);
+    g2d_write_u16(cell_payload + 34u, 120u);
+    g2d_write_u16(cell_payload + 36u, (u16)-100);
+    g2d_write_u16(cell_payload + 38u, (u16)-120);
+
+    /* Cell 1 has one OAM entry. Its OAM offset is 12 bytes. */
+    g2d_write_u16(cell_payload + 40u, 1u);
+    g2d_write_u16(cell_payload + 42u, 0x5678u);
+    g2d_write_u32(cell_payload + 44u, 12u);
+    g2d_write_u16(cell_payload + 48u, 20u);
+    g2d_write_u16(cell_payload + 50u, 30u);
+    g2d_write_u16(cell_payload + 52u, (u16)-20);
+    g2d_write_u16(cell_payload + 54u, (u16)-30);
+
+    /* OAM array begins immediately after the two 16-byte cell records. */
+    g2d_write_u16(cell_payload + 56u, 0x0101u);
+    g2d_write_u16(cell_payload + 58u, 0x0202u);
+    g2d_write_u16(cell_payload + 60u, 0x0303u);
+    g2d_write_u16(cell_payload + 62u, 0x0404u);
+    g2d_write_u16(cell_payload + 64u, 0x0505u);
+    g2d_write_u16(cell_payload + 66u, 0x0606u);
+    g2d_write_u16(cell_payload + 68u, 0x0707u);
+    g2d_write_u16(cell_payload + 70u, 0x0808u);
+    g2d_write_u16(cell_payload + 72u, 0x0909u);
+
+    /* The transfer array is relative to its descriptor, with one item/cell. */
+    g2d_write_u32(cell_payload + 76u, 64u);
+    g2d_write_u32(cell_payload + 80u, 8u);
+    g2d_write_u32(cell_payload + 84u, 0x10u);
+    g2d_write_u32(cell_payload + 88u, 0x20u);
+    g2d_write_u32(cell_payload + 92u, 0x30u);
+    g2d_write_u32(cell_payload + 96u, 0x10u);
+
+    if (!NNS_G2dGetUnpackedCellBank(ncer, &cell_bank)
+        || cell_bank == NULL
+        || cell_bank->numCells != 2u
+        || cell_bank->cellBankAttr != NNS_G2D_CELLBK_ATTR_CELLWITHBR
+        || cell_bank->mappingMode != NNS_G2D_CHARACTERMAPPING_1D_32
+        || cell_bank->pCellDataArrayHead == NULL
+        || cell_bank->pVramTransferData == NULL) {
+        Arkeon_NNS_G2dResourceFreed(ncer);
+        return 12;
+    }
+    {
+        NNSG2dCellDataWithBR *cells =
+            (NNSG2dCellDataWithBR *)cell_bank->pCellDataArrayHead;
+        NNSG2dCellVramTransferData *transfers =
+            cell_bank->pVramTransferData->pCellTransferDataArray;
+        if (cells[0].cellData.numOAMAttrs != 2u
+            || cells[0].cellData.cellAttr != 0x1234u
+            || cells[0].cellData.pOamAttrArray == NULL
+            || cells[0].cellData.pOamAttrArray[0].attr0 != 0x0101u
+            || cells[0].cellData.pOamAttrArray[1].attr2 != 0x0606u
+            || cells[0].boundingRect.maxX != 100
+            || cells[0].boundingRect.minX != -100
+            || cells[1].cellData.numOAMAttrs != 1u
+            || cells[1].cellData.pOamAttrArray == NULL
+            || cells[1].cellData.pOamAttrArray[0].attr1 != 0x0808u
+            || cells[1].boundingRect.maxY != 30
+            || cells[1].boundingRect.minY != -30
+            || cell_bank->pVramTransferData->szByteMax != 64u
+            || transfers == NULL
+            || transfers[0].srcDataOffset != 0x10u
+            || transfers[0].szByte != 0x20u
+            || transfers[1].srcDataOffset != 0x30u
+            || transfers[1].szByte != 0x10u) {
+            Arkeon_NNS_G2dResourceFreed(ncer);
+            return 13;
+        }
+    }
+    Arkeon_NNS_G2dResourceFreed(ncer);
+
+    /* A cell-array offset outside CEBK must not produce a partial view. */
+    g2d_write_u32(cell_payload + 4u, 0xFFFFFFFCu);
+    if (NNS_G2dGetUnpackedCellBank(ncer, &cell_bank) || cell_bank != NULL) {
+        Arkeon_NNS_G2dResourceFreed(ncer);
+        return 14;
+    }
+    g2d_write_u32(cell_payload + 4u, 24u);
+    /* A malformed OAM-relative offset is rejected before sidecar allocation. */
+    g2d_write_u32(cell_payload + 28u, 0xFFFFFFFCu);
+    if (NNS_G2dGetUnpackedCellBank(ncer, &cell_bank) || cell_bank != NULL) {
+        Arkeon_NNS_G2dResourceFreed(ncer);
+        return 15;
+    }
+    g2d_write_u32(cell_payload + 28u, 0u);
+    /* Block truncation is rejected even though the outer file header is intact. */
+    g2d_write_u32(ncer + 20u, 7u);
+    if (NNS_G2dGetUnpackedCellBank(ncer, &cell_bank) || cell_bank != NULL) {
+        Arkeon_NNS_G2dResourceFreed(ncer);
+        return 16;
     }
 
     /* Every decoder rejects a truncated block header. */
