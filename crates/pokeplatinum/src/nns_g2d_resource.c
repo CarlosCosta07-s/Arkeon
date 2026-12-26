@@ -1354,6 +1354,12 @@ int Arkeon_NNS_G2dAnimControllerProbe(void)
         return 5;
     }
 
+    /*
+     * Nitro preserves bReverse when binding a new sequence. Reset it here so
+     * this case explicitly tests forward one-shot playback after the
+     * preceding reverse-loop case, rather than inheriting reverse direction.
+     */
+    controller.bReverse = FALSE;
     sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD;
     NNS_G2dBindAnimCtrl(&controller, &sequence);
     if (!NNS_G2dSetAnimCtrlCurrentFrame(&controller, 2u)
