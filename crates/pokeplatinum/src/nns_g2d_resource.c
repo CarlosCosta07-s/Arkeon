@@ -23,8 +23,10 @@ typedef struct ArkeonNnsG2dResourceView {
     union {
         NNSG2dCharacterData character;
         NNSG2dPaletteData palette;
+        NNSG2dPaletteCompressInfo palette_compress;
         NNSG2dAnimBankData animation;
     } data;
+    u16 *palette_indices;
     NNSG2dAnimSequenceData *animation_sequences;
     NNSG2dAnimFrameData *animation_frames;
     struct ArkeonNnsG2dResourceView *next;
@@ -39,6 +41,7 @@ enum {
     ARKEON_G2D_VIEW_CHARACTER = 1u,
     ARKEON_G2D_VIEW_PALETTE = 2u,
     ARKEON_G2D_VIEW_ANIMATION = 3u,
+    ARKEON_G2D_VIEW_PALETTE_COMPRESS = 4u,
 };
 
 static ArkeonNnsG2dResourceView *sResourceViews;
@@ -158,6 +161,7 @@ void Arkeon_NNS_G2dResourceFreed(void *memory)
         ArkeonNnsG2dResourceView *view = *link;
         if (view->source == memory) {
             *link = view->next;
+            free(view->palette_indices);
             free(view->animation_sequences);
             free(view->animation_frames);
             free(view);
@@ -330,6 +334,80 @@ BOOL NNS_G2dGetUnpackedPaletteData(
     return TRUE;
 }
 
+
+
+/*
+ * PCMP is a compact NCLR block: count, reserved word, then a body-relative
+ * u32 offset to a u16 destination-palette index table. Keep the table in a
+ * host-owned sidecar so callers never interpret the 32-bit file offset as a
+ * native pointer.
+ */
+BOOL NNS_G2dGetUnpackedPaletteCompressInfo(
+    void *resource,
+    NNSG2dPaletteCompressInfo **output)
+{
+    ArkeonNitroBlockView block;
+    ArkeonNnsG2dResourceView *view;
+    const u8 *payload;
+    u16 palette_count;
+    u16 pad16;
+    u32 table_offset;
+    u16 *indices = NULL;
+    u32 i;
+
+    if (output == NULL) {
+        return FALSE;
+    }
+    *output = NULL;
+    if (!g2d_find_nitro_block(resource, "RLCN", "PMCP", &block)
+        || block.payload_size < 8u) {
+        return FALSE;
+    }
+
+    payload = block.payload;
+    palette_count = g2d_read_u16(payload);
+    pad16 = g2d_read_u16(payload + 2u);
+    table_offset = g2d_read_u32(payload + 4u);
+    if (palette_count > 16u) {
+        return FALSE;
+    }
+    if (palette_count != 0u) {
+        if (table_offset < 8u || (table_offset & 1u) != 0u
+            || (size_t)table_offset > block.payload_size
+            || (size_t)palette_count
+                > (block.payload_size - (size_t)table_offset) / sizeof(u16)) {
+            return FALSE;
+        }
+        indices = (u16 *)calloc((size_t)palette_count, sizeof(*indices));
+        if (indices == NULL) {
+            return FALSE;
+        }
+        for (i = 0u; i < (u32)palette_count; i++) {
+            const u16 index = g2d_read_u16(
+                payload + table_offset + (size_t)i * sizeof(u16));
+            if (index >= 16u) {
+                free(indices);
+                return FALSE;
+            }
+            indices[i] = index;
+        }
+    } else if (table_offset != 0u
+        && (table_offset < 8u || (size_t)table_offset > block.payload_size)) {
+        return FALSE;
+    }
+
+    view = g2d_new_resource_view(resource, ARKEON_G2D_VIEW_PALETTE_COMPRESS);
+    if (view == NULL) {
+        free(indices);
+        return FALSE;
+    }
+    view->palette_indices = indices;
+    view->data.palette_compress.numPalette = palette_count;
+    view->data.palette_compress.pad16 = pad16;
+    view->data.palette_compress.pPlttIdxTbl = indices;
+    *output = &view->data.palette_compress;
+    return TRUE;
+}
 
 /*
  * NANR/ABNK holds 32-bit offsets into three arrays. The game's C code expects
@@ -546,10 +624,12 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     u8 ncgr[52] = { 0 };
     u8 nscr[40] = { 0 };
     u8 nclr[72] = { 0 };
+    u8 pcmp[40] = { 0 };
     u8 nanr[148] = { 0 };
     NNSG2dCharacterData *character = NULL;
     NNSG2dScreenData *screen = NULL;
     NNSG2dPaletteData *palette = NULL;
+    NNSG2dPaletteCompressInfo *compress_info = NULL;
     NNSG2dAnimBankData *animation = NULL;
     u8 *animation_payload = nanr + 24u;
 
@@ -618,6 +698,46 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         return 3;
     }
     Arkeon_NNS_G2dResourceFreed(nclr);
+
+    memcpy(pcmp, "RLCN", 4u);
+    pcmp[4] = 0xFFu; pcmp[5] = 0xFEu;
+    pcmp[6] = 0x00u; pcmp[7] = 0x01u;
+    pcmp[8] = (u8)sizeof(pcmp);
+    pcmp[12] = 16u; pcmp[14] = 1u;
+    memcpy(pcmp + 16u, "PMCP", 4u);
+    pcmp[20] = 24u;
+    pcmp[24] = 3u;
+    pcmp[28] = 8u;
+    pcmp[32] = 2u; pcmp[34] = 5u; pcmp[36] = 7u;
+    if (!NNS_G2dGetUnpackedPaletteCompressInfo(pcmp, &compress_info)
+        || compress_info == NULL
+        || compress_info->numPalette != 3u
+        || compress_info->pPlttIdxTbl == NULL
+        || ((u16 *)compress_info->pPlttIdxTbl)[0] != 2u
+        || ((u16 *)compress_info->pPlttIdxTbl)[1] != 5u
+        || ((u16 *)compress_info->pPlttIdxTbl)[2] != 7u) {
+        Arkeon_NNS_G2dResourceFreed(pcmp);
+        return 9;
+    }
+    Arkeon_NNS_G2dResourceFreed(pcmp);
+
+    /* A palette index offset outside the PCMP block must be rejected. */
+    pcmp[28] = 0xF8u;
+    pcmp[29] = 0xFFu;
+    pcmp[30] = 0xFFu;
+    pcmp[31] = 0xFFu;
+    if (NNS_G2dGetUnpackedPaletteCompressInfo(pcmp, &compress_info)
+        || compress_info != NULL) {
+        Arkeon_NNS_G2dResourceFreed(pcmp);
+        return 10;
+    }
+    pcmp[28] = 8u; pcmp[29] = 0u; pcmp[30] = 0u; pcmp[31] = 0u;
+    pcmp[20] = 7u;
+    if (NNS_G2dGetUnpackedPaletteCompressInfo(pcmp, &compress_info)
+        || compress_info != NULL) {
+        Arkeon_NNS_G2dResourceFreed(pcmp);
+        return 11;
+    }
 
     /* Every decoder rejects a truncated block header. */
     ncgr[20] = 7u;
@@ -742,6 +862,7 @@ void Arkeon_NNS_G2dResourceReset(void)
     ArkeonNnsG2dResourceView *view = sResourceViews;
     while (view != NULL) {
         ArkeonNnsG2dResourceView *next = view->next;
+        free(view->palette_indices);
         free(view->animation_sequences);
         free(view->animation_frames);
         free(view);
