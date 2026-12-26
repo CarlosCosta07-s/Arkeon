@@ -86,7 +86,9 @@ pub(crate) fn publish_bound_os_thread_host_current() -> bool {
         return true;
     }
 
-    let published = arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(thread_id.get());
+    let published = arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(
+        thread_id.get(),
+    );
     if !published {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
@@ -441,6 +443,7 @@ mod tests {
         assert_eq!(runtime.thread_count(), 2);
         assert_eq!(os_thread_api_failure_count(), before);
     }
+
     #[test]
     fn os_yield_publishes_the_active_launcher_and_idle_c_thread_records() {
         use super::{os_init_thread, os_yield_thread, publish_bound_os_thread_host_current};
