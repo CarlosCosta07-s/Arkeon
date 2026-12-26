@@ -34,6 +34,11 @@ u32 Arkeon_NNS_G2dRejectedCount(void)
     return sRejected;
 }
 
+void Arkeon_NNS_G2dRecordRejected(void)
+{
+    sRejected++;
+}
+
 
 /* ---- images and palettes ------------------------------------------------ */
 
