@@ -203,3 +203,11 @@ O provider NNS_G2dLoadPaletteEx agora percorre os índices relocados pelo provid
 Os destinos 2DMAIN e 2DSUB usam as primitivas GX_LoadOBJPltt e GXS_LoadOBJPltt existentes, que escrevem na sessão ARM9. Paletas estendidas continuam recusadas explicitamente. O probe C usa duas paletas PLTT16 destinadas aos slots 3 e 7; o teste Rust verifica os 32 bytes de cada slot nos dois engines e exige que o contador de falhas da ponte GX permaneça inalterado.
 
 Limite: ainda não há upload de paleta estendida por VRAM F/G/I. O teste valida o caminho compactado PLTT16 nos dois engines, mas não representa execução da cena de abertura nem primeiro boot jogável.
+
+## 22. Incremento 15: view host do banco de células NCER/CEBK
+
+O provider NNS_G2dGetUnpackedCellBank agora localiza RECN/KBEC e valida a tabela de células, o modo de mapeamento, os offsets OAM relativos ao array que sucede os registros, e a tabela opcional de transferência VRAM. A saída é host-native: células com ou sem bounding rectangle, atributos OAM copiados/relocados e descritores de transferência em sidecars associados à alocação original. Os offsets OAM são preservados na view, inclusive quando duas células compartilham o mesmo trecho.
+
+O probe sintético verifica os dois layouts de célula (com e sem bounding rectangle), múltiplos OAMs, retângulos com coordenadas negativas, o descritor/tabela de transferências, offsets inválidos e bloco truncado. A liberação dos sidecars está ligada ao observador Heap_Free e ao reset de recursos G2D.
+
+Limite: blocos `pExtendedData` de atributos adicionais de célula ainda são recusados em vez de expor offsets sem relocação. Isso não implementa o controlador NANR, desenho de células, multicélulas, pilha de matrizes ou a cena de abertura. O provider precisa passar no CI e ser exercitado por recursos reais antes de ser considerado pronto para o jogo.
