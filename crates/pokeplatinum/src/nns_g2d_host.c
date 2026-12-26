@@ -1136,11 +1136,13 @@ void NNS_G2dPushMtx(void)
 
 void NNS_G2dPopMtx(u16 num)
 {
-    (void)num; /* NitroSystem's public contract pops one level. */
-    if (sCurrentRenderer == NULL || sRendererMatrixDepth == 0u) {
+    if (sCurrentRenderer == NULL) {
         return;
     }
-    sRendererMatrixDepth--;
+    while (num != 0u && sRendererMatrixDepth != 0u) {
+        sRendererMatrixDepth--;
+        num--;
+    }
     sCurrentRenderer->rendererCore.pCurrentMxt = g2d_renderer_current_matrix();
 }
 
