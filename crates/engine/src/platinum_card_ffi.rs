@@ -737,7 +737,7 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut arm9 = GuestMemorySession::new(4096, 4096);
-        arm9.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        arm9.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
         arm9.initialize_os_lock_pair_with_host_peer(32)
             .expect("concluir handshake OS_InitLock antes de reservar IDs");
         let _boot_binding = bind_platinum_boot_api(&mut arm9);
