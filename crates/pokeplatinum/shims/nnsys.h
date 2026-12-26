@@ -182,6 +182,7 @@ typedef struct NNSG2dAnimBankData {
     void *pStringBank;
     void *pExtendedData;
 } NNSG2dAnimBankData;
+typedef NNSG2dAnimSequenceData NNSG2dAnimSequence;
 
 typedef NNSG2dAnimBankData NNSG2dCellAnimBankData;
 
@@ -756,6 +757,7 @@ BOOL NNS_G2dGetUnpackedScreenData(void *resource, NNSG2dScreenData **output);
 BOOL NNS_G2dGetUnpackedPaletteData(void *resource, NNSG2dPaletteData **output);
 BOOL NNS_G2dGetUnpackedCellBank(void *resource, NNSG2dCellDataBank **output);
 BOOL NNS_G2dGetUnpackedAnimBank(void *resource, NNSG2dAnimBankData **output);
+const NNSG2dAnimSequence *NNS_G2dGetAnimSequenceByIdx(const NNSG2dAnimBankData *bank, uint16_t index);
 BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *resource, NNSG2dPaletteCompressInfo **output);
 void NNS_G2dLoadPaletteEx(const NNSG2dPaletteData *data,
     const NNSG2dPaletteCompressInfo *compressInfo, u32 baseAddr,
