@@ -113,6 +113,28 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     ("sCellStates", UnitGlobalReset::ClearedByMachineReset),
     ("sCellStateCount", UnitGlobalReset::ClearedByMachineReset),
     ("sCellRegister", UnitGlobalReset::ClearedByMachineReset),
+    // Stack-local probe callback expectations; assigned before use and cleared
+    // before the transfer probe returns.
+    (
+        "sCellTransferProbeNCGR",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sCellTransferProbeNCBR",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sCellTransferProbeCallCount",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sCellTransferProbeSeenMask",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
+    (
+        "sCellTransferProbeReject3DOnce",
+        UnitGlobalReset::ReinitializedByOriginalCodeBeforeUse,
+    ),
     // NNS G3D global camera/projection matrices restored to identity on reset.
     (
         "sNnsGlobalState",
