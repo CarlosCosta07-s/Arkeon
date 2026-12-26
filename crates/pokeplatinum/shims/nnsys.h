@@ -92,14 +92,20 @@ typedef struct NNSG2dPaletteData {
 } NNSG2dPaletteData;
 
 /*
- * One cell VRAM-transfer slot, owned by the caller's array (see
- * CellTransfer_New). state: 0 free, 1 allocated, 2 transfer pending.
+ * Host-native cell-transfer slot, owned by the caller's array
+ * (CellTransfer_New). Fields mirror NitroSystem's per-engine state but use
+ * explicit destination addresses instead of the SDK VRAM-location union.
  */
 typedef struct NNSG2dCellTransferState {
-    uint32_t state;
-    uint32_t type;
-    uint32_t dstAddr;
-    void *pSrc;
+    uint32_t dstAddr[3];       /* 3D main, 2D main OBJ, 2D sub OBJ */
+    uint32_t szDst;
+    const void *pSrcNCGR;      /* 2D OBJ character source */
+    const void *pSrcNCBR;      /* 3D bitmap source */
+    uint32_t szSrcData;
+    uint32_t bActive;
+    uint32_t bDrawn;           /* bit per NNS_G2D_VRAM_TYPE */
+    uint32_t bTransferRequested;
+    uint32_t srcOffset;
     uint32_t szByte;
 } NNSG2dCellTransferState;
 /*
@@ -875,6 +881,17 @@ void NNS_G2dInitCellAnimation(
     NNSG2dCellAnimation *cellAnimation,
     const NNSG2dAnimSequence *sequence,
     const NNSG2dCellDataBank *cellBank);
+void NNS_G2dInitCellAnimationVramTransfered(
+    NNSG2dCellAnimation *cellAnimation,
+    const NNSG2dAnimSequence *sequence,
+    const NNSG2dCellDataBank *cellBank,
+    u32 transferHandle,
+    u32 dstAddr3D,
+    u32 dstAddr2DMain,
+    u32 dstAddr2DSub,
+    const void *pSrcNCGR,
+    const void *pSrcNCBR,
+    u32 szSrcData);
 void NNS_G2dSetCellAnimationSequence(
     NNSG2dCellAnimation *cellAnimation,
     const NNSG2dAnimSequence *sequence);
@@ -919,6 +936,13 @@ void NNS_G2dInitCellTransferStateManager(NNSG2dCellTransferState *states, u32 nu
 void NNS_G2dUpdateCellTransferStateManager(void);
 u32 NNS_G2dGetNewCellTransferStateHandle(void);
 void NNS_G2dFreeCellTransferStateHandle(u32 handle);
+NNSG2dCellTransferState *NNSi_G2dGetCellTransferState(u32 handle);
+void NNSi_G2dInitCellTransferState(
+    u32 handle, u32 dstAddr3D, u32 dstAddr2DMain, u32 dstAddr2DSub,
+    u32 szDst, const void *pSrcNCGR, const void *pSrcNCBR, u32 szSrcData);
+void NNS_G2dSetCellTransferStateRequested(u32 handle, u32 srcOffset, u32 szByte);
+BOOL Arkeon_NNS_G2dMarkCellTransferStateDrawn(u32 handle, NNS_G2D_VRAM_TYPE type);
+int Arkeon_NNS_G2dCellTransferProbe(void);
 BOOL Arkeon_NNS_G2dRequestCellTransfer(u32 handle, NNS_GFD_DST_TYPE type, u32 dstAddr,
     void *src, u32 size);
 
