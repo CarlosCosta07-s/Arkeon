@@ -32,23 +32,32 @@ typedef enum OSArenaId {
  * Image attributes follow the NitroSystem names: size in pixels, texture
  * format and whether the sprite uses the extended palette.
  */
+/*
+ * Host-side NitroSystem image proxy layouts. VRAM address slots follow
+ * NNS_G2D_VRAM_TYPE (3D main, 2D main, 2D sub); pointers are process-local.
+ */
+typedef struct NNSG2dVRamLocation {
+    uint32_t baseAddrOfVram[3];
+} NNSG2dVRamLocation;
+
 typedef struct NNSG2dImageAttr {
+    uint32_t sizeS;
+    uint32_t sizeT;
     uint32_t fmt;
-    uint16_t sizeS;
-    uint16_t sizeT;
     int bExtendedPlt;
+    uint32_t plttUse;
+    uint32_t mappingType;
 } NNSG2dImageAttr;
 
-/* vramLocation[0] is the 2D main engine, vramLocation[1] the 2D sub engine. */
 typedef struct NNSG2dImageProxy {
+    NNSG2dVRamLocation vramLocation;
     NNSG2dImageAttr attr;
-    uint32_t vramLocation[2];
 } NNSG2dImageProxy;
 
 typedef struct NNSG2dImagePaletteProxy {
     uint32_t fmt;
     int bExtendedPlt;
-    uint32_t vramLocation[2];
+    NNSG2dVRamLocation vramLocation;
 } NNSG2dImagePaletteProxy;
 
 /* Character (tile) data. W and H are in tiles; mappingType is a GXOBJVRamModeChar. */
