@@ -183,9 +183,9 @@ Limite: não há ainda composição dos filhos NANR em um único frame, execuç�
 
 O provider C NNS_G2dGetUnpackedAnimBank agora reconhece o recurso RNAN/KNBA e valida o cabeçalho ABNK, os offsets e limites das tabelas de sequências e frames, os modos de reprodução, o tipo de propriedade e cada intervalo de conteúdo antes de publicar qualquer ponteiro. Os registros em disco continuam sendo tratados como offsets de 32 bits; o host recebe arrays próprios de NNSG2dAnimSequenceData e NNSG2dAnimFrameData, com ponteiros relocados para o payload original. NNSG2dCellAnimBankData é alias do mesmo tipo, como no header NitroSystem consultado.
 
-As arrays host-native ficam em sidecars vinculados à alocação original e são liberadas pelo observador de Heap_Free ou pelo reset do módulo. A prova sintética cobre sequências INDEX, SRT e T, ponteiros relocados, durações, offset de sequência inválido, offset de conteúdo inválido e bloco truncado. O teste C/Rust existente chama esse probe junto das verificações NCGR/NSCR/NCLR.
+As arrays host-native ficam em sidecars vinculados à alocação original e são liberadas pelo observador de Heap_Free ou pelo reset do módulo. A prova sintética cobre sequências INDEX, SRT e T, ponteiros relocados, durações, offsets inválidos e bloco truncado. NNS_G2dGetAnimSequenceByIdx está implementado sobre essa view e testa o índice zero, o último válido, o primeiro inválido e 0xFFFF. O teste C/Rust existente chama o probe junto das verificações dos recursos NCGR, NSCR, NCLR, NCER, PCMP e NANR.
 
-Limite: este provider fecha apenas a leitura/relocação do banco NANR usado pelo lado C. Ele não implementa NNS_G2dGetUnpackedCellBank, o controlador temporal NNS, a pilha de matrizes de sprite, a emissão OAM integrada por sprite.c nem a execução da cena de abertura. A validação completa ainda depende de CI; não comprova primeiro boot jogável.
+Limite: o provider fecha a leitura/relocação do banco NANR e a consulta de sequências, mas não implementa o controlador temporal NNS, a aplicação das propriedades dos frames à célula, a pilha de matrizes de sprite, a emissão OAM integrada por sprite.c nem a execução da cena de abertura. A validação completa ainda depende de CI; não comprova primeiro boot jogável.
 
 
 ## 20. Incremento 13: view host do índice de paletas PCMP
