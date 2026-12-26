@@ -1412,6 +1412,276 @@ int Arkeon_NNS_G2dAnimControllerProbe(void)
     return 0;
 }
 
+
+/* ---- Nitro G2D cell animation bridge ----------------------------------- */
+
+static void g2d_cell_animation_init_srt(NNSG2dCellAnimation *cell_animation)
+{
+    memset(&cell_animation->srtCtrl.srtData, 0,
+        sizeof(cell_animation->srtCtrl.srtData));
+    cell_animation->srtCtrl.type = NNS_G2D_SRTCONTROLTYPE_SRT;
+    cell_animation->srtCtrl.srtData.scale.x = FX32_ONE;
+    cell_animation->srtCtrl.srtData.scale.y = FX32_ONE;
+}
+
+static void g2d_cell_animation_apply_current_result(
+    NNSG2dCellAnimation *cell_animation)
+{
+    const NNSG2dAnimSequence *sequence;
+    const NNSG2dAnimFrameData *active_frame;
+    const void *content;
+    u32 element_type;
+    u16 cell_index = 0u;
+
+    if (cell_animation == NULL) {
+        return;
+    }
+    g2d_cell_animation_init_srt(cell_animation);
+
+    sequence = cell_animation->animCtrl.pAnimSequence;
+    active_frame = cell_animation->animCtrl.pActiveCurrent;
+    if (!g2d_anim_sequence_is_valid(sequence)
+        || active_frame == NULL
+        || active_frame->frames == 0u
+        || active_frame->pContent == NULL) {
+        cell_animation->pCurrentCell = NULL;
+        return;
+    }
+
+    content = active_frame->pContent;
+    element_type = sequence->animType & 0xFFu;
+    if (element_type == 0u) {
+        memcpy(&cell_index, content, sizeof(cell_index));
+    } else if (element_type == 1u) {
+        NNSG2dAnimDataSRT result;
+        memcpy(&result, content, sizeof(result));
+        cell_index = result.index;
+        cell_animation->srtCtrl.srtData.scale.x = result.sx;
+        cell_animation->srtCtrl.srtData.scale.y = result.sy;
+        cell_animation->srtCtrl.srtData.rotZ = result.rotZ;
+        cell_animation->srtCtrl.srtData.trans.x = result.px;
+        cell_animation->srtCtrl.srtData.trans.y = result.py;
+        cell_animation->srtCtrl.srtData.SRT_EnableFlag =
+            NNS_G2D_AFFINEENABLE_SCALE
+            | NNS_G2D_AFFINEENABLE_ROTATE
+            | NNS_G2D_AFFINEENABLE_TRANS;
+    } else if (element_type == 2u) {
+        NNSG2dAnimDataT result;
+        memcpy(&result, content, sizeof(result));
+        cell_index = result.index;
+        cell_animation->srtCtrl.srtData.trans.x = result.px;
+        cell_animation->srtCtrl.srtData.trans.y = result.py;
+        cell_animation->srtCtrl.srtData.SRT_EnableFlag =
+            NNS_G2D_AFFINEENABLE_TRANS;
+    } else {
+        cell_animation->pCurrentCell = NULL;
+        return;
+    }
+
+    cell_animation->pCurrentCell =
+        NNS_G2dGetCellDataByIdx(cell_animation->pCellDataBank, cell_index);
+}
+
+void NNS_G2dInitCellAnimation(
+    NNSG2dCellAnimation *cell_animation,
+    const NNSG2dAnimSequence *sequence,
+    const NNSG2dCellDataBank *cell_bank)
+{
+    if (cell_animation == NULL) {
+        return;
+    }
+    cell_animation->pCellDataBank = cell_bank;
+    cell_animation->cellTransferStateHandle =
+        NNS_G2D_INVALID_CELL_TRANSFER_STATE_HANDLE;
+    cell_animation->pCurrentCell = NULL;
+    g2d_cell_animation_init_srt(cell_animation);
+    NNS_G2dInitAnimCtrl(&cell_animation->animCtrl);
+    NNS_G2dSetCellAnimationSequence(cell_animation, sequence);
+}
+
+void NNS_G2dSetCellAnimationSequence(
+    NNSG2dCellAnimation *cell_animation,
+    const NNSG2dAnimSequence *sequence)
+{
+    if (cell_animation == NULL) {
+        return;
+    }
+    g2d_cell_animation_init_srt(cell_animation);
+    cell_animation->pCurrentCell = NULL;
+    NNS_G2dBindAnimCtrl(&cell_animation->animCtrl, sequence);
+    g2d_cell_animation_apply_current_result(cell_animation);
+}
+
+void NNS_G2dTickCellAnimation(NNSG2dCellAnimation *cell_animation, fx32 frames)
+{
+    if (cell_animation != NULL
+        && NNS_G2dTickAnimCtrl(&cell_animation->animCtrl, frames)) {
+        g2d_cell_animation_apply_current_result(cell_animation);
+    }
+}
+
+void NNS_G2dSetCellAnimationCurrentFrame(
+    NNSG2dCellAnimation *cell_animation,
+    u16 frame_index)
+{
+    if (cell_animation != NULL
+        && NNS_G2dSetAnimCtrlCurrentFrame(&cell_animation->animCtrl, frame_index)) {
+        g2d_cell_animation_apply_current_result(cell_animation);
+    }
+}
+
+void NNS_G2dRestartCellAnimation(NNSG2dCellAnimation *cell_animation)
+{
+    if (cell_animation == NULL) {
+        return;
+    }
+    NNS_G2dResetAnimCtrlState(&cell_animation->animCtrl);
+    if (g2d_anim_sequence_is_valid(cell_animation->animCtrl.pAnimSequence)) {
+        cell_animation->animCtrl.bActive = TRUE;
+    }
+    g2d_cell_animation_apply_current_result(cell_animation);
+}
+
+void NNS_G2dSetCellAnimationSpeed(
+    NNSG2dCellAnimation *cell_animation,
+    fx32 speed)
+{
+    if (cell_animation != NULL) {
+        cell_animation->animCtrl.speed = speed;
+    }
+}
+
+int Arkeon_NNS_G2dCellAnimationProbe(void)
+{
+    NNSG2dCellData cells[3];
+    NNSG2dCellDataBank bank;
+    NNSG2dAnimFrameData index_frames[2];
+    NNSG2dAnimSequence index_sequence;
+    NNSG2dAnimFrameData srt_frame;
+    NNSG2dAnimSequence srt_sequence;
+    NNSG2dAnimFrameData translation_frame;
+    NNSG2dAnimSequence translation_sequence;
+    NNSG2dCellAnimation cell_animation;
+    u16 index_values[2] = { 2u, 0u };
+    NNSG2dAnimDataSRT srt_value;
+    NNSG2dAnimDataT translation_value;
+
+    memset(cells, 0, sizeof(cells));
+    memset(&bank, 0, sizeof(bank));
+    memset(index_frames, 0, sizeof(index_frames));
+    memset(&index_sequence, 0, sizeof(index_sequence));
+    memset(&srt_frame, 0, sizeof(srt_frame));
+    memset(&srt_sequence, 0, sizeof(srt_sequence));
+    memset(&translation_frame, 0, sizeof(translation_frame));
+    memset(&translation_sequence, 0, sizeof(translation_sequence));
+    memset(&cell_animation, 0, sizeof(cell_animation));
+
+    bank.numCells = 3u;
+    bank.pCellDataArrayHead = cells;
+
+    index_frames[0].pContent = index_values;
+    index_frames[0].frames = 1u;
+    index_frames[1].pContent = index_values + 1;
+    index_frames[1].frames = 1u;
+    index_sequence.numFrames = 2u;
+    index_sequence.loopStartFrameIdx = 0u;
+    index_sequence.animType = 0u;
+    index_sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP;
+    index_sequence.pAnmFrameArray = index_frames;
+
+    NNS_G2dInitCellAnimation(&cell_animation, &index_sequence, &bank);
+    if (cell_animation.pCurrentCell != &cells[2]
+        || cell_animation.cellTransferStateHandle
+            != NNS_G2D_INVALID_CELL_TRANSFER_STATE_HANDLE
+        || cell_animation.srtCtrl.srtData.scale.x != FX32_ONE
+        || cell_animation.srtCtrl.srtData.scale.y != FX32_ONE
+        || cell_animation.srtCtrl.srtData.SRT_EnableFlag != NNS_G2D_AFFINEENABLE_NONE) {
+        return 1;
+    }
+
+    NNS_G2dTickCellAnimation(&cell_animation, FX32_ONE);
+    if (cell_animation.pCurrentCell != &cells[0]
+        || NNS_G2dGetAnimCtrlCurrentFrame(&cell_animation.animCtrl) != 1u) {
+        return 2;
+    }
+
+    NNS_G2dSetCellAnimationCurrentFrame(&cell_animation, 0u);
+    if (cell_animation.pCurrentCell != &cells[2]) {
+        return 3;
+    }
+    NNS_G2dRestartCellAnimation(&cell_animation);
+    if (cell_animation.pCurrentCell != &cells[2]
+        || NNS_G2dGetAnimCtrlCurrentFrame(&cell_animation.animCtrl) != 0u) {
+        return 4;
+    }
+
+    srt_value.index = 1u;
+    srt_value.rotZ = 0x1234u;
+    srt_value.sx = 2 * FX32_ONE;
+    srt_value.sy = FX32_ONE / 2;
+    srt_value.px = -12;
+    srt_value.py = 34;
+    srt_frame.pContent = &srt_value;
+    srt_frame.frames = 1u;
+    srt_sequence.numFrames = 1u;
+    srt_sequence.loopStartFrameIdx = 0u;
+    srt_sequence.animType = 1u;
+    srt_sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP;
+    srt_sequence.pAnmFrameArray = &srt_frame;
+    NNS_G2dInitCellAnimation(&cell_animation, &srt_sequence, &bank);
+    if (cell_animation.pCurrentCell != &cells[1]
+        || cell_animation.srtCtrl.srtData.scale.x != 2 * FX32_ONE
+        || cell_animation.srtCtrl.srtData.scale.y != FX32_ONE / 2
+        || cell_animation.srtCtrl.srtData.rotZ != 0x1234u
+        || cell_animation.srtCtrl.srtData.trans.x != -12
+        || cell_animation.srtCtrl.srtData.trans.y != 34
+        || cell_animation.srtCtrl.srtData.SRT_EnableFlag
+            != (NNS_G2D_AFFINEENABLE_SCALE
+                | NNS_G2D_AFFINEENABLE_ROTATE
+                | NNS_G2D_AFFINEENABLE_TRANS)) {
+        return 5;
+    }
+
+    translation_value.index = 0u;
+    translation_value.pad_ = 0u;
+    translation_value.px = -7;
+    translation_value.py = 19;
+    translation_frame.pContent = &translation_value;
+    translation_frame.frames = 1u;
+    translation_sequence.numFrames = 1u;
+    translation_sequence.loopStartFrameIdx = 0u;
+    translation_sequence.animType = 2u;
+    translation_sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP;
+    translation_sequence.pAnmFrameArray = &translation_frame;
+    NNS_G2dInitCellAnimation(&cell_animation, &translation_sequence, &bank);
+    if (cell_animation.pCurrentCell != &cells[0]
+        || cell_animation.srtCtrl.srtData.trans.x != -7
+        || cell_animation.srtCtrl.srtData.trans.y != 19
+        || cell_animation.srtCtrl.srtData.scale.x != FX32_ONE
+        || cell_animation.srtCtrl.srtData.scale.y != FX32_ONE
+        || cell_animation.srtCtrl.srtData.SRT_EnableFlag != NNS_G2D_AFFINEENABLE_TRANS) {
+        return 6;
+    }
+
+    translation_value.index = 0xFFFFu;
+    NNS_G2dSetCellAnimationSequence(&cell_animation, &translation_sequence);
+    if (cell_animation.pCurrentCell != NULL) {
+        return 7;
+    }
+
+    NNS_G2dSetCellAnimationSequence(&cell_animation, NULL);
+    if (cell_animation.pCurrentCell != NULL
+        || cell_animation.animCtrl.bActive != FALSE
+        || cell_animation.animCtrl.pCurrent != NULL) {
+        return 8;
+    }
+    NNS_G2dSetCellAnimationSpeed(&cell_animation, -FX32_ONE);
+    if (cell_animation.animCtrl.speed != -FX32_ONE) {
+        return 9;
+    }
+    return 0;
+}
+
 /* Synthetic format probe: validates bounds and pointer relocation for NCGR,
  * NSCR and NCLR without storing game assets in the repository. */
 int Arkeon_NNS_G2dUnpackedResourceProbe(void)
