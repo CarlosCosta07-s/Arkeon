@@ -206,7 +206,7 @@ Limite: ainda não há upload de paleta estendida por VRAM F/G/I. O teste valida
 
 ## 22. Incremento 15: view host do banco de células NCER/CEBK
 
-O provider NNS_G2dGetUnpackedCellBank agora localiza RECN/KBEC e valida a tabela de células, o modo de mapeamento, os offsets OAM relativos ao array que sucede os registros, e a tabela opcional de transferência VRAM. A saída é host-native: células com ou sem bounding rectangle, atributos OAM copiados/relocados e descritores de transferência em sidecars associados à alocação original. Os offsets OAM são preservados na view, inclusive quando duas células compartilham o mesmo trecho.
+O provider NNS_G2dGetUnpackedCellBank agora localiza RECN/KBEC e valida a tabela de células, o modo de mapeamento, os offsets OAM relativos ao array que sucede os registros, e a tabela opcional de transferência VRAM. A saída é host-native: células com ou sem bounding rectangle, atributos OAM copiados/relocados e descritores de transferência em sidecars associados à alocação original. Os offsets OAM são preservados na view, inclusive quando duas células compartilham o mesmo trecho. Cada célula resultante usa o layout já consumido pelo renderer Arkeon (`NNSG2dCellData`/`GXOamAttr`); o bit host `NNS_G2D_CELLATTR_HAS_BR` é normalizado a partir do atributo do banco, e o raio de bounding sphere é extraído dos seis bits inferiores do atributo de origem.
 
 O probe sintético verifica os dois layouts de célula (com e sem bounding rectangle), múltiplos OAMs, retângulos com coordenadas negativas, o descritor/tabela de transferências, offsets inválidos e bloco truncado. A liberação dos sidecars está ligada ao observador Heap_Free e ao reset de recursos G2D.
 
