@@ -1538,11 +1538,14 @@ void NNS_G2dInitCellAnimationVramTransfered(
         || cell_bank->pVramTransferData->pCellTransferDataArray == NULL
         || cell_bank->pVramTransferData->szByteMax == 0u
         || src_size == 0u
+        || (dst_addr_3d == NNS_G2D_VRAM_ADDR_NONE
+            && dst_addr_2d_main == NNS_G2D_VRAM_ADDR_NONE
+            && dst_addr_2d_sub == NNS_G2D_VRAM_ADDR_NONE)
         || (dst_addr_3d != NNS_G2D_VRAM_ADDR_NONE && src_ncbr == NULL)
         || ((dst_addr_2d_main != NNS_G2D_VRAM_ADDR_NONE
                 || dst_addr_2d_sub != NNS_G2D_VRAM_ADDR_NONE)
             && src_ncgr == NULL)) {
-        sRejected++;
+        Arkeon_NNS_G2dRecordRejected();
         return;
     }
 
