@@ -1393,6 +1393,28 @@ int Arkeon_NNS_G2dRendererAbiProbe(void)
         if (sRendererDrawProbeOamCount != 0u) {
             return 7;
         }
+
+        /* PopMtx(2) must restore the root matrix, not only one stack level. */
+        NNS_G2dInitRenderer(&renderer);
+        NNS_G2dInitRenderSurface(&draw_surface);
+        draw_surface.type = NNS_G2D_SURFACETYPE_MAIN2D;
+        draw_surface.pFuncOamRegister = g2d_renderer_draw_probe_oam_register;
+        NNS_G2dAddRendererTargetSurface(&renderer, &draw_surface);
+        sRendererDrawProbeOamCount = 0u;
+        NNS_G2dBeginRendering(&renderer);
+        NNS_G2dPushMtx();
+        NNS_G2dTranslate(8 * FX32_ONE, 16 * FX32_ONE, 0);
+        NNS_G2dPushMtx();
+        NNS_G2dScale(2 * FX32_ONE, 2 * FX32_ONE, FX32_ONE);
+        NNS_G2dPopMtx(2u);
+        NNS_G2dDrawCell(&cell);
+        NNS_G2dEndRendering();
+        if (sRendererDrawProbeOamCount != 2u
+            || (sRendererDrawProbeLastOam.attr0 & G2D_OAM_ATTR0_Y_MASK) != 30u
+            || (sRendererDrawProbeLastOam.attr1 & G2D_OAM_ATTR1_X_MASK) != 40u
+            || sRendererDrawProbeLastOam.attr2 != 0x5678u) {
+            return 8;
+        }
     }
 
     return 0;
