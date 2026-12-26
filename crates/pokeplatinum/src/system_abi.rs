@@ -20,6 +20,7 @@ unsafe extern "C" {
     fn Arkeon_Pokeplatinum_OsThreadHostAbiLayout(values: *mut usize);
     fn Arkeon_Pokeplatinum_InitializeOsThreadHostState() -> i32;
     fn Arkeon_Pokeplatinum_OsThreadHostState(values: *mut usize);
+    fn Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(thread_id: u64) -> i32;
 }
 
 #[cfg(test)]
@@ -104,11 +105,23 @@ pub fn initialize_os_thread_host_state() -> bool {
 /// Returns the initialized host C thread-info prefix and launcher/idle metadata.
 #[must_use]
 #[allow(unsafe_code)]
-pub fn os_thread_host_state() -> [usize; 12] {
-    let mut values = [0_usize; 12];
-    // SAFETY: the C helper writes exactly twelve scalar metadata values.
+pub fn os_thread_host_state() -> [usize; 14] {
+    let mut values = [0_usize; 14];
+    // SAFETY: the C helper writes exactly fourteen scalar metadata values.
     unsafe { Arkeon_Pokeplatinum_OsThreadHostState(values.as_mut_ptr()) };
     values
+}
+
+/// Publica o registro C host-native que corresponde à identidade Nitro ativa.
+///
+/// Somente launcher (0) e idle (1) têm objetos OSThread C nesta etapa. Threads
+/// de usuário exigem criação/registro C e não podem ser mapeadas por este helper.
+#[must_use]
+#[allow(unsafe_code)]
+pub fn publish_os_thread_host_current(thread_id: u64) -> bool {
+    // SAFETY: o argumento é um ID numérico; o helper C aceita somente os dois
+    // registros estáticos próprios e nunca converte o ID em ponteiro.
+    unsafe { Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(thread_id) == 1 }
 }
 
 /// Returns the native C ABI of OSThread/OSThreadInfo as compiled for this host.
