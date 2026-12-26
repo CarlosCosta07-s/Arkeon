@@ -980,7 +980,9 @@ static BOOL g2d_anim_moves_forward(const NNSG2dAnimController *controller)
 static fx32 g2d_anim_abs_mul(fx32 left, fx32 right)
 {
     int64_t product = (int64_t)left * (int64_t)right;
-    int64_t scaled = product / (int64_t)FX32_ONE;
+    int64_t scaled = product >= 0
+        ? product / (int64_t)FX32_ONE
+        : -((-product + (int64_t)FX32_ONE - 1) / (int64_t)FX32_ONE);
 
     if (scaled < 0) {
         scaled = -scaled;
@@ -1066,7 +1068,6 @@ void NNS_G2dResetAnimCtrlState(NNSG2dAnimController *controller)
         return;
     }
 
-    controller->bReverse = FALSE;
     g2d_anim_reset_position(controller);
     /* Zero-duration frames are skipped by TickAnimCtrl without a time step. */
     (void)NNS_G2dTickAnimCtrl(controller, 0);
@@ -1290,6 +1291,15 @@ BOOL NNS_G2dTickAnimCtrl(NNSG2dAnimController *controller, fx32 frames)
     return changed;
 }
 
+static u32 sAnimCtrlProbeCallbackCount;
+static fx32 sAnimCtrlProbeCallbackFrame;
+
+static void g2d_anim_probe_callback(u32 param, fx32 current_frame)
+{
+    sAnimCtrlProbeCallbackCount += param;
+    sAnimCtrlProbeCallbackFrame = current_frame;
+}
+
 int Arkeon_NNS_G2dAnimControllerProbe(void)
 {
     NNSG2dAnimFrameData frames[3];
@@ -1353,11 +1363,45 @@ int Arkeon_NNS_G2dAnimControllerProbe(void)
         return 6;
     }
 
+    /* Callback and negative-speed paths use the same bounded frame cursor. */
+    sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP;
+    NNS_G2dBindAnimCtrl(&controller, &sequence);
+    sAnimCtrlProbeCallbackCount = 0u;
+    sAnimCtrlProbeCallbackFrame = -1;
+    NNS_G2dSetAnimCtrlCallBackFunctor(
+        &controller,
+        NNS_G2D_ANMCALLBACKTYPE_EVER_FRM,
+        1u,
+        g2d_anim_probe_callback);
+    if (!NNS_G2dSetAnimCtrlCurrentFrame(&controller, 0u)
+        || !NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE)
+        || sAnimCtrlProbeCallbackCount != 1u
+        || sAnimCtrlProbeCallbackFrame != 1) {
+        return 7;
+    }
+
+    NNS_G2dInitAnimCallBackFunctor(&controller.callbackFunctor);
+    controller.speed = -FX32_ONE;
+    if (!NNS_G2dSetAnimCtrlCurrentFrame(&controller, 2u)
+        || !NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE)
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 1u) {
+        return 8;
+    }
+
+    /* Zero-length frames are skipped without dividing by zero or hanging. */
+    controller.speed = FX32_ONE;
+    frames[0].frames = 0u;
+    if (!NNS_G2dSetAnimCtrlCurrentFrame(&controller, 0u)
+        || !NNS_G2dTickAnimCtrl(&controller, 0)
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 1u) {
+        return 9;
+    }
+
     sequence.pAnmFrameArray = NULL;
     NNS_G2dBindAnimCtrl(&controller, &sequence);
     if (controller.bActive != FALSE || controller.pCurrent != NULL
         || NNS_G2dTickAnimCtrl(&controller, FX32_ONE) != FALSE) {
-        return 7;
+        return 10;
     }
     return 0;
 }
