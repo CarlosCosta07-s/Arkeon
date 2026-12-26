@@ -978,6 +978,13 @@ int Arkeon_NNS_G2dCellTransferProbe(void);
 /* Diagnostics and session reset for the g2d implementation. */
 u32 Arkeon_NNS_G2dRejectedCount(void);
 void Arkeon_NNS_G2dRecordRejected(void);
+typedef void (*ArkeonGxObjDataCallback)(int engine, u32 offset, const void *source, u32 size);
+typedef void (*ArkeonGxObjPaletteCallback)(int engine, const void *source, u32 offset, u32 size);
+typedef void (*ArkeonGxOamCallback)(int engine, const void *source, u32 offset, u32 size);
+void Arkeon_NNS_G2dSetObjTransferCallbacks(
+    ArkeonGxObjDataCallback copyData,
+    ArkeonGxObjPaletteCallback copyPalette,
+    ArkeonGxOamCallback copyOam);
 void Arkeon_NNS_G2dReset(void);
 
 typedef enum NNSG2dSurfaceType {
