@@ -305,6 +305,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn original_platinum_init_rtc_reads_host_clock_through_session_pxi() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
