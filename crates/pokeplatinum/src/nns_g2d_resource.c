@@ -29,8 +29,7 @@ typedef struct ArkeonNnsG2dResourceView {
     } data;
     u16 *palette_indices;
     NNSG2dCellData *cell_data;
-    NNSG2dCellDataWithBR *cells_with_br;
-    NNSG2dCellOAMAttrData *cell_oam_attrs;
+    GXOamAttr *cell_oam_attrs;
     NNSG2dVramTransferData *cell_vram_transfer;
     NNSG2dCellVramTransferData *cell_transfer_entries;
     NNSG2dAnimSequenceData *animation_sequences;
@@ -184,7 +183,6 @@ void Arkeon_NNS_G2dResourceFreed(void *memory)
             *link = view->next;
             free(view->palette_indices);
             free(view->cell_data);
-            free(view->cells_with_br);
             free(view->cell_oam_attrs);
             free(view->cell_vram_transfer);
             free(view->cell_transfer_entries);
@@ -388,8 +386,7 @@ BOOL NNS_G2dGetUnpackedCellBank(
     size_t maximum_oam_end = 0u;
     size_t oam_entry_count = 0u;
     NNSG2dCellData *cells = NULL;
-    NNSG2dCellDataWithBR *cells_with_br = NULL;
-    NNSG2dCellOAMAttrData *oam_attrs = NULL;
+    GXOamAttr *oam_attrs = NULL;
     NNSG2dVramTransferData *transfer = NULL;
     NNSG2dCellVramTransferData *transfer_entries = NULL;
     u32 i;
@@ -500,15 +497,7 @@ BOOL NNS_G2dGetUnpackedCellBank(
         }
     }
 
-    if ((cell_bank_attr & NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u) {
-        if (num_cells != 0u) {
-            cells_with_br = (NNSG2dCellDataWithBR *)calloc(
-                (size_t)num_cells, sizeof(*cells_with_br));
-            if (cells_with_br == NULL) {
-                return FALSE;
-            }
-        }
-    } else if (num_cells != 0u) {
+    if (num_cells != 0u) {
         cells = (NNSG2dCellData *)calloc((size_t)num_cells, sizeof(*cells));
         if (cells == NULL) {
             return FALSE;
@@ -519,7 +508,6 @@ BOOL NNS_G2dGetUnpackedCellBank(
             oam_entry_count, sizeof(*oam_attrs));
         if (oam_attrs == NULL) {
             free(cells);
-            free(cells_with_br);
             return FALSE;
         }
     }
@@ -529,7 +517,6 @@ BOOL NNS_G2dGetUnpackedCellBank(
         transfer = (NNSG2dVramTransferData *)calloc(1u, sizeof(*transfer));
         if (transfer == NULL) {
             free(cells);
-            free(cells_with_br);
             free(oam_attrs);
             return FALSE;
         }
@@ -539,7 +526,6 @@ BOOL NNS_G2dGetUnpackedCellBank(
                 (size_t)num_cells, sizeof(*transfer_entries));
             if (transfer_entries == NULL) {
                 free(cells);
-                free(cells_with_br);
                 free(oam_attrs);
                 free(transfer);
                 return FALSE;
@@ -558,22 +544,25 @@ BOOL NNS_G2dGetUnpackedCellBank(
     {
         for (i = 0u; i < (u32)num_cells; i++) {
             const u8 *cell = payload + cells_offset + (size_t)i * cell_record_size;
-            NNSG2dCellData *host_cell;
+            NNSG2dCellData *host_cell = &cells[i];
             u16 attr_count = g2d_read_u16(cell);
+            u16 source_cell_attr = g2d_read_u16(cell + 2u);
             u32 attr_offset = g2d_read_u32(cell + 4u);
             size_t j;
 
-            if ((cell_bank_attr & NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u) {
-                host_cell = &cells_with_br[i].cellData;
-                cells_with_br[i].boundingRect.maxX = (s16)g2d_read_u16(cell + 8u);
-                cells_with_br[i].boundingRect.maxY = (s16)g2d_read_u16(cell + 10u);
-                cells_with_br[i].boundingRect.minX = (s16)g2d_read_u16(cell + 12u);
-                cells_with_br[i].boundingRect.minY = (s16)g2d_read_u16(cell + 14u);
-            } else {
-                host_cell = &cells[i];
-            }
             host_cell->numOAMAttrs = attr_count;
-            host_cell->cellAttr = g2d_read_u16(cell + 2u);
+            host_cell->cellAttr =
+                (u16)(source_cell_attr & (u16)~NNS_G2D_CELLATTR_HAS_BR);
+            if ((cell_bank_attr & NNS_G2D_CELLBK_ATTR_CELLWITHBR) != 0u) {
+                host_cell->cellAttr |= NNS_G2D_CELLATTR_HAS_BR;
+                host_cell->boundingRect.maxX = (s16)g2d_read_u16(cell + 8u);
+                host_cell->boundingRect.maxY = (s16)g2d_read_u16(cell + 10u);
+                host_cell->boundingRect.minX = (s16)g2d_read_u16(cell + 12u);
+                host_cell->boundingRect.minY = (s16)g2d_read_u16(cell + 14u);
+            }
+            host_cell->boundingSphereR =
+                (s16)((source_cell_attr & 0x3Fu) << 2);
+            host_cell->pad16_ = 0;
             host_cell->pOamAttrArray = attr_count == 0u
                 ? NULL
                 : oam_attrs + (size_t)attr_offset / sizeof(NNSG2dCellOAMAttrData);
@@ -582,11 +571,10 @@ BOOL NNS_G2dGetUnpackedCellBank(
                 const u8 *source_attr = payload + oam_array_offset
                     + (size_t)attr_offset
                     + j * sizeof(NNSG2dCellOAMAttrData);
-                NNSG2dCellOAMAttrData *destination_attr = &oam_attrs[
+                GXOamAttr *destination_attr = &oam_attrs[
                     (size_t)attr_offset / sizeof(NNSG2dCellOAMAttrData) + j];
-                destination_attr->attr0 = g2d_read_u16(source_attr);
-                destination_attr->attr1 = g2d_read_u16(source_attr + 2u);
-                destination_attr->attr2 = g2d_read_u16(source_attr + 4u);
+                memset(destination_attr, 0, sizeof(*destination_attr));
+                memcpy(destination_attr, source_attr, sizeof(NNSG2dCellOAMAttrData));
             }
         }
     }
@@ -594,7 +582,6 @@ BOOL NNS_G2dGetUnpackedCellBank(
     view = g2d_new_resource_view(resource, ARKEON_G2D_VIEW_CELL_BANK);
     if (view == NULL) {
         free(cells);
-        free(cells_with_br);
         free(oam_attrs);
         free(transfer);
         free(transfer_entries);
@@ -602,15 +589,12 @@ BOOL NNS_G2dGetUnpackedCellBank(
     }
 
     view->cell_data = cells;
-    view->cells_with_br = cells_with_br;
     view->cell_oam_attrs = oam_attrs;
     view->cell_vram_transfer = transfer;
     view->cell_transfer_entries = transfer_entries;
     view->data.cell_bank.numCells = num_cells;
     view->data.cell_bank.cellBankAttr = cell_bank_attr;
-    view->data.cell_bank.pCellDataArrayHead =
-        (NNSG2dCellData *)(
-            cells_with_br != NULL ? (void *)cells_with_br : (void *)cells);
+    view->data.cell_bank.pCellDataArrayHead = cells;
     view->data.cell_bank.mappingMode = (NNSG2dCharacterDataMappingType)mapping_mode;
     view->data.cell_bank.pVramTransferData = transfer;
     view->data.cell_bank.pStringBank =
@@ -1302,7 +1286,6 @@ void Arkeon_NNS_G2dResourceReset(void)
         ArkeonNnsG2dResourceView *next = view->next;
         free(view->palette_indices);
         free(view->cell_data);
-        free(view->cells_with_br);
         free(view->cell_oam_attrs);
         free(view->cell_vram_transfer);
         free(view->cell_transfer_entries);
