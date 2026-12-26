@@ -929,7 +929,7 @@ static void g2d_renderer_draw_cell_to_surface(
         const u32 mapping = renderer->rendererCore.pImgProxy != NULL
             ? renderer->rendererCore.pImgProxy->attr.mappingType
             : (u32)GX_OBJVRAMMODE_CHAR_2D;
-        const u32 size_shift = ((mapping >> 20) & 3u) + 5u;
+        const u32 size_shift = ((mapping & REG_GX_DISPCNT_EXOBJ_MASK) >> REG_GX_DISPCNT_EXOBJ_SHIFT) + 5u;
         const NNS_G2D_VRAM_TYPE vram_type = (NNS_G2D_VRAM_TYPE)surface->type;
         const u32 image_addr = renderer->rendererCore.pImgProxy != NULL
             ? NNS_G2dGetImageLocation(renderer->rendererCore.pImgProxy, vram_type)
@@ -1353,6 +1353,10 @@ int Arkeon_NNS_G2dRendererAbiProbe(void)
         cell_oam[1].attr2 = 0x5678u;
 
         NNS_G2dInitRenderer(&renderer);
+        NNS_G2dInitImageProxy(&image_proxy);
+        image_proxy.vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN] = 0x800u;
+        image_proxy.attr.mappingType = 0x00200000u; /* EXOBJ field = 2 */
+        NNS_G2dSetRendererImageProxy(&renderer, &image_proxy, NULL);
         NNS_G2dInitRenderSurface(&draw_surface);
         draw_surface.type = NNS_G2D_SURFACETYPE_MAIN2D;
         draw_surface.pFuncOamRegister = g2d_renderer_draw_probe_oam_register;
@@ -1369,7 +1373,7 @@ int Arkeon_NNS_G2dRendererAbiProbe(void)
         if (sRendererDrawProbeOamCount != 2u
             || (sRendererDrawProbeLastOam.attr0 & G2D_OAM_ATTR0_Y_MASK) != 46u
             || (sRendererDrawProbeLastOam.attr1 & G2D_OAM_ATTR1_X_MASK) != 48u
-            || sRendererDrawProbeLastOam.attr2 != 0x5678u) {
+            || sRendererDrawProbeLastOam.attr2 != 0x5688u) {
             return 6;
         }
 
