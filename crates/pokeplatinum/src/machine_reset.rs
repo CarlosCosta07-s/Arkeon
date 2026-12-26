@@ -39,6 +39,22 @@ pub enum UnitGlobalReset {
 
 /// Globais graváveis definidas pelas unidades C desta crate, por símbolo.
 pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
+    // NNS G2D renderer context and matrix stack. These host globals are
+    // explicitly cleared before the next machine session.
+    ("sCurrentRenderer", UnitGlobalReset::ClearedByMachineReset),
+    ("sRendererMatrixStack", UnitGlobalReset::ClearedByMachineReset),
+    ("sRendererMatrixDepth", UnitGlobalReset::ClearedByMachineReset),
+    ("sGxObjDataCallback", UnitGlobalReset::ClearedByMachineReset),
+    ("sGxObjPaletteCallback", UnitGlobalReset::ClearedByMachineReset),
+    ("sGxOamCallback", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sRendererDrawProbeOamCount",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sRendererDrawProbeLastOam",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     // C host-native Nitro thread info and its static launcher/idle records.
     ("OSi_ThreadInfo", UnitGlobalReset::ClearedByMachineReset),
     (
@@ -531,6 +547,7 @@ unsafe extern "C" {
     fn Arkeon_NNS_G3dResetProbeCaptureState();
     fn Arkeon_NNS_G3dModelReset();
     fn Arkeon_NNS_G2dResourceReset();
+    fn Arkeon_NNS_G2dResetRendererState();
     fn Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
     fn Arkeon_NitroOverlay_Reset();
     // Declarado como `RecordMixedRNG *` pela unidade original; a representação
@@ -569,6 +586,7 @@ pub unsafe fn reset_unit_globals_for_machine_reset() {
         Arkeon_NNS_G3dResetProbeCaptureState();
         Arkeon_NNS_G3dModelReset();
         Arkeon_NNS_G2dResourceReset();
+        Arkeon_NNS_G2dResetRendererState();
         Arkeon_SaveData_Init_EmptySaveProbe_ResetGlobals();
         Arkeon_NitroOverlay_Reset();
         crate::savedata_session::reset_current_thread();
