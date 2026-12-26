@@ -1120,6 +1120,42 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     }
     Arkeon_NNS_G2dResourceFreed(ncer);
 
+    /* Also verify the compact cell layout without bounding rectangles. */
+    g2d_write_u16(cell_payload + 2u, 0u);
+    g2d_write_u32(cell_payload + 8u, NNS_G2D_CHARACTERMAPPING_2D);
+    g2d_write_u32(cell_payload + 12u, 0u);
+    g2d_write_u16(cell_payload + 24u, 1u);
+    g2d_write_u16(cell_payload + 26u, 0x1111u);
+    g2d_write_u32(cell_payload + 28u, 0u);
+    g2d_write_u16(cell_payload + 32u, 2u);
+    g2d_write_u16(cell_payload + 34u, 0x2222u);
+    g2d_write_u32(cell_payload + 36u, 6u);
+    g2d_write_u16(cell_payload + 40u, 0x0A0Au);
+    g2d_write_u16(cell_payload + 42u, 0x0B0Bu);
+    g2d_write_u16(cell_payload + 44u, 0x0C0Cu);
+    g2d_write_u16(cell_payload + 46u, 0x0D0Du);
+    g2d_write_u16(cell_payload + 48u, 0x0E0Eu);
+    g2d_write_u16(cell_payload + 50u, 0x0F0Fu);
+    g2d_write_u16(cell_payload + 52u, 0x1010u);
+    g2d_write_u16(cell_payload + 54u, 0x1112u);
+    g2d_write_u16(cell_payload + 56u, 0x1314u);
+    if (!NNS_G2dGetUnpackedCellBank(ncer, &cell_bank)
+        || cell_bank == NULL
+        || cell_bank->cellBankAttr != 0u
+        || cell_bank->mappingMode != NNS_G2D_CHARACTERMAPPING_2D
+        || cell_bank->pVramTransferData != NULL
+        || cell_bank->pCellDataArrayHead[0].numOAMAttrs != 1u
+        || cell_bank->pCellDataArrayHead[0].cellAttr != 0x1111u
+        || cell_bank->pCellDataArrayHead[0].pOamAttrArray[0].attr2 != 0x0C0Cu
+        || cell_bank->pCellDataArrayHead[1].numOAMAttrs != 2u
+        || cell_bank->pCellDataArrayHead[1].cellAttr != 0x2222u
+        || cell_bank->pCellDataArrayHead[1].pOamAttrArray[0].attr0 != 0x0D0Du
+        || cell_bank->pCellDataArrayHead[1].pOamAttrArray[1].attr2 != 0x1314u) {
+        Arkeon_NNS_G2dResourceFreed(ncer);
+        return 17;
+    }
+    Arkeon_NNS_G2dResourceFreed(ncer);
+
     /* A cell-array offset outside CEBK must not produce a partial view. */
     g2d_write_u32(cell_payload + 4u, 0xFFFFFFFCu);
     if (NNS_G2dGetUnpackedCellBank(ncer, &cell_bank) || cell_bank != NULL) {
