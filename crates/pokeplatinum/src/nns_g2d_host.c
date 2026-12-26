@@ -498,23 +498,50 @@ void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRen
 
 /* ---- cell transfer state manager ---------------------------------------- */
 
-#define CELL_STATE_FREE      0u
-#define CELL_STATE_ALLOCATED 1u
-#define CELL_STATE_PENDING   2u
+#define CELL_TRANSFER_ENGINE_COUNT 3u
+#define CELL_TRANSFER_BIT(type) (1u << (u32)(type))
 
 static NNSG2dCellTransferState *sCellStates;
 static u32 sCellStateCount;
 static NNSG2dCellTransferRegisterFunc sCellRegister;
 
-void NNS_G2dInitCellTransferStateManager(NNSG2dCellTransferState *states, u32 numStates,
+/* Probe-only callback observations; no guest pointers escape the test call. */
+static const u8 *sCellTransferProbeNCGR;
+static const u8 *sCellTransferProbeNCBR;
+static u32 sCellTransferProbeCallCount;
+static u32 sCellTransferProbeSeenMask;
+static u32 sCellTransferProbeReject3DOnce;
+
+static void g2d_cell_transfer_state_reset(NNSG2dCellTransferState *state)
+{
+    for (u32 i = 0u; i < CELL_TRANSFER_ENGINE_COUNT; i++) {
+        state->dstAddr[i] = NNS_G2D_VRAM_ADDR_NONE;
+    }
+    state->szDst = 0u;
+    state->pSrcNCGR = NULL;
+    state->pSrcNCBR = NULL;
+    state->szSrcData = 0u;
+    state->bActive = FALSE;
+    state->bDrawn = 0u;
+    state->bTransferRequested = 0u;
+    state->srcOffset = 0u;
+    state->szByte = 0u;
+}
+
+void NNS_G2dInitCellTransferStateManager(
+    NNSG2dCellTransferState *states,
+    u32 numStates,
     NNSG2dCellTransferRegisterFunc registerFunc)
 {
-    for (u32 i = 0; i < numStates; i++) {
-        states[i].state = CELL_STATE_FREE;
-        states[i].type = 0;
-        states[i].dstAddr = 0;
-        states[i].pSrc = NULL;
-        states[i].szByte = 0;
+    if (numStates != 0u && states == NULL) {
+        sRejected++;
+        sCellStates = NULL;
+        sCellStateCount = 0u;
+        sCellRegister = NULL;
+        return;
+    }
+    for (u32 i = 0u; i < numStates; i++) {
+        g2d_cell_transfer_state_reset(&states[i]);
     }
     sCellStates = states;
     sCellStateCount = numStates;
@@ -523,9 +550,13 @@ void NNS_G2dInitCellTransferStateManager(NNSG2dCellTransferState *states, u32 nu
 
 u32 NNS_G2dGetNewCellTransferStateHandle(void)
 {
-    for (u32 i = 0; i < sCellStateCount; i++) {
-        if (sCellStates[i].state == CELL_STATE_FREE) {
-            sCellStates[i].state = CELL_STATE_ALLOCATED;
+    if (sCellStates == NULL) {
+        return NNS_G2D_CELLTRANSFER_HANDLE_NONE;
+    }
+    for (u32 i = 0u; i < sCellStateCount; i++) {
+        if (sCellStates[i].bActive == FALSE) {
+            g2d_cell_transfer_state_reset(&sCellStates[i]);
+            sCellStates[i].bActive = TRUE;
             return i;
         }
     }
@@ -534,40 +565,304 @@ u32 NNS_G2dGetNewCellTransferStateHandle(void)
 
 void NNS_G2dFreeCellTransferStateHandle(u32 handle)
 {
-    if (handle < sCellStateCount) {
-        sCellStates[handle].state = CELL_STATE_FREE;
-        sCellStates[handle].pSrc = NULL;
+    if (sCellStates != NULL && handle < sCellStateCount) {
+        g2d_cell_transfer_state_reset(&sCellStates[handle]);
     }
 }
 
-BOOL Arkeon_NNS_G2dRequestCellTransfer(u32 handle, NNS_GFD_DST_TYPE type, u32 dstAddr,
-    void *src, u32 size)
+NNSG2dCellTransferState *NNSi_G2dGetCellTransferState(u32 handle)
 {
-    if (handle >= sCellStateCount || sCellStates[handle].state == CELL_STATE_FREE) {
+    if (sCellStates == NULL || handle >= sCellStateCount
+        || sCellStates[handle].bActive == FALSE) {
+        return NULL;
+    }
+    return &sCellStates[handle];
+}
+
+void NNSi_G2dInitCellTransferState(
+    u32 handle,
+    u32 dstAddr3D,
+    u32 dstAddr2DMain,
+    u32 dstAddr2DSub,
+    u32 szDst,
+    const void *pSrcNCGR,
+    const void *pSrcNCBR,
+    u32 szSrcData)
+{
+    NNSG2dCellTransferState *state = NNSi_G2dGetCellTransferState(handle);
+    if (state == NULL || szDst == 0u || szSrcData == 0u
+        || (dstAddr3D != NNS_G2D_VRAM_ADDR_NONE && pSrcNCBR == NULL)
+        || ((dstAddr2DMain != NNS_G2D_VRAM_ADDR_NONE
+                || dstAddr2DSub != NNS_G2D_VRAM_ADDR_NONE)
+            && pSrcNCGR == NULL)) {
+        sRejected++;
+        return;
+    }
+
+    state->dstAddr[NNS_G2D_VRAM_TYPE_3DMAIN] = dstAddr3D;
+    state->dstAddr[NNS_G2D_VRAM_TYPE_2DMAIN] = dstAddr2DMain;
+    state->dstAddr[NNS_G2D_VRAM_TYPE_2DSUB] = dstAddr2DSub;
+    state->szDst = szDst;
+    state->pSrcNCGR = pSrcNCGR;
+    state->pSrcNCBR = pSrcNCBR;
+    state->szSrcData = szSrcData;
+    state->bDrawn = 0u;
+    state->bTransferRequested = 0u;
+    state->srcOffset = 0u;
+    state->szByte = 0u;
+}
+
+void NNS_G2dSetCellTransferStateRequested(
+    u32 handle,
+    u32 srcOffset,
+    u32 szByte)
+{
+    NNSG2dCellTransferState *state = NNSi_G2dGetCellTransferState(handle);
+    u32 requested = 0u;
+
+    if (state == NULL || szByte == 0u
+        || srcOffset > state->szSrcData
+        || szByte > state->szSrcData - srcOffset
+        || szByte > state->szDst) {
+        sRejected++;
+        return;
+    }
+
+    if (state->dstAddr[NNS_G2D_VRAM_TYPE_3DMAIN] != NNS_G2D_VRAM_ADDR_NONE) {
+        if (state->pSrcNCBR == NULL) {
+            sRejected++;
+            return;
+        }
+        requested |= CELL_TRANSFER_BIT(NNS_G2D_VRAM_TYPE_3DMAIN);
+    }
+    if (state->dstAddr[NNS_G2D_VRAM_TYPE_2DMAIN] != NNS_G2D_VRAM_ADDR_NONE) {
+        if (state->pSrcNCGR == NULL) {
+            sRejected++;
+            return;
+        }
+        requested |= CELL_TRANSFER_BIT(NNS_G2D_VRAM_TYPE_2DMAIN);
+    }
+    if (state->dstAddr[NNS_G2D_VRAM_TYPE_2DSUB] != NNS_G2D_VRAM_ADDR_NONE) {
+        if (state->pSrcNCGR == NULL) {
+            sRejected++;
+            return;
+        }
+        requested |= CELL_TRANSFER_BIT(NNS_G2D_VRAM_TYPE_2DSUB);
+    }
+    if (requested == 0u) {
+        sRejected++;
+        return;
+    }
+
+    state->srcOffset = srcOffset;
+    state->szByte = szByte;
+    state->bTransferRequested |= requested;
+}
+
+BOOL Arkeon_NNS_G2dMarkCellTransferStateDrawn(
+    u32 handle,
+    NNS_G2D_VRAM_TYPE type)
+{
+    NNSG2dCellTransferState *state = NNSi_G2dGetCellTransferState(handle);
+    if (state == NULL || (u32)type >= CELL_TRANSFER_ENGINE_COUNT) {
+        sRejected++;
         return FALSE;
     }
-    NNSG2dCellTransferState *state = &sCellStates[handle];
-    state->type = (u32)type;
-    state->dstAddr = dstAddr;
-    state->pSrc = src;
-    state->szByte = size;
-    state->state = CELL_STATE_PENDING;
+    state->bDrawn |= CELL_TRANSFER_BIT(type);
     return TRUE;
 }
 
-/* A refused registration (full queue) stays pending and is retried next frame. */
+/* A refused VramTransfer registration remains requested and is retried after
+ * that engine renders the cell again on a later frame. */
 void NNS_G2dUpdateCellTransferStateManager(void)
 {
-    if (sCellRegister == NULL) {
+    if (sCellStates == NULL || sCellRegister == NULL) {
         return;
     }
-    for (u32 i = 0; i < sCellStateCount; i++) {
+
+    static const NNS_GFD_DST_TYPE destinationTypes[CELL_TRANSFER_ENGINE_COUNT] = {
+        NNS_GFD_DST_3D_TEX_VRAM,
+        NNS_GFD_DST_2D_OBJ_CHAR_MAIN,
+        NNS_GFD_DST_2D_OBJ_CHAR_SUB
+    };
+
+    for (u32 i = 0u; i < sCellStateCount; i++) {
         NNSG2dCellTransferState *state = &sCellStates[i];
-        if (state->state == CELL_STATE_PENDING
-            && sCellRegister((NNS_GFD_DST_TYPE)state->type, state->dstAddr, state->pSrc, state->szByte)) {
-            state->state = CELL_STATE_ALLOCATED;
+        if (state->bActive == FALSE) {
+            continue;
         }
+
+        for (u32 engine = 0u; engine < CELL_TRANSFER_ENGINE_COUNT; engine++) {
+            const u32 bit = CELL_TRANSFER_BIT(engine);
+            const u8 *source;
+
+            if ((state->bTransferRequested & state->bDrawn & bit) == 0u) {
+                continue;
+            }
+            source = engine == (u32)NNS_G2D_VRAM_TYPE_3DMAIN
+                ? (const u8 *)state->pSrcNCBR
+                : (const u8 *)state->pSrcNCGR;
+            if (source == NULL || state->dstAddr[engine] == NNS_G2D_VRAM_ADDR_NONE
+                || state->srcOffset > state->szSrcData
+                || state->szByte > state->szSrcData - state->srcOffset
+                || state->szByte > state->szDst) {
+                sRejected++;
+                continue;
+            }
+            if (sCellRegister(
+                    destinationTypes[engine],
+                    state->dstAddr[engine],
+                    (void *)(source + state->srcOffset),
+                    state->szByte)) {
+                state->bTransferRequested &= ~bit;
+            }
+        }
+        /* Nitro clears the drawn mask each update, even when queueing fails. */
+        state->bDrawn = 0u;
     }
+}
+
+static BOOL g2d_cell_transfer_probe_register(
+    NNS_GFD_DST_TYPE type,
+    u32 dstAddr,
+    void *source,
+    u32 size)
+{
+    sCellTransferProbeCallCount++;
+    if (type == NNS_GFD_DST_3D_TEX_VRAM) {
+        if (dstAddr != 0x100u
+            || source != (void *)(sCellTransferProbeNCBR + 8u)
+            || size != 16u) {
+            return FALSE;
+        }
+        sCellTransferProbeSeenMask |= 1u;
+        if (sCellTransferProbeReject3DOnce != 0u) {
+            sCellTransferProbeReject3DOnce--;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    if (type == NNS_GFD_DST_2D_OBJ_CHAR_MAIN) {
+        if (dstAddr != 0x200u
+            || source != (void *)(sCellTransferProbeNCGR + 8u)
+            || size != 16u) {
+            return FALSE;
+        }
+        sCellTransferProbeSeenMask |= 2u;
+        return TRUE;
+    }
+    if (type == NNS_GFD_DST_2D_OBJ_CHAR_SUB) {
+        if (dstAddr != 0x300u
+            || source != (void *)(sCellTransferProbeNCGR + 8u)
+            || size != 16u) {
+            return FALSE;
+        }
+        sCellTransferProbeSeenMask |= 4u;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+int Arkeon_NNS_G2dCellTransferProbe(void)
+{
+    NNSG2dCellTransferState states[1];
+    u8 ncgr[64] = { 0 };
+    u8 ncbr[64] = { 0 };
+    u32 handle;
+
+    sCellTransferProbeNCGR = ncgr;
+    sCellTransferProbeNCBR = ncbr;
+    sCellTransferProbeCallCount = 0u;
+    sCellTransferProbeSeenMask = 0u;
+    sCellTransferProbeReject3DOnce = 1u;
+
+    NNS_G2dInitCellTransferStateManager(
+        states, 1u, g2d_cell_transfer_probe_register);
+    handle = NNS_G2dGetNewCellTransferStateHandle();
+    if (handle != 0u) {
+        return 1;
+    }
+    NNSi_G2dInitCellTransferState(
+        handle, 0x100u, 0x200u, 0x300u, 32u, ncgr, ncbr, sizeof(ncgr));
+    if (states[0].bActive == FALSE
+        || states[0].dstAddr[0] != 0x100u
+        || states[0].dstAddr[1] != 0x200u
+        || states[0].dstAddr[2] != 0x300u) {
+        return 2;
+    }
+
+    NNS_G2dSetCellTransferStateRequested(handle, 8u, 16u);
+    if (states[0].bTransferRequested != 7u) {
+        return 3;
+    }
+    NNS_G2dUpdateCellTransferStateManager();
+    if (sCellTransferProbeCallCount != 0u) {
+        return 4;
+    }
+
+    if (!Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, NNS_G2D_VRAM_TYPE_2DMAIN)) {
+        return 5;
+    }
+    NNS_G2dUpdateCellTransferStateManager();
+    if (sCellTransferProbeCallCount != 1u
+        || states[0].bTransferRequested != 5u) {
+        return 6;
+    }
+
+    if (!Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, NNS_G2D_VRAM_TYPE_2DSUB)) {
+        return 7;
+    }
+    NNS_G2dUpdateCellTransferStateManager();
+    if (sCellTransferProbeCallCount != 2u
+        || states[0].bTransferRequested != 1u) {
+        return 8;
+    }
+
+    if (!Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, NNS_G2D_VRAM_TYPE_3DMAIN)) {
+        return 9;
+    }
+    NNS_G2dUpdateCellTransferStateManager();
+    if (sCellTransferProbeCallCount != 3u
+        || states[0].bTransferRequested != 1u) {
+        return 10;
+    }
+    /* A queue refusal retries only after the cell is drawn again. */
+    NNS_G2dUpdateCellTransferStateManager();
+    if (sCellTransferProbeCallCount != 3u) {
+        return 11;
+    }
+    if (!Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, NNS_G2D_VRAM_TYPE_3DMAIN)) {
+        return 12;
+    }
+    NNS_G2dUpdateCellTransferStateManager();
+    if (sCellTransferProbeCallCount != 4u
+        || states[0].bTransferRequested != 0u
+        || sCellTransferProbeSeenMask != 7u) {
+        return 13;
+    }
+
+    /* Reject source/destination overruns without changing the pending mask. */
+    NNS_G2dSetCellTransferStateRequested(handle, 60u, 8u);
+    if (states[0].bTransferRequested != 0u
+        || !Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, (NNS_G2D_VRAM_TYPE)3)) {
+        return 14;
+    }
+
+    NNS_G2dFreeCellTransferStateHandle(handle);
+    if (NNSi_G2dGetCellTransferState(handle) != NULL
+        || Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, NNS_G2D_VRAM_TYPE_2DMAIN)) {
+        return 15;
+    }
+
+    sCellTransferProbeNCGR = NULL;
+    sCellTransferProbeNCBR = NULL;
+    sCellTransferProbeCallCount = 0u;
+    sCellTransferProbeSeenMask = 0u;
+    sCellTransferProbeReject3DOnce = 0u;
+    sCellStates = NULL;
+    sCellStateCount = 0u;
+    sCellRegister = NULL;
+    return 0;
 }
 
 void Arkeon_NNS_G2dReset(void)
