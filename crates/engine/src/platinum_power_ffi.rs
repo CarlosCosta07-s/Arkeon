@@ -292,7 +292,7 @@ mod tests {
     fn backlight_requests_reach_the_arm7_pm_responder() {
         let _g = guard();
         let mut session = GuestMemorySession::new(4096, 4096);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
         let _binding = bind_platinum_boot_api(&mut session);
         pm_init();
 
