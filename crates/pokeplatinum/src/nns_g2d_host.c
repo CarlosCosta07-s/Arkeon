@@ -844,7 +844,7 @@ int Arkeon_NNS_G2dCellTransferProbe(void)
     /* Reject source/destination overruns without changing the pending mask. */
     NNS_G2dSetCellTransferStateRequested(handle, 60u, 8u);
     if (states[0].bTransferRequested != 0u
-        || !Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, (NNS_G2D_VRAM_TYPE)3)) {
+        || Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, (NNS_G2D_VRAM_TYPE)3)) {
         return 14;
     }
 
