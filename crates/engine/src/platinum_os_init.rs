@@ -133,6 +133,7 @@ impl Error for PlatinumOsExceptionInitError {}
 ///
 /// Requer Main RAM e DTCM já mapeadas. O endereço de OSi_ExceptionHandler é
 /// apenas um token host gravado para compatibilidade de dados; não há CPU ARM.
+#[allow(clippy::redundant_closure)] // Adapta extern "C" a FnOnce sem mudar a ABI.
 pub fn initialize_platinum_os_exception(
     session: &mut GuestMemorySession,
 ) -> Result<OsExceptionInitReport, PlatinumOsExceptionInitError> {
@@ -224,6 +225,7 @@ pub struct PlatinumMiInitReport {
 /// Esta etapa deve ser chamada depois de OS_InitException e antes de
 /// OS_InitVAlarm. Ela não é inserida no prefixo de diagnóstico atual porque
 /// OS_InitException ainda precisa de uma implementação host completa.
+#[allow(clippy::redundant_closure)] // Adapta extern "C" a FnOnce sem mudar a ABI.
 pub fn initialize_platinum_mi_after_exception(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumMiInitReport, PlatinumMiInitError> {
@@ -323,6 +325,7 @@ pub struct PlatinumVAlarmReport {
 /// Esta etapa inicializa a disponibilidade, o contador de frames e o último
 /// VCount, além de desabilitar IRQ V_COUNT na primeira chamada. Ela não agenda
 /// callbacks por scanline; isso exige a futura integração de VCount real.
+#[allow(clippy::redundant_closure)] // Adapta extern "C" a FnOnce sem mudar a ABI.
 pub fn initialize_platinum_v_alarm(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumVAlarmReport, PlatinumVAlarmError> {
@@ -400,6 +403,7 @@ pub struct PlatinumVramExclusiveReport {
 /// No OS_Init original esta etapa vem imediatamente depois de OS_InitVAlarm.
 /// A função é exposta separadamente até o host concluir a integração do
 /// contador VCount e do scheduler VAlarm; não deve ser chamada fora dessa ordem.
+#[allow(clippy::redundant_closure)] // Adapta extern "C" a FnOnce sem mudar a ABI.
 pub fn initialize_platinum_vram_exclusive(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumVramExclusiveReport, PlatinumVramExclusiveError> {
@@ -481,6 +485,7 @@ pub struct PlatinumOsThreadInitReport {
 /// O scheduler fica guardado na GuestMemorySession. A thread host idle não é
 /// iniciada aqui: ela precisa ser conectada depois ao produtor real de frame,
 /// VBlank e dispatch IRQ por meio do idle halt pump.
+#[allow(clippy::redundant_closure)] // Adapta extern "C" a FnOnce sem mudar a ABI.
 pub fn initialize_platinum_os_thread_host(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumOsThreadInitReport, PlatinumOsThreadInitError> {
@@ -646,6 +651,7 @@ pub struct PlatinumOsInitFoundationReport {
 /// exceção guest e limpa o handler de usuário.
 ///
 /// A composição ainda não é a função OS_Init completa e não inicia o jogo.
+#[allow(clippy::redundant_closure)] // Adapta extern "C" a FnOnce sem mudar a ABI.
 pub fn initialize_platinum_os_init_foundation(
     session: &mut GuestMemorySession,
     lock_step_limit: u32,
