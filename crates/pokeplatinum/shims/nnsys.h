@@ -156,6 +156,28 @@ typedef struct NNSG2dAnimFrameData {
     uint16_t pad16;
 } NNSG2dAnimFrameData;
 
+enum {
+    NNS_G2D_ANIMELEMENT_INDEX = 0,
+    NNS_G2D_ANIMELEMENT_INDEX_SRT = 1,
+    NNS_G2D_ANIMELEMENT_INDEX_T = 2
+};
+
+typedef struct NNSG2dAnimDataSRT {
+    u16 index;
+    u16 rotZ;
+    fx32 sx;
+    fx32 sy;
+    s16 px;
+    s16 py;
+} NNSG2dAnimDataSRT;
+
+typedef struct NNSG2dAnimDataT {
+    u16 index;
+    u16 pad_;
+    s16 px;
+    s16 py;
+} NNSG2dAnimDataT;
+
 typedef enum NNSG2dAnimationPlayMode {
     NNS_G2D_ANIMATIONPLAYMODE_INVALID = 0,
     NNS_G2D_ANIMATIONPLAYMODE_FORWARD = 1,
@@ -183,6 +205,7 @@ typedef struct NNSG2dAnimBankData {
     void *pExtendedData;
 } NNSG2dAnimBankData;
 typedef NNSG2dAnimSequenceData NNSG2dAnimSequence;
+typedef NNSG2dAnimFrameData NNSG2dAnimFrame;
 
 typedef NNSG2dAnimBankData NNSG2dCellAnimBankData;
 
@@ -267,13 +290,7 @@ typedef struct NNSG2dSRTControl {
     NNSG2dSRTData srtData;
 } NNSG2dSRTControl;
 
-struct NNSG2dCellAnimation {
-    NNSG2dAnimController animCtrl;
-    const NNSG2dCellData *pCurrentCell;
-    const NNSG2dCellDataBank *pCellDataBank;
-    u32 cellTransferStateHandle;
-    NNSG2dSRTControl srtCtrl;
-};
+#define NNS_G2D_INVALID_CELL_TRANSFER_STATE_HANDLE 0xFFFFFFFFu
 
 struct NNSG2dCellAnimation {
     NNSG2dAnimController animCtrl;
