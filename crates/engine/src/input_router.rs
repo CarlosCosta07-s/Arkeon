@@ -288,7 +288,7 @@ impl InputRouter {
                     }
                     let buttons =
                         parse_button_names(words[2]).ok_or_else(|| fail("botão inválido"))?;
-                    let hold = parse_optional_hold(&words, 3).map_err(&fail)?;
+                    let hold = parse_optional_hold(&words, 3).map_err(fail)?;
                     let release = if hold != 0 {
                         Some(
                             frame
@@ -319,7 +319,7 @@ impl InputRouter {
                     let y = words[3].parse::<u16>().map_err(|_| fail("Y inválido"))?;
                     let point =
                         DsTouchPoint::new(x, y).map_err(|_| fail("toque fora da tela 256x192"))?;
-                    let hold = parse_optional_hold(&words, 4).map_err(&fail)?;
+                    let hold = parse_optional_hold(&words, 4).map_err(fail)?;
                     let release = if hold != 0 {
                         Some(
                             frame
