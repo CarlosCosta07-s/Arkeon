@@ -135,13 +135,19 @@ unsafe extern "C" {
         proxy: *mut ImageProxy,
     );
     fn NNS_G2dGetNewCellTransferStateHandle() -> u32;
-    fn Arkeon_NNS_G2dRequestCellTransfer(
+    fn NNS_G2dFreeCellTransferStateHandle(handle: u32);
+    fn NNSi_G2dInitCellTransferState(
         handle: u32,
-        kind: u32,
-        dst: u32,
-        src: *mut c_void,
-        size: u32,
-    ) -> i32;
+        dst_3d: u32,
+        dst_main: u32,
+        dst_sub: u32,
+        dst_size: u32,
+        src_ncgr: *const c_void,
+        src_ncbr: *const c_void,
+        src_size: u32,
+    );
+    fn NNS_G2dSetCellTransferStateRequested(handle: u32, src_offset: u32, size: u32);
+    fn Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle: u32, engine: u32) -> i32;
     fn Arkeon_NNS_G2dRejectedCount() -> u32;
     fn NNS_G2dGetNewOamManagerInstance(
         m: *mut OamManager,
@@ -354,16 +360,22 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         let states = CellTransfer_New(4, HEAP_ID_APPLICATION);
         let handle = NNS_G2dGetNewCellTransferStateHandle();
         assert_ne!(handle, 0xFFFF_FFFF);
-        let mut cell = [0xC0_u8, 0xC1, 0xC2, 0xC3];
+        let cell = [0xC0_u8, 0xC1, 0xC2, 0xC3];
+        NNSi_G2dInitCellTransferState(
+            handle,
+            ADDR_NONE,
+            0x1000,
+            ADDR_NONE,
+            4,
+            cell.as_ptr().cast(),
+            core::ptr::null(),
+            cell.len() as u32,
+        );
+        NNS_G2dSetCellTransferStateRequested(handle, 0, cell.len() as u32);
         assert_eq!(
-            Arkeon_NNS_G2dRequestCellTransfer(
-                handle,
-                NNS_GFD_DST_2D_OBJ_CHAR_MAIN,
-                0x1000,
-                cell.as_mut_ptr().cast(),
-                4
-            ),
-            1
+            Arkeon_NNS_G2dMarkCellTransferStateDrawn(handle, VRAM_2D_MAIN),
+            1,
+            "the main OBJ engine must mark the cell as drawn before transfer"
         );
         CellTransfer_Update();
         let mut before = [0xFF_u8; 4];
@@ -373,6 +385,7 @@ fn original_transfer_managers_write_obj_vram_palette_and_oam_through_g2d_host() 
         let mut after = [0_u8; 4];
         read_guest(0x0640_1000, &mut after);
         assert_eq!(after, cell);
+        NNS_G2dFreeCellTransferStateHandle(handle);
         CellTransfer_Free(states);
         VramTransfer_Free();
 
