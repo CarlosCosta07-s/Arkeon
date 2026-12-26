@@ -871,6 +871,18 @@ void NNS_G2dSetAnimCtrlCallBackFunctorAtAnimFrame(NNSG2dAnimController *animCtrl
     u32 param, NNSG2dAnmCallBackPtr callback, u16 frameIdx);
 BOOL NNSi_G2dIsAnimCtrlLoopAnim(const NNSG2dAnimController *animCtrl);
 int Arkeon_NNS_G2dAnimControllerProbe(void);
+void NNS_G2dInitCellAnimation(
+    NNSG2dCellAnimation *cellAnimation,
+    const NNSG2dAnimSequence *sequence,
+    const NNSG2dCellDataBank *cellBank);
+void NNS_G2dSetCellAnimationSequence(
+    NNSG2dCellAnimation *cellAnimation,
+    const NNSG2dAnimSequence *sequence);
+void NNS_G2dTickCellAnimation(NNSG2dCellAnimation *cellAnimation, fx32 frames);
+void NNS_G2dSetCellAnimationCurrentFrame(NNSG2dCellAnimation *cellAnimation, u16 frameIndex);
+void NNS_G2dRestartCellAnimation(NNSG2dCellAnimation *cellAnimation);
+void NNS_G2dSetCellAnimationSpeed(NNSG2dCellAnimation *cellAnimation, fx32 speed);
+int Arkeon_NNS_G2dCellAnimationProbe(void);
 BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *resource, NNSG2dPaletteCompressInfo **output);
 void NNS_G2dLoadPaletteEx(const NNSG2dPaletteData *data,
     const NNSG2dPaletteCompressInfo *compressInfo, u32 baseAddr,
