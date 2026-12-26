@@ -1145,6 +1145,21 @@ void NNS_G2dSetRendererOverwriteMosaicFlag(NNSG2dRendererInstance *renderer, BOO
 void NNS_G2dSetRendererOverwriteOBJMode(NNSG2dRendererInstance *renderer, GXOamMode mode);
 void NNS_G2dSetRendererOverwritePlttNo(NNSG2dRendererInstance *renderer, u16 palette);
 void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u16 offset);
+const NNSG2dPaletteSwapTable *NNS_G2dGetRendererPaletteTbl(NNSG2dRendererInstance *renderer);
+void NNS_G2dSetRndCoreAffineOverwriteMode(
+    NNSG2dRndCoreInstance *core,
+    NNSG2dRendererAffineTypeOverwiteMode mode);
+void NNS_G2dSetRndCoreFlipMode(NNSG2dRndCoreInstance *core, BOOL flipH, BOOL flipV);
+void NNS_G2dBeginRendering(NNSG2dRendererInstance *renderer);
+void NNS_G2dBeginRenderingEx(NNSG2dRendererInstance *renderer, u32 opzHint);
+void NNS_G2dEndRendering(void);
+void NNS_G2dDrawCell(const NNSG2dCellData *cell);
+void NNS_G2dDrawCellAnimation(const NNSG2dCellAnimation *cellAnimation);
+void NNS_G2dPushMtx(void);
+void NNS_G2dPopMtx(u16 num);
+void NNS_G2dTranslate(fx32 x, fx32 y, fx32 z);
+void NNS_G2dScale(fx32 x, fx32 y, fx32 z);
+void NNS_G2dRotZ(fx32 sinValue, fx32 cosValue);
 
 
 #endif
