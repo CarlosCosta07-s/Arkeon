@@ -997,6 +997,14 @@ struct NNSG2dViewRect {
     NNSG2dFVec2 sizeView;
 };
 
+typedef BOOL (*NNSG2dOamRegisterFunction)(
+    const GXOamAttr *oam, u16 affineIdx, BOOL doubleAffine);
+typedef u16 (*NNSG2dAffineRegisterFunction)(const MtxFx22 *affine);
+typedef BOOL (*NNSG2dRndCellCullingFunction)(
+    const NNSG2dCellData *cell,
+    const MtxFx32 *matrix,
+    const NNSG2dViewRect *viewRect);
+
 typedef struct NNSG2dRndCoreSurface {
     NNSG2dViewRect viewRect;
     BOOL bActive;
