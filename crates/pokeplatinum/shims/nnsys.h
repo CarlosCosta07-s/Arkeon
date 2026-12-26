@@ -78,7 +78,11 @@ typedef struct NNSG2dScreenData {
  * `pRawData` (the colour words) and nothing else; the loader that fills it is
  * Arkeon's own NNS g2d implementation, so the layout is not a DS ABI.
  */
-typedef struct NNSG2dPaletteCompressInfo NNSG2dPaletteCompressInfo;
+typedef struct NNSG2dPaletteCompressInfo {
+    uint16_t numPalette;
+    uint16_t pad16;
+    void *pPlttIdxTbl;
+} NNSG2dPaletteCompressInfo;
 
 typedef struct NNSG2dPaletteData {
     uint32_t fmt;
