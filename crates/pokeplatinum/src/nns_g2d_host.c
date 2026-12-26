@@ -89,6 +89,8 @@ void Arkeon_GX_CopyOAM(int engine, const void *source, u32 offset, u32 size)
 static NNSG2dRendererInstance *sCurrentRenderer;
 static MtxFx32 sRendererMatrixStack[G2D_RENDERER_MATRIX_STACK_DEPTH];
 static u32 sRendererMatrixDepth;
+static u32 sRendererDrawProbeOamCount;
+static GXOamAttr sRendererDrawProbeLastOam;
 
 static void g2d_renderer_core_before_cell(
     NNSG2dRndCoreInstance *core,
@@ -1222,8 +1224,6 @@ void NNS_G2dDrawCellAnimation(const NNSG2dCellAnimation *cellAnimation)
 }
 
 
-static u32 sRendererDrawProbeOamCount;
-static GXOamAttr sRendererDrawProbeLastOam;
 
 static BOOL g2d_renderer_draw_probe_oam_register(
     const GXOamAttr *oam,
