@@ -922,7 +922,7 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
         session
             .initialize_os_lock_pair_with_host_peer(32)
             .expect("concluir handshake OS_InitLock antes de reservar IDs");
@@ -963,7 +963,7 @@ mod tests {
     fn ctrdg_init_sets_the_no_slot2_module_id_and_consumes_arm7_dummy_word() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(4096, 4096);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
 
         let failures_before = platinum_boot_api_failure_count();
         let _boot_binding = bind_platinum_boot_api(&mut session);
@@ -987,7 +987,7 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(4096, 4096);
-        session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+        session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
 
         let failures_before = platinum_boot_api_failure_count();
         let _boot_binding = bind_platinum_boot_api(&mut session);
