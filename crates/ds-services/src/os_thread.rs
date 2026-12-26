@@ -1895,6 +1895,23 @@ impl OsThreadHostRuntime {
             .with(|binding| binding.borrow().as_ref().map(|active| active.thread_id))
     }
 
+    /// Estado do registro Nitro indicado, consultado na sessão vinculada à thread host.
+    ///
+    /// É usado para espelhar no OSThread C host-native o estado que o scheduler
+    /// publicou ao transferir o run-token. Retorna None fora de um binding ou
+    /// quando o ID não pertence à sessão ativa.
+    #[must_use]
+    pub fn bound_thread_state(thread_id: u64) -> Option<OsThreadState> {
+        ACTIVE_OS_THREAD_BINDING.with(|slot| {
+            let binding = slot.borrow();
+            let active = binding.as_ref()?;
+            active
+                .runtime
+                .thread(OsThreadId(thread_id))
+                .map(|snapshot| snapshot.state)
+        })
+    }
+
     /// Executa OS_YieldThread pela identidade vinculada à thread host atual.
     ///
     /// Fora de uma thread Nitro vinculada retorna None, permitindo que a ABI C
