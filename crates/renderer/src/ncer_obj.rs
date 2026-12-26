@@ -166,7 +166,7 @@ pub fn render_ncer_cell(
 
     let mut oam = vec![0_u8; OAM_BYTES];
     // OAM 0x0200 esconde uma entrada não-afim sem alterar os outros registros.
-    for entry in oam.as_mut_slice().as_chunks_mut::<OAM_ENTRY_BYTES>().0 {
+    for entry in oam.as_chunks_mut::<OAM_ENTRY_BYTES>().0 {
         entry[..2].copy_from_slice(&0x0200_u16.to_le_bytes());
     }
 
