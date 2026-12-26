@@ -917,6 +917,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn lock_id_exports_use_the_completed_shared_nitro_arm9_pool() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
@@ -960,6 +961,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn ctrdg_init_sets_the_no_slot2_module_id_and_consumes_arm7_dummy_word() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
         let mut session = GuestMemorySession::new(4096, 4096);
@@ -982,6 +984,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn pm_init_validates_the_arm7_backlight_utility_protocol() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
