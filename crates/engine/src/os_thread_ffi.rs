@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::guest_memory::GuestMemorySession;
 use crate::os_tick::{ds_ticks_to_elapsed_nanos, milliseconds_to_ds_ticks};
-use arkeon_ds_services::os_thread::OsThreadHostRuntime;
 use arkeon_ds_services::OsThreadState;
+use arkeon_ds_services::os_thread::OsThreadHostRuntime;
 use std::time::Duration;
 
 thread_local! {
@@ -87,9 +87,7 @@ pub(crate) fn publish_bound_os_thread_host_current() -> bool {
         return true;
     }
 
-    let Some(previous_id) =
-        arkeon_pokeplatinum::system_abi::os_thread_host_current_id()
-    else {
+    let Some(previous_id) = arkeon_pokeplatinum::system_abi::os_thread_host_current_id() else {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
         return false;
     };
