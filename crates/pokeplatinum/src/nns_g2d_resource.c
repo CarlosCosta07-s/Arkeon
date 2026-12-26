@@ -625,6 +625,21 @@ BOOL NNS_G2dGetUnpackedCellBank(
  * host-owned sidecar so callers never interpret the 32-bit file offset as a
  * native pointer.
  */
+/*
+ * NitroSystem's cell-bank index accessor; host arrays are dense and already
+ * relocated by NNS_G2dGetUnpackedCellBank.
+ */
+const NNSG2dCellData *NNS_G2dGetCellDataByIdx(
+    const NNSG2dCellDataBank *bank,
+    u16 index)
+{
+    if (bank == NULL || bank->pCellDataArrayHead == NULL
+        || index >= bank->numCells) {
+        return NULL;
+    }
+    return &bank->pCellDataArrayHead[index];
+}
+
 BOOL NNS_G2dGetUnpackedPaletteCompressInfo(
     void *resource,
     NNSG2dPaletteCompressInfo **output)
@@ -1086,6 +1101,12 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         || cell_bank->cellBankAttr != NNS_G2D_CELLBK_ATTR_CELLWITHBR
         || cell_bank->mappingMode != NNS_G2D_CHARACTERMAPPING_1D_32
         || cell_bank->pCellDataArrayHead == NULL
+        || NNS_G2dGetCellDataByIdx(cell_bank, 0u)
+            != &cell_bank->pCellDataArrayHead[0]
+        || NNS_G2dGetCellDataByIdx(cell_bank, 1u)
+            != &cell_bank->pCellDataArrayHead[1]
+        || NNS_G2dGetCellDataByIdx(cell_bank, 2u) != NULL
+        || NNS_G2dGetCellDataByIdx(cell_bank, 0xFFFFu) != NULL
         || cell_bank->pVramTransferData == NULL) {
         Arkeon_NNS_G2dResourceFreed(ncer);
         return 12;
