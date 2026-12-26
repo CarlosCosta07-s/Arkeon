@@ -99,7 +99,47 @@ typedef struct NNSG2dCellTransferState {
     uint32_t szByte;
 } NNSG2dCellTransferState;
 typedef struct { uint32_t opaque[4]; } NNSG2dCellDataBank;
-typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimBankData;
+
+/*
+ * Host-native view of the NNS G2D animation bank. File offsets are relocated
+ * into these pointer fields by NNS_G2dGetUnpackedAnimBank; the structs never
+ * alias Nitro's 32-bit on-disk records and are not persisted in SaveTable.
+ */
+typedef struct NNSG2dAnimFrameData {
+    void *pContent;
+    uint16_t frames;
+    uint16_t pad16;
+} NNSG2dAnimFrameData;
+
+typedef enum NNSG2dAnimationPlayMode {
+    NNS_G2D_ANIMATIONPLAYMODE_INVALID = 0,
+    NNS_G2D_ANIMATIONPLAYMODE_FORWARD = 1,
+    NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP = 2,
+    NNS_G2D_ANIMATIONPLAYMODE_REVERSE = 3,
+    NNS_G2D_ANIMATIONPLAYMODE_REVERSE_LOOP = 4,
+    NNS_G2D_ANIMATIONPLAYMODE_MAX = 5
+} NNSG2dAnimationPlayMode;
+
+typedef struct NNSG2dAnimSequenceData {
+    uint16_t numFrames;
+    uint16_t loopStartFrameIdx;
+    uint32_t animType;
+    NNSG2dAnimationPlayMode playMode;
+    NNSG2dAnimFrameData *pAnmFrameArray;
+} NNSG2dAnimSequenceData;
+
+typedef struct NNSG2dAnimBankData {
+    uint16_t numSequences;
+    uint16_t numTotalFrames;
+    NNSG2dAnimSequenceData *pSequenceArrayHead;
+    NNSG2dAnimFrameData *pFrameArrayHead;
+    void *pAnimContents;
+    void *pStringBank;
+    void *pExtendedData;
+} NNSG2dAnimBankData;
+
+typedef NNSG2dAnimBankData NNSG2dCellAnimBankData;
+
 typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimation;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimation;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellDataBank;
@@ -411,7 +451,7 @@ typedef struct NNSG3dResAnmHeader_ {
     u8 revision;
     u16 category1;
 } NNSG3dResAnmHeader;
-typedef struct NNSG2dAnimBankData NNSG2dAnimBankData;
+/* NNSG2dAnimBankData is defined with the host-native NNS G2D views above. */
 
 /*
  * Host-side transient adapter for the original NNS render-object callsites.
