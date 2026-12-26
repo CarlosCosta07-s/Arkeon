@@ -1096,6 +1096,7 @@ void NNS_G2dInitRenderer(NNSG2dRendererInstance *renderer);
 void NNS_G2dSetRendererSpriteZoffset(NNSG2dRendererInstance *renderer, fx32 zOffset);
 void NNS_G2dInitRenderSurface(NNSG2dRenderSurface *surface);
 void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface);
+int Arkeon_NNS_G2dRendererAbiProbe(void);
 void NNS_G2dSetRendererImageProxy(
     NNSG2dRendererInstance *renderer,
     const NNSG2dImageProxy *imageProxy,
