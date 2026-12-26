@@ -195,3 +195,11 @@ O provider C NNS_G2dGetUnpackedPaletteCompressInfo agora lê o bloco PMCP de um 
 A tabela copiada usa um sidecar associado ao buffer de origem e é liberada pelo observador de Heap_Free ou no reset do módulo. O probe sintético verifica a contagem, os índices 2/5/7, um offset inválido e um bloco truncado.
 
 Limite: este incremento implementa somente o unpack de PCMP. NNS_G2dLoadPaletteEx, upload para VRAM e integração com o renderizador continuam pendentes; a implementação ainda depende da validação CI.
+
+## 21. Incremento 14: upload de paletas compactadas PCMP
+
+O provider NNS_G2dLoadPaletteEx agora percorre os índices relocados pelo provider PCMP e envia cada paleta para o slot OBJ indicado. O tamanho por paleta é determinado pelo formato PLTT16 (32 bytes) ou PLTT256 (512 bytes). Antes de escrever, valida o número de paletas, as tabelas/dados de origem, o tamanho total disponível, cada índice e o intervalo destino dentro dos 512 bytes de OBJ palette RAM. Uma requisição inválida é recusada antes de qualquer escrita, evitando upload parcial.
+
+Os destinos 2DMAIN e 2DSUB usam as primitivas GX_LoadOBJPltt e GXS_LoadOBJPltt existentes, que escrevem na sessão ARM9. Paletas estendidas continuam recusadas explicitamente. O probe C usa duas paletas PLTT16 destinadas aos slots 3 e 7; o teste Rust verifica os 32 bytes de cada slot nos dois engines e exige que o contador de falhas da ponte GX permaneça inalterado.
+
+Limite: ainda não há upload de paleta estendida por VRAM F/G/I. O teste valida o caminho compactado PLTT16 nos dois engines, mas não representa execução da cena de abertura nem primeiro boot jogável.
