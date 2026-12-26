@@ -312,7 +312,7 @@ mod tests {
         use std::sync::atomic::{AtomicBool, Ordering};
 
         let mut session = GuestMemorySession::new(64, 32);
-        session.with_os_thread_c_api(|| os_init_thread());
+        session.with_os_thread_c_api(os_init_thread);
         let runtime = session
             .os_thread_host_runtime()
             .expect("scheduler Nitro inicializado");
@@ -376,7 +376,7 @@ mod tests {
 
         let mut session = GuestMemorySession::new(64, 32);
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK.lock().unwrap();
-        session.with_os_thread_c_api(|| os_init_thread());
+        session.with_os_thread_c_api(os_init_thread);
         let (launcher, _) = session
             .os_thread_host_runtime()
             .unwrap()
@@ -472,7 +472,7 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut session = GuestMemorySession::new(64, 32);
-        session.with_os_thread_c_api(|| os_init_thread());
+        session.with_os_thread_c_api(os_init_thread);
 
         let runtime = session
             .os_thread_host_runtime()
