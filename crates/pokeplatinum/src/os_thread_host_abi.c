@@ -41,6 +41,22 @@ int Arkeon_Pokeplatinum_InitializeOsThreadHostState(void)
     return OS_GetCurrentThread() == &arkeon_launcher_thread ? 1 : 0;
 }
 
+int Arkeon_Pokeplatinum_PublishOsThreadHostCurrent(uint64_t thread_id)
+{
+    if (OSi_ThreadInfo.list != &arkeon_launcher_thread) {
+        return 0;
+    }
+
+    if (thread_id == 0) {
+        OSi_ThreadInfo.current = &arkeon_launcher_thread;
+    } else if (thread_id == 1) {
+        OSi_ThreadInfo.current = &arkeon_idle_thread;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 void Arkeon_Pokeplatinum_OsThreadHostState(size_t *values)
 {
     values[0] = OS_GetThreadInfo() == &OSi_ThreadInfo;
@@ -55,6 +71,8 @@ void Arkeon_Pokeplatinum_OsThreadHostState(size_t *values)
     values[9] = arkeon_idle_thread.priority;
     values[10] = sizeof(OSThread);
     values[11] = sizeof(OSThreadInfo);
+    values[12] = OSi_ThreadInfo.current == &arkeon_launcher_thread;
+    values[13] = OSi_ThreadInfo.current == &arkeon_idle_thread;
 }
 
 /*
