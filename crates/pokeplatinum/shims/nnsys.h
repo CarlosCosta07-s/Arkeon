@@ -275,6 +275,14 @@ struct NNSG2dCellAnimation {
     NNSG2dSRTControl srtCtrl;
 };
 
+struct NNSG2dCellAnimation {
+    NNSG2dAnimController animCtrl;
+    const NNSG2dCellData *pCurrentCell;
+    const NNSG2dCellDataBank *pCellDataBank;
+    u32 cellTransferStateHandle;
+    NNSG2dSRTControl srtCtrl;
+};
+
 /* NNSG2dImageAttr is defined with the image proxy above. */
 
 /* Opaque resource handles used by declarations in resource_collection.h.
