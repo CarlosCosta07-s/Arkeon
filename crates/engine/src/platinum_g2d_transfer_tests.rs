@@ -490,169 +490,17 @@ fn char_data_copy(tiles: &mut [u8]) -> CharacterData {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Vec3 {
-    x: i32,
-    y: i32,
-    z: i32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct ViewRect {
-    top_left: Vec3,
-    size: Vec3,
-}
-
-#[repr(C)]
-struct CellData {
-    num_oam: u16,
-    attr: u16,
-    oam: *mut c_void,
-    rect: [i16; 4], // maxX, maxY, minX, minY
-    sphere: i16,
-    pad: i16,
-}
-
-#[repr(C)]
-struct Mtx32 {
-    m: [i32; 6], // _00 _01 _10 _11 _20 _21
-}
-
-#[repr(C)]
-struct Surface {
-    view: ViewRect,
-    oam_register: *const c_void,
-    affine_register: *const c_void,
-    culling: *const c_void,
-    kind: u32,
-    next: *mut Surface,
-}
-
-#[repr(C)]
-struct Renderer {
-    z_offset: i32,
-    targets: [*mut Surface; 4],
-    num_targets: u32,
-    image: *mut c_void,
-    palette: *mut c_void,
-}
-
 unsafe extern "C" {
-    fn InitRenderer(renderer: *mut Renderer, z_offset: i32);
-    fn InitRenderSurface(
-        surface: *mut Surface,
-        view: *mut ViewRect,
-        oam: *const c_void,
-        affine: *const c_void,
-        culling: *const c_void,
-        kind: u32,
-        renderer: *mut Renderer,
-    );
-    fn SetRenderSurfaceViewRect(surface: *mut Surface, view: *mut ViewRect);
-    fn IsObjectInView(cell: *const CellData, coords: *const Mtx32, view: *const ViewRect) -> i32;
+    fn Arkeon_NNS_G2dRenderViewProbe() -> i32;
+    fn Arkeon_NNS_G2dRenderOamSurfaceProbe() -> i32;
 }
 
 #[test]
 fn original_render_view_registers_surfaces_and_culls_by_bounding_rect() {
-    const ONE: i32 = 0x1000;
-    // SAFETY: estruturas repr(C) espelham o shim nnsys.h; todas vivem no teste.
-    unsafe {
-        let mut renderer: Renderer = core::mem::zeroed();
-        InitRenderer(&mut renderer, 5 * ONE);
-        assert_eq!(renderer.z_offset, 5 * ONE);
-        assert_eq!(renderer.num_targets, 0);
-
-        let mut view = ViewRect {
-            top_left: Vec3::default(),
-            size: Vec3 {
-                x: 256 * ONE,
-                y: 192 * ONE,
-                z: 0,
-            },
-        };
-        let mut surface: Surface = core::mem::zeroed();
-        let oam_marker = 1_u8;
-        let affine_marker = 2_u8;
-        let culling_marker = 3_u8;
-        let oam_marker_ptr = (&oam_marker as *const u8).cast::<c_void>();
-        let affine_marker_ptr = (&affine_marker as *const u8).cast::<c_void>();
-        let culling_marker_ptr = (&culling_marker as *const u8).cast::<c_void>();
-        InitRenderSurface(
-            &mut surface,
-            &mut view,
-            oam_marker_ptr,
-            affine_marker_ptr,
-            culling_marker_ptr,
-            1,
-            &mut renderer,
-        );
-        assert_eq!(renderer.num_targets, 1);
-        assert_eq!(renderer.targets[0], &mut surface as *mut _);
-        assert_eq!(
-            (
-                surface.kind,
-                surface.oam_register,
-                surface.affine_register,
-                surface.culling
-            ),
-            (1, oam_marker_ptr, affine_marker_ptr, culling_marker_ptr)
-        );
-
-        // Sem renderer, a superfície só é preenchida.
-        let mut lone: Surface = core::mem::zeroed();
-        InitRenderSurface(
-            &mut lone,
-            &mut view,
-            core::ptr::null(),
-            core::ptr::null(),
-            core::ptr::null(),
-            2,
-            core::ptr::null_mut(),
-        );
-        assert_eq!(renderer.num_targets, 1);
-        view.top_left.x = 100 * ONE;
-        SetRenderSurfaceViewRect(&mut lone, &mut view);
-        assert_eq!(lone.view.top_left.x, 100 * ONE);
-
-        // Célula com retângulo 16x16 em torno da origem, identidade 2x2.
-        let cell = CellData {
-            num_oam: 1,
-            attr: 1,
-            oam: core::ptr::null_mut(),
-            rect: [8, 8, -8, -8],
-            sphere: 0,
-            pad: 0,
-        };
-        let at = |x: i32, y: i32| Mtx32 {
-            m: [ONE, 0, 0, ONE, x * ONE, y * ONE],
-        };
-        let screen = ViewRect {
-            top_left: Vec3::default(),
-            size: Vec3 {
-                x: 256 * ONE,
-                y: 192 * ONE,
-                z: 0,
-            },
-        };
-        assert_eq!(IsObjectInView(&cell, &at(128, 96), &screen), 1);
-        assert_eq!(
-            IsObjectInView(&cell, &at(300, 96), &screen),
-            0,
-            "à direita da tela"
-        );
-        assert_eq!(
-            IsObjectInView(&cell, &at(128, -40), &screen),
-            0,
-            "acima da tela"
-        );
-        assert_eq!(
-            IsObjectInView(&cell, &at(0, 0), &screen),
-            1,
-            "sobrepõe o canto"
-        );
-    }
+    // SAFETY: probe C cria e usa todas as estruturas com os tipos nativos do
+    // shim; nenhum ponteiro para a stack é armazenado após o retorno.
+    let result = unsafe { Arkeon_NNS_G2dRenderViewProbe() };
+    assert_eq!(result, 0, "render_view ABI probe stage {result}");
 }
 
 #[test]
@@ -729,101 +577,34 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
         "linhas fora do intervalo mantêm o conteúdo"
     );
 
-    // Conecta as superfícies de renderer às callbacks dos managers OAM originais.
-    // As duas superfícies usam a mesma viewport DS e cada engine grava na sua
-    // própria área OAM/affine, por meio dos callbacks instalados por render_oam.c.
-    let mut renderer: Renderer = unsafe { core::mem::zeroed() };
-    let mut main_surface: Surface = unsafe { core::mem::zeroed() };
-    let mut sub_surface: Surface = unsafe { core::mem::zeroed() };
-    let mut view = ViewRect {
-        top_left: Vec3::default(),
-        size: Vec3 {
-            x: 256 * 0x1000,
-            y: 192 * 0x1000,
-            z: 0,
-        },
-    };
-    unsafe {
-        InitRenderer(&mut renderer, 5 * 0x1000);
-        RenderOam_InitSurface(&mut main_surface, &mut view, 1, &mut renderer);
-        RenderOam_InitSurface(&mut sub_surface, &mut view, 2, &mut renderer);
-    }
-    assert_eq!(renderer.num_targets, 2, "main e sub devem ser registradas");
-    assert_eq!(renderer.targets[0], &mut main_surface as *mut _);
-    assert_eq!(renderer.targets[1], &mut sub_surface as *mut _);
-    assert_eq!(main_surface.kind, 1);
-    assert_eq!(sub_surface.kind, 2);
-    assert!(!main_surface.oam_register.is_null());
-    assert!(!main_surface.affine_register.is_null());
-    assert!(!main_surface.culling.is_null());
-    assert!(!sub_surface.oam_register.is_null());
-    assert!(!sub_surface.affine_register.is_null());
-    assert!(!sub_surface.culling.is_null());
+    // Cria main/sub com RenderOam_InitSurface e desenha uma célula por
+    // NNS_G2dDrawCell. O probe C usa os layouts Nitro completos.
+    let draw_result = unsafe { Arkeon_NNS_G2dRenderOamSurfaceProbe() };
+    assert_eq!(draw_result, 0, "RenderOam surface draw probe stage {draw_result}");
 
-    // Assinaturas correspondem a NNSG2dOamRegisterFunction e
-    // NNSG2dAffineRegisterFunction no shim NNS, com BOOL host de 32 bits.
-    type OamRegister = unsafe extern "C" fn(*const OamAttr, u16, i32) -> i32;
-    type AffineRegister = unsafe extern "C" fn(*const Mtx22) -> u16;
-    let main_oam_register: OamRegister = unsafe { core::mem::transmute(main_surface.oam_register) };
-    let sub_oam_register: OamRegister = unsafe { core::mem::transmute(sub_surface.oam_register) };
-    let main_affine_register: AffineRegister =
-        unsafe { core::mem::transmute(main_surface.affine_register) };
-    let sub_affine_register: AffineRegister =
-        unsafe { core::mem::transmute(sub_surface.affine_register) };
-
-    let matrix = Mtx22 {
-        m00: 0x1000,
-        m01: 0x0800,
-        m10: -0x0800,
-        m11: 0x2000,
-    };
-    let main_affine_index = unsafe { main_affine_register(&matrix) };
-    let sub_affine_index = unsafe { sub_affine_register(&matrix) };
-    assert_eq!((main_affine_index, sub_affine_index), (1, 0));
-
-    let main_oam = OamAttr {
-        attr0: 0x0100 | 10,
-        attr1: 0x0005,
-        attr2: 0x0030,
-        affine: 0,
-    };
-    let sub_oam = OamAttr {
-        attr0: 0x0100 | 20,
-        attr1: 0x0007,
-        attr2: 0x0040,
-        affine: 0,
-    };
-    assert_eq!(
-        unsafe { main_oam_register(&main_oam, main_affine_index, 0) },
-        1
-    );
-    assert_eq!(
-        unsafe { sub_oam_register(&sub_oam, sub_affine_index, 0) },
-        1
-    );
     unsafe { RenderOam_Transfer() };
 
     let mut main_row = [0_u8; 6];
     let mut sub_row = [0_u8; 6];
     read_guest(MAIN_OAM + 4 * 8, &mut main_row);
     read_guest(SUB_OAM, &mut sub_row);
-    assert_eq!(u16::from_le_bytes([main_row[0], main_row[1]]), 0x010A);
+    assert_eq!(u16::from_le_bytes([main_row[0], main_row[1]]), 0x0300);
     assert_eq!(
         u16::from_le_bytes([main_row[2], main_row[3]]),
-        0x0005 | (1 << 9),
-        "a callback da superfície principal deve usar o affine reservado no main"
+        1 << 9,
+        "main deve usar o primeiro affine disponível depois do reservado"
     );
     assert_eq!(u16::from_le_bytes([main_row[4], main_row[5]]), 0x0030);
-    assert_eq!(u16::from_le_bytes([sub_row[0], sub_row[1]]), 0x0114);
+    assert_eq!(u16::from_le_bytes([sub_row[0], sub_row[1]]), 0x0300);
     assert_eq!(
         u16::from_le_bytes([sub_row[2], sub_row[3]]),
-        0x0007,
-        "a callback da superfície secundária deve usar o affine reservado no sub"
+        0,
+        "sub deve usar o affine 0"
     );
-    assert_eq!(u16::from_le_bytes([sub_row[4], sub_row[5]]), 0x0040);
+    assert_eq!(u16::from_le_bytes([sub_row[4], sub_row[5]]), 0x0030);
 
     let mut affine_word = [0_u8; 2];
-    for (index, expected) in [0x0100_u16, 0x0080, 0xFF80, 0x0200].into_iter().enumerate() {
+    for (index, expected) in [0x0200_u16, 0x0000, 0x0000, 0x0080].into_iter().enumerate() {
         read_guest(MAIN_OAM + (4 + index as u32) * 8 + 6, &mut affine_word);
         assert_eq!(u16::from_le_bytes(affine_word), expected, "main affine");
         read_guest(SUB_OAM + (index as u32) * 8 + 6, &mut affine_word);
