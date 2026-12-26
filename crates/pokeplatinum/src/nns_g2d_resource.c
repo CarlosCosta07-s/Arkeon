@@ -385,8 +385,8 @@ BOOL NNS_G2dGetUnpackedCellBank(
     size_t cell_record_size;
     size_t cell_records_bytes;
     size_t oam_array_offset;
-    size_t total_oam_attrs = 0u;
-    size_t oam_bytes;
+    size_t maximum_oam_end = 0u;
+    size_t oam_entry_count = 0u;
     NNSG2dCellData *cells = NULL;
     NNSG2dCellDataWithBR *cells_with_br = NULL;
     NNSG2dCellOAMAttrData *oam_attrs = NULL;
@@ -446,26 +446,28 @@ BOOL NNS_G2dGetUnpackedCellBank(
         u32 attr_offset = g2d_read_u32(cell + 4u);
         size_t attr_bytes = (size_t)attr_count
             * sizeof(NNSG2dCellOAMAttrData);
+        size_t attr_end;
 
         if (attr_count != 0u) {
-            if ((attr_offset & 1u) != 0u
+            if ((size_t)attr_offset % sizeof(NNSG2dCellOAMAttrData) != 0u
                 || (size_t)attr_offset > block.payload_size - oam_array_offset
                 || attr_bytes > block.payload_size - oam_array_offset - (size_t)attr_offset) {
                 return FALSE;
             }
+            attr_end = (size_t)attr_offset + attr_bytes;
+            if (attr_end > maximum_oam_end) {
+                maximum_oam_end = attr_end;
+            }
         } else if (attr_offset != 0u
-            && (size_t)attr_offset > block.payload_size - oam_array_offset) {
+            && ((size_t)attr_offset % sizeof(NNSG2dCellOAMAttrData) != 0u
+                || (size_t)attr_offset > block.payload_size - oam_array_offset)) {
             return FALSE;
         }
-        if (total_oam_attrs > SIZE_MAX - (size_t)attr_count) {
-            return FALSE;
-        }
-        total_oam_attrs += (size_t)attr_count;
     }
-    if (total_oam_attrs > SIZE_MAX / sizeof(NNSG2dCellOAMAttrData)) {
+    if (maximum_oam_end % sizeof(NNSG2dCellOAMAttrData) != 0u) {
         return FALSE;
     }
-    oam_bytes = total_oam_attrs * sizeof(NNSG2dCellOAMAttrData);
+    oam_entry_count = maximum_oam_end / sizeof(NNSG2dCellOAMAttrData);
 
     if (transfer_offset != 0u) {
         u32 entries_offset;
@@ -512,9 +514,9 @@ BOOL NNS_G2dGetUnpackedCellBank(
             return FALSE;
         }
     }
-    if (total_oam_attrs != 0u) {
+    if (oam_entry_count != 0u) {
         oam_attrs = (NNSG2dCellOAMAttrData *)calloc(
-            total_oam_attrs, sizeof(*oam_attrs));
+            oam_entry_count, sizeof(*oam_attrs));
         if (oam_attrs == NULL) {
             free(cells);
             free(cells_with_br);
@@ -554,7 +556,6 @@ BOOL NNS_G2dGetUnpackedCellBank(
     }
 
     {
-        size_t oam_cursor = 0u;
         for (i = 0u; i < (u32)num_cells; i++) {
             const u8 *cell = payload + cells_offset + (size_t)i * cell_record_size;
             NNSG2dCellData *host_cell;
@@ -575,18 +576,18 @@ BOOL NNS_G2dGetUnpackedCellBank(
             host_cell->cellAttr = g2d_read_u16(cell + 2u);
             host_cell->pOamAttrArray = attr_count == 0u
                 ? NULL
-                : oam_attrs + oam_cursor;
+                : oam_attrs + (size_t)attr_offset / sizeof(NNSG2dCellOAMAttrData);
 
             for (j = 0u; j < (size_t)attr_count; j++) {
                 const u8 *source_attr = payload + oam_array_offset
                     + (size_t)attr_offset
                     + j * sizeof(NNSG2dCellOAMAttrData);
-                NNSG2dCellOAMAttrData *destination_attr = &oam_attrs[oam_cursor + j];
+                NNSG2dCellOAMAttrData *destination_attr = &oam_attrs[
+                    (size_t)attr_offset / sizeof(NNSG2dCellOAMAttrData) + j];
                 destination_attr->attr0 = g2d_read_u16(source_attr);
                 destination_attr->attr1 = g2d_read_u16(source_attr + 2u);
                 destination_attr->attr2 = g2d_read_u16(source_attr + 4u);
             }
-            oam_cursor += (size_t)attr_count;
         }
     }
 
@@ -616,7 +617,6 @@ BOOL NNS_G2dGetUnpackedCellBank(
         string_offset == 0u ? NULL : (void *)(payload + string_offset);
     view->data.cell_bank.pExtendedData = NULL;
     *output = &view->data.cell_bank;
-    (void)oam_bytes;
     return TRUE;
 }
 
