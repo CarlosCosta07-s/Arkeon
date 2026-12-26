@@ -277,6 +277,46 @@ mod tests {
     }
 
     #[test]
+    fn nns_compressed_palette_upload_writes_indexed_slots_to_both_obj_engines() {
+        unsafe extern "C" {
+            fn Arkeon_NNS_G2dPaletteExProbe() -> i32;
+        }
+
+        let _guard = lock();
+        let mut session = GuestMemorySession::new(4096, 4096);
+        let _binding = bind_ds_address_api(&mut session, GuestMemoryDomain::Arm9);
+        let before_failures = gx_obj_transfer_failure_count();
+
+        // SAFETY: the C probe owns its palette bytes, index table and proxy on
+        // its stack. Both OBJ engines write synchronously into this bound ARM9
+        // session; no pointer survives the call.
+        let status = unsafe { Arkeon_NNS_G2dPaletteExProbe() };
+        assert_eq!(status, 0, "NNS compressed palette probe stage {status}");
+
+        let expected_first: [u8; 32] = core::array::from_fn(|index| 0x10 + index as u8);
+        let expected_second: [u8; 32] = core::array::from_fn(|index| 0x80 + index as u8);
+
+        let mut main_slot_three = [0_u8; 32];
+        let mut main_slot_seven = [0_u8; 32];
+        let mut sub_slot_three = [0_u8; 32];
+        let mut sub_slot_seven = [0_u8; 32];
+        read_guest(0x0500_0260, &mut main_slot_three);
+        read_guest(0x0500_02E0, &mut main_slot_seven);
+        read_guest(0x0500_0660, &mut sub_slot_three);
+        read_guest(0x0500_06E0, &mut sub_slot_seven);
+
+        assert_eq!(main_slot_three, expected_first);
+        assert_eq!(main_slot_seven, expected_second);
+        assert_eq!(sub_slot_three, expected_first);
+        assert_eq!(sub_slot_seven, expected_second);
+        assert_eq!(
+            gx_obj_transfer_failure_count(),
+            before_failures,
+            "both indexed palette writes must reach their OBJ windows"
+        );
+    }
+
+    #[test]
     fn out_of_window_misaligned_and_null_transfers_are_rejected() {
         let _guard = lock();
         let mut session = GuestMemorySession::new(4096, 4096);
