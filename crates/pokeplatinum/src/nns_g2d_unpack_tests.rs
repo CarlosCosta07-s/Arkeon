@@ -31,5 +31,4 @@ fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
         cell_animation_result, 0,
         "NNS G2D cell animation probe stage {cell_animation_result}"
     );
-
 }
