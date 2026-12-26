@@ -23,7 +23,10 @@ typedef struct ArkeonNnsG2dResourceView {
     union {
         NNSG2dCharacterData character;
         NNSG2dPaletteData palette;
+        NNSG2dAnimBankData animation;
     } data;
+    NNSG2dAnimSequenceData *animation_sequences;
+    NNSG2dAnimFrameData *animation_frames;
     struct ArkeonNnsG2dResourceView *next;
 } ArkeonNnsG2dResourceView;
 
@@ -35,6 +38,7 @@ typedef struct ArkeonNitroBlockView {
 enum {
     ARKEON_G2D_VIEW_CHARACTER = 1u,
     ARKEON_G2D_VIEW_PALETTE = 2u,
+    ARKEON_G2D_VIEW_ANIMATION = 3u,
 };
 
 static ArkeonNnsG2dResourceView *sResourceViews;
@@ -154,6 +158,8 @@ void Arkeon_NNS_G2dResourceFreed(void *memory)
         ArkeonNnsG2dResourceView *view = *link;
         if (view->source == memory) {
             *link = view->next;
+            free(view->animation_sequences);
+            free(view->animation_frames);
             free(view);
         } else {
             link = &view->next;
@@ -324,6 +330,215 @@ BOOL NNS_G2dGetUnpackedPaletteData(
     return TRUE;
 }
 
+
+/*
+ * NANR/ABNK holds 32-bit offsets into three arrays. The game's C code expects
+ * host pointers, so this view owns relocated sequence/frame arrays while
+ * borrowing only the frame-property bytes from the loaded resource.
+ */
+static BOOL g2d_anim_array_valid(
+    size_t payload_size,
+    u32 offset,
+    u32 count,
+    size_t stride)
+{
+    if (count == 0u) {
+        return TRUE;
+    }
+    if (offset < 24u || (offset & 3u) != 0u
+        || (size_t)offset > payload_size) {
+        return FALSE;
+    }
+    return (size_t)count <= (payload_size - (size_t)offset) / stride;
+}
+
+static BOOL g2d_anim_optional_offset_valid(size_t payload_size, u32 offset)
+{
+    return offset == 0u
+        || (offset >= 24u && (size_t)offset < payload_size);
+}
+
+static size_t g2d_anim_element_size(u32 anim_type)
+{
+    switch (anim_type & 0xFFu) {
+    case 0u: return 2u;  /* cell index */
+    case 1u: return 16u; /* index + SRT */
+    case 2u: return 8u;  /* index + translation */
+    default: return 0u;
+    }
+}
+
+BOOL NNS_G2dGetUnpackedAnimBank(
+    void *resource,
+    NNSG2dAnimBankData **output)
+{
+    ArkeonNitroBlockView block;
+    ArkeonNnsG2dResourceView *view;
+    const u8 *payload;
+    u16 sequence_count;
+    u16 frame_count;
+    u32 sequence_offset;
+    u32 frame_offset;
+    u32 contents_offset;
+    u32 string_offset;
+    u32 extended_offset;
+    NNSG2dAnimSequenceData *sequences = NULL;
+    NNSG2dAnimFrameData *frames = NULL;
+    size_t frame_array_bytes;
+    u32 i;
+
+    if (output == NULL) {
+        return FALSE;
+    }
+    *output = NULL;
+    if (!g2d_find_nitro_block(resource, "RNAN", "KNBA", &block)
+        || block.payload_size < 24u) {
+        return FALSE;
+    }
+
+    payload = block.payload;
+    sequence_count = g2d_read_u16(payload);
+    frame_count = g2d_read_u16(payload + 2u);
+    sequence_offset = g2d_read_u32(payload + 4u);
+    frame_offset = g2d_read_u32(payload + 8u);
+    contents_offset = g2d_read_u32(payload + 12u);
+    string_offset = g2d_read_u32(payload + 16u);
+    extended_offset = g2d_read_u32(payload + 20u);
+
+    if (!g2d_anim_array_valid(
+            block.payload_size, sequence_offset, sequence_count, 16u)
+        || !g2d_anim_array_valid(
+            block.payload_size, frame_offset, frame_count, 8u)
+        || !g2d_anim_optional_offset_valid(block.payload_size, string_offset)
+        || !g2d_anim_optional_offset_valid(block.payload_size, extended_offset)) {
+        return FALSE;
+    }
+
+    frame_array_bytes = (size_t)frame_count * 8u;
+    if (frame_count != 0u
+        && (contents_offset < 24u
+            || (size_t)contents_offset >= block.payload_size)) {
+        return FALSE;
+    }
+    if (frame_count == 0u && contents_offset != 0u
+        && ((size_t)contents_offset > block.payload_size)) {
+        return FALSE;
+    }
+
+    /*
+     * Validate every sequence and every referenced content range before
+     * allocating/publishing the host sidecar. The frame array is global;
+     * each sequence's frame offset is a byte offset into that array.
+     */
+    for (i = 0u; i < (u32)sequence_count; i++) {
+        const u8 *sequence = payload + sequence_offset + (size_t)i * 16u;
+        u16 num_frames = g2d_read_u16(sequence);
+        u16 loop_start = g2d_read_u16(sequence + 2u);
+        u32 anim_type = g2d_read_u32(sequence + 4u);
+        u32 play_mode = g2d_read_u32(sequence + 8u);
+        u32 sequence_frames_offset = g2d_read_u32(sequence + 12u);
+        size_t element_size = g2d_anim_element_size(anim_type);
+        u32 frame_index;
+
+        if (play_mode >= (u32)NNS_G2D_ANIMATIONPLAYMODE_MAX
+            || (num_frames == 0u && loop_start != 0u)
+            || (num_frames != 0u && loop_start >= num_frames)
+            || (num_frames != 0u && element_size == 0u)
+            || (sequence_frames_offset & 7u) != 0u) {
+            return FALSE;
+        }
+        if ((size_t)sequence_frames_offset > frame_array_bytes
+            || (size_t)num_frames
+                > (frame_array_bytes - (size_t)sequence_frames_offset) / 8u) {
+            return FALSE;
+        }
+
+        for (frame_index = 0u; frame_index < (u32)num_frames; frame_index++) {
+            const u8 *frame_entry = payload + frame_offset
+                + sequence_frames_offset + (size_t)frame_index * 8u;
+            u32 property_offset = g2d_read_u32(frame_entry);
+            size_t available;
+
+            if (contents_offset == 0u
+                || (size_t)contents_offset > block.payload_size
+                || (size_t)property_offset
+                    > block.payload_size - (size_t)contents_offset) {
+                return FALSE;
+            }
+            available = block.payload_size
+                - (size_t)contents_offset - (size_t)property_offset;
+            if (element_size > available
+                || ((anim_type & 0xFFu) != 0u && (property_offset & 3u) != 0u)) {
+                return FALSE;
+            }
+        }
+    }
+
+    if (sequence_count != 0u) {
+        sequences = (NNSG2dAnimSequenceData *)calloc(
+            (size_t)sequence_count, sizeof(*sequences));
+        if (sequences == NULL) {
+            return FALSE;
+        }
+    }
+    if (frame_count != 0u) {
+        frames = (NNSG2dAnimFrameData *)calloc(
+            (size_t)frame_count, sizeof(*frames));
+        if (frames == NULL) {
+            free(sequences);
+            return FALSE;
+        }
+    }
+
+    for (i = 0u; i < (u32)frame_count; i++) {
+        const u8 *frame_entry = payload + frame_offset + (size_t)i * 8u;
+        u32 property_offset = g2d_read_u32(frame_entry);
+
+        frames[i].pContent = payload + contents_offset + property_offset;
+        frames[i].frames = g2d_read_u16(frame_entry + 4u);
+        frames[i].pad16 = g2d_read_u16(frame_entry + 6u);
+    }
+
+    for (i = 0u; i < (u32)sequence_count; i++) {
+        const u8 *sequence = payload + sequence_offset + (size_t)i * 16u;
+        u32 sequence_frames_offset = g2d_read_u32(sequence + 12u);
+
+        sequences[i].numFrames = g2d_read_u16(sequence);
+        sequences[i].loopStartFrameIdx = g2d_read_u16(sequence + 2u);
+        sequences[i].animType = g2d_read_u32(sequence + 4u);
+        sequences[i].playMode =
+            (NNSG2dAnimationPlayMode)g2d_read_u32(sequence + 8u);
+        sequences[i].pAnmFrameArray = sequences[i].numFrames == 0u
+            ? NULL
+            : frames + sequence_frames_offset / 8u;
+    }
+
+    view = g2d_new_resource_view(resource, ARKEON_G2D_VIEW_ANIMATION);
+    if (view == NULL) {
+        free(sequences);
+        free(frames);
+        return FALSE;
+    }
+
+    view->animation_sequences = sequences;
+    view->animation_frames = frames;
+    view->data.animation.numSequences = sequence_count;
+    view->data.animation.numTotalFrames = frame_count;
+    view->data.animation.pSequenceArrayHead = sequences;
+    view->data.animation.pFrameArrayHead = frames;
+    view->data.animation.pAnimContents = contents_offset == 0u
+        ? NULL
+        : (void *)(payload + contents_offset);
+    view->data.animation.pStringBank = string_offset == 0u
+        ? NULL
+        : (void *)(payload + string_offset);
+    view->data.animation.pExtendedData = extended_offset == 0u
+        ? NULL
+        : (void *)(payload + extended_offset);
+    *output = &view->data.animation;
+    return TRUE;
+}
+
 /* Synthetic format probe: validates bounds and pointer relocation for NCGR,
  * NSCR and NCLR without storing game assets in the repository. */
 int Arkeon_NNS_G2dUnpackedResourceProbe(void)
@@ -331,9 +546,12 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
     u8 ncgr[52] = { 0 };
     u8 nscr[40] = { 0 };
     u8 nclr[72] = { 0 };
+    u8 nanr[148] = { 0 };
     NNSG2dCharacterData *character = NULL;
     NNSG2dScreenData *screen = NULL;
     NNSG2dPaletteData *palette = NULL;
+    NNSG2dAnimBankData *animation = NULL;
+    u8 *animation_payload = nanr + 24u;
 
     memcpy(ncgr, "RGCN", 4u);
     ncgr[4] = 0xFFu; ncgr[5] = 0xFEu;
@@ -410,6 +628,98 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         || NNS_G2dGetUnpackedPaletteData(nclr, &palette)) {
         return 4;
     }
+
+    /* Three sequences exercise index, SRT and translation payload pointers. */
+    memcpy(nanr, "RNAN", 4u);
+    nanr[4] = 0xFFu; nanr[5] = 0xFEu;
+    nanr[6] = 0x00u; nanr[7] = 0x01u;
+    nanr[8] = (u8)sizeof(nanr);
+    nanr[12] = 16u; nanr[14] = 1u;
+    memcpy(nanr + 16u, "KNBA", 4u);
+    nanr[20] = (u8)(sizeof(nanr) - 16u);
+    animation_payload[0] = 3u;  /* sequences */
+    animation_payload[2] = 3u;  /* global frame entries */
+    animation_payload[4] = 24u; /* sequence array */
+    animation_payload[8] = 72u; /* frame array */
+    animation_payload[12] = 96u;/* animation contents */
+
+    /* sequence 0: one index frame at frame-array byte offset 0 */
+    animation_payload[24] = 1u;
+    animation_payload[28] = 0u;
+    animation_payload[32] = 1u;
+    animation_payload[36] = 0u;
+    /* sequence 1: one SRT frame at frame-array byte offset 8 */
+    animation_payload[40] = 1u;
+    animation_payload[44] = 1u;
+    animation_payload[48] = 1u;
+    animation_payload[52] = 8u;
+    /* sequence 2: one translation frame at frame-array byte offset 16 */
+    animation_payload[56] = 1u;
+    animation_payload[60] = 2u;
+    animation_payload[64] = 1u;
+    animation_payload[68] = 16u;
+
+    /* Global frame records: data offset, duration, sentinel/padding. */
+    animation_payload[72] = 0u;
+    animation_payload[76] = 3u;
+    animation_payload[80] = 4u;
+    animation_payload[84] = 5u;
+    animation_payload[88] = 20u;
+    animation_payload[92] = 7u;
+
+    /* Contents: INDEX(2), alignment pad(2), SRT(16), T(8). */
+    animation_payload[96] = 0x2Au;
+    animation_payload[100] = 0x05u;
+    animation_payload[102] = 0x34u;
+    animation_payload[103] = 0x12u;
+    animation_payload[120] = 0x07u;
+    animation_payload[124] = 0xFCu;
+    animation_payload[125] = 0xFFu;
+    animation_payload[126] = 0x05u;
+
+    if (!NNS_G2dGetUnpackedAnimBank(nanr, &animation)
+        || animation == NULL
+        || animation->numSequences != 3u
+        || animation->numTotalFrames != 3u
+        || animation->pSequenceArrayHead == NULL
+        || animation->pFrameArrayHead == NULL
+        || animation->pAnimContents != (void *)(animation_payload + 96u)
+        || animation->pSequenceArrayHead[0].animType != 0u
+        || animation->pSequenceArrayHead[1].animType != 1u
+        || animation->pSequenceArrayHead[2].animType != 2u
+        || animation->pSequenceArrayHead[1].pAnmFrameArray
+            != &animation->pFrameArrayHead[1]
+        || animation->pSequenceArrayHead[2].pAnmFrameArray
+            != &animation->pFrameArrayHead[2]
+        || animation->pFrameArrayHead[0].frames != 3u
+        || animation->pFrameArrayHead[1].frames != 5u
+        || animation->pFrameArrayHead[2].frames != 7u
+        || animation->pFrameArrayHead[0].pContent != (void *)(animation_payload + 96u)
+        || animation->pFrameArrayHead[1].pContent != (void *)(animation_payload + 100u)
+        || animation->pFrameArrayHead[2].pContent != (void *)(animation_payload + 116u)) {
+        Arkeon_NNS_G2dResourceFreed(nanr);
+        return 5;
+    }
+    Arkeon_NNS_G2dResourceFreed(nanr);
+
+    /* Bad sequence offsets and truncated blocks must fail without sidecars. */
+    animation_payload[4] = 0xF0u;
+    animation_payload[5] = 0xFFu;
+    animation_payload[6] = 0xFFu;
+    animation_payload[7] = 0xFFu;
+    if (NNS_G2dGetUnpackedAnimBank(nanr, &animation) || animation != NULL) {
+        Arkeon_NNS_G2dResourceFreed(nanr);
+        return 6;
+    }
+    animation_payload[4] = 24u;
+    animation_payload[5] = 0u;
+    animation_payload[6] = 0u;
+    animation_payload[7] = 0u;
+    nanr[20] = 7u;
+    if (NNS_G2dGetUnpackedAnimBank(nanr, &animation) || animation != NULL) {
+        Arkeon_NNS_G2dResourceFreed(nanr);
+        return 7;
+    }
     return 0;
 }
 
@@ -419,6 +729,8 @@ void Arkeon_NNS_G2dResourceReset(void)
     ArkeonNnsG2dResourceView *view = sResourceViews;
     while (view != NULL) {
         ArkeonNnsG2dResourceView *next = view->next;
+        free(view->animation_sequences);
+        free(view->animation_frames);
         free(view);
         view = next;
     }
