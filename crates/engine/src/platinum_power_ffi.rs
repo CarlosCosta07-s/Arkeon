@@ -289,6 +289,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn backlight_requests_reach_the_arm7_pm_responder() {
         let _g = guard();
         let mut session = GuestMemorySession::new(4096, 4096);
