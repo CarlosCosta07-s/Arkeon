@@ -157,6 +157,9 @@ pub extern "C" fn arkeon_gx_copy_oam(engine: i32, source: *const c_void, offset:
     }
 }
 
+/// Registers the session-bound OBJ/OAM transfers behind the host NNS G2D ABI.
+/// The callbacks remain valid for the process lifetime; each call resolves the
+/// current thread's GuestMemorySession binding.
 pub(crate) fn install_nns_g2d_obj_transfer_callbacks() {
     unsafe extern "C" {
         fn Arkeon_NNS_G2dSetObjTransferCallbacks(
@@ -404,6 +407,3 @@ mod tests {
     }
 }
 
-/// Registers the session-bound OBJ/OAM transfers behind the host NNS G2D ABI.
-/// The callbacks remain valid for the process lifetime; each call resolves the
-/// current thread's GuestMemorySession binding.
