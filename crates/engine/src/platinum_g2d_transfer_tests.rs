@@ -580,7 +580,10 @@ fn original_render_oam_lifecycle_transfers_and_clears_both_engines() {
     // Cria main/sub com RenderOam_InitSurface e desenha uma célula por
     // NNS_G2dDrawCell. O probe C usa os layouts Nitro completos.
     let draw_result = unsafe { Arkeon_NNS_G2dRenderOamSurfaceProbe() };
-    assert_eq!(draw_result, 0, "RenderOam surface draw probe stage {draw_result}");
+    assert_eq!(
+        draw_result, 0,
+        "RenderOam surface draw probe stage {draw_result}"
+    );
 
     unsafe { RenderOam_Transfer() };
 
