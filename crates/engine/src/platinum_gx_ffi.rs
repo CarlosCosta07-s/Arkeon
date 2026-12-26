@@ -679,7 +679,7 @@ pub extern "C" fn g3x_set_fog_color(rgb: u16, alpha: i32) {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(export_name = "G3X_SetEdgeColorTable")]
 pub unsafe extern "C" fn g3x_set_edge_color_table(rgb_8: *const u16) {
-    if rgb_8.is_null() || (rgb_8 as usize) % core::mem::align_of::<u16>() != 0 {
+    if rgb_8.is_null() || !(rgb_8 as usize).is_multiple_of(core::mem::align_of::<u16>()) {
         record_failure();
         return;
     }
@@ -715,7 +715,7 @@ pub unsafe extern "C" fn g3x_set_edge_color_table(rgb_8: *const u16) {
 #[allow(non_snake_case, unsafe_code)]
 #[unsafe(export_name = "G3X_SetFogTable")]
 pub unsafe extern "C" fn g3x_set_fog_table(fog_table: *const u32) {
-    if fog_table.is_null() || (fog_table as usize) % core::mem::align_of::<u32>() != 0 {
+    if fog_table.is_null() || !(fog_table as usize).is_multiple_of(core::mem::align_of::<u32>()) {
         record_failure();
         return;
     }
