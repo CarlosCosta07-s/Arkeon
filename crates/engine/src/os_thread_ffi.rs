@@ -301,6 +301,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn os_yield_hands_off_the_run_token_and_waits_for_resumption() {
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
@@ -367,6 +368,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn os_sleep_releases_and_reclaims_the_bound_run_token() {
         use super::{os_init_thread, os_sleep, os_sleep_duration};
         use crate::guest_memory::GuestMemorySession;
@@ -458,6 +460,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn os_sleep_publishes_the_idle_record_and_launcher_after_resume() {
         use super::{os_init_thread, os_sleep, publish_bound_os_thread_host_current};
         use crate::guest_memory::GuestMemorySession;
