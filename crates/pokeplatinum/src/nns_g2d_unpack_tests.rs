@@ -18,5 +18,8 @@ fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
     // SAFETY: o probe do controlador usa sequências e frames locais,
     // sem callbacks externos nem recursos persistentes.
     let animation_result = unsafe { Arkeon_NNS_G2dAnimControllerProbe() };
-    assert_eq!(animation_result, 0, "NNS G2D animation controller probe stage {animation_result}");
+    assert_eq!(
+        animation_result, 0,
+        "NNS G2D animation controller probe stage {animation_result}"
+    );
 }
