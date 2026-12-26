@@ -29,6 +29,37 @@
 
 static u32 sRejected;
 
+#define G2D_RENDERER_MATRIX_STACK_DEPTH 32u
+#define G2D_OAM_ATTR0_Y_MASK 0x00FFu
+#define G2D_OAM_ATTR0_AFFINE 0x0100u
+#define G2D_OAM_ATTR0_DOUBLE 0x0200u
+#define G2D_OAM_ATTR0_MODE_MASK 0x0C00u
+#define G2D_OAM_ATTR0_MOSAIC 0x1000u
+#define G2D_OAM_ATTR1_X_MASK 0x01FFu
+#define G2D_OAM_ATTR1_FLIP_H 0x1000u
+#define G2D_OAM_ATTR1_FLIP_V 0x2000u
+#define G2D_OAM_ATTR2_PRIORITY_MASK 0x0C00u
+#define G2D_OAM_ATTR2_PALETTE_MASK 0xF000u
+
+static NNSG2dRendererInstance *sCurrentRenderer;
+static MtxFx32 sRendererMatrixStack[G2D_RENDERER_MATRIX_STACK_DEPTH];
+static u32 sRendererMatrixDepth;
+
+static void g2d_renderer_core_before_cell(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell);
+static void g2d_renderer_core_after_cell(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell);
+static void g2d_renderer_core_before_oam(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell,
+    u16 oam_index);
+static void g2d_renderer_core_after_oam(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell,
+    u16 oam_index);
+
 u32 Arkeon_NNS_G2dRejectedCount(void)
 {
     return sRejected;
@@ -500,6 +531,10 @@ void NNS_G2dInitRenderSurface(NNSG2dRenderSurface *surface)
     memset(surface, 0, sizeof(*surface));
     surface->bActive = TRUE;
     surface->type = NNS_G2D_SURFACETYPE_MAX;
+    surface->pBeforeDrawCellBackFuncCore = g2d_renderer_core_before_cell;
+    surface->pAfterDrawCellBackFuncCore = g2d_renderer_core_after_cell;
+    surface->pBeforeDrawOamBackFuncCore = g2d_renderer_core_before_oam;
+    surface->pAfterDrawOamBackFuncCore = g2d_renderer_core_after_oam;
 }
 
 void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface)
@@ -595,6 +630,540 @@ void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u
     }
 }
 
+
+/* ---- 2D cell draw path -------------------------------------------------- */
+
+static MtxFx32 *g2d_renderer_current_matrix(void)
+{
+    return &sRendererMatrixStack[sRendererMatrixDepth];
+}
+
+static fx32 g2d_renderer_fx_mul(fx32 left, fx32 right)
+{
+    return (fx32)(((int64_t)left * (int64_t)right) >> FX32_SHIFT);
+}
+
+static void g2d_renderer_matrix_identity(MtxFx32 *matrix)
+{
+    memset(matrix, 0, sizeof(*matrix));
+    matrix->_00 = FX32_ONE;
+    matrix->_11 = FX32_ONE;
+}
+
+static void g2d_renderer_matrix_concat(
+    const MtxFx32 *left,
+    const MtxFx32 *right,
+    MtxFx32 *output)
+{
+    MtxFx32 result;
+
+    result._00 = g2d_renderer_fx_mul(left->_00, right->_00)
+        + g2d_renderer_fx_mul(left->_01, right->_10);
+    result._01 = g2d_renderer_fx_mul(left->_00, right->_01)
+        + g2d_renderer_fx_mul(left->_01, right->_11);
+    result._10 = g2d_renderer_fx_mul(left->_10, right->_00)
+        + g2d_renderer_fx_mul(left->_11, right->_10);
+    result._11 = g2d_renderer_fx_mul(left->_10, right->_01)
+        + g2d_renderer_fx_mul(left->_11, right->_11);
+    result._20 = g2d_renderer_fx_mul(left->_20, right->_00)
+        + g2d_renderer_fx_mul(left->_21, right->_10) + right->_20;
+    result._21 = g2d_renderer_fx_mul(left->_20, right->_01)
+        + g2d_renderer_fx_mul(left->_21, right->_11) + right->_21;
+    *output = result;
+}
+
+static BOOL g2d_renderer_matrix_has_affine(const MtxFx32 *matrix)
+{
+    return matrix->_00 != FX32_ONE
+        || matrix->_01 != 0
+        || matrix->_10 != 0
+        || matrix->_11 != FX32_ONE;
+}
+
+static s32 g2d_renderer_sign_extend_x(u16 attr1)
+{
+    s32 value = (s32)(attr1 & G2D_OAM_ATTR1_X_MASK);
+    return (value & 0x100) != 0 ? value - 0x200 : value;
+}
+
+static s32 g2d_renderer_sign_extend_y(u16 attr0)
+{
+    s32 value = (s32)(attr0 & G2D_OAM_ATTR0_Y_MASK);
+    return (value & 0x80) != 0 ? value - 0x100 : value;
+}
+
+static void g2d_renderer_set_oam_position(
+    GXOamAttr *oam,
+    const MtxFx32 *matrix)
+{
+    const s32 x = g2d_renderer_sign_extend_x(oam->attr1);
+    const s32 y = g2d_renderer_sign_extend_y(oam->attr0);
+    const fx32 x_fx = (fx32)(x * FX32_ONE);
+    const fx32 y_fx = (fx32)(y * FX32_ONE);
+    const fx32 transformed_x =
+        g2d_renderer_fx_mul(matrix->_00, x_fx)
+        + g2d_renderer_fx_mul(matrix->_01, y_fx) + matrix->_20;
+    const fx32 transformed_y =
+        g2d_renderer_fx_mul(matrix->_10, x_fx)
+        + g2d_renderer_fx_mul(matrix->_11, y_fx) + matrix->_21;
+    const s32 out_x = transformed_x / FX32_ONE;
+    const s32 out_y = transformed_y / FX32_ONE;
+
+    oam->attr1 = (u16)((oam->attr1 & (u16)~G2D_OAM_ATTR1_X_MASK)
+        | ((u16)out_x & G2D_OAM_ATTR1_X_MASK));
+    oam->attr0 = (u16)((oam->attr0 & (u16)~G2D_OAM_ATTR0_Y_MASK)
+        | ((u16)out_y & G2D_OAM_ATTR0_Y_MASK));
+}
+
+static void g2d_renderer_apply_overwrite(
+    NNSG2dRendererInstance *renderer,
+    GXOamAttr *oam)
+{
+    if (renderer->pPaletteSwapTbl != NULL) {
+        const u16 palette = (u16)((oam->attr2 & G2D_OAM_ATTR2_PALETTE_MASK) >> 12);
+        oam->attr2 = (u16)((oam->attr2 & (u16)~G2D_OAM_ATTR2_PALETTE_MASK)
+            | ((renderer->pPaletteSwapTbl->paletteIndex[palette] & 0xFu) << 12));
+    }
+
+    if ((renderer->overwriteEnableFlag & NNS_G2D_RND_OVERWRITE_PRIORITY) != 0u) {
+        oam->attr2 = (u16)((oam->attr2 & (u16)~G2D_OAM_ATTR2_PRIORITY_MASK)
+            | ((renderer->overwritePriority & 3u) << 10));
+    }
+    if ((renderer->overwriteEnableFlag & NNS_G2D_RND_OVERWRITE_PLTTNO) != 0u) {
+        oam->attr2 = (u16)((oam->attr2 & (u16)~G2D_OAM_ATTR2_PALETTE_MASK)
+            | ((renderer->overwritePlttNo & 0xFu) << 12));
+    }
+    if ((renderer->overwriteEnableFlag & NNS_G2D_RND_OVERWRITE_PLTTNO_OFFS) != 0u) {
+        const u16 palette = (u16)(
+            ((oam->attr2 & G2D_OAM_ATTR2_PALETTE_MASK) >> 12)
+            + renderer->overwritePlttNoOffset);
+        oam->attr2 = (u16)((oam->attr2 & (u16)~G2D_OAM_ATTR2_PALETTE_MASK)
+            | ((palette & 0xFu) << 12));
+    }
+    if ((renderer->overwriteEnableFlag & NNS_G2D_RND_OVERWRITE_MOSAIC) != 0u) {
+        if (renderer->overwriteMosaicFlag) {
+            oam->attr0 |= G2D_OAM_ATTR0_MOSAIC;
+        } else {
+            oam->attr0 &= (u16)~G2D_OAM_ATTR0_MOSAIC;
+        }
+    }
+    if ((renderer->overwriteEnableFlag & NNS_G2D_RND_OVERWRITE_OBJMODE) != 0u) {
+        oam->attr0 = (u16)((oam->attr0 & (u16)~G2D_OAM_ATTR0_MODE_MASK)
+            | (((u16)renderer->overwriteObjMode & 3u) << 10));
+    }
+}
+
+static void g2d_renderer_core_before_cell(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell)
+{
+    NNSG2dRenderSurface *surface;
+
+    if (core == NULL || sCurrentRenderer == NULL
+        || sCurrentRenderer->pCurrentSurface == NULL) {
+        if (core != NULL) {
+            core->bDrawEnable = FALSE;
+        }
+        return;
+    }
+    surface = sCurrentRenderer->pCurrentSurface;
+    core->bDrawEnable = TRUE;
+
+    if (surface->pFuncVisibilityCulling != NULL
+        && !surface->pFuncVisibilityCulling(
+            cell, g2d_renderer_current_matrix(), &surface->viewRect)) {
+        core->bDrawEnable = FALSE;
+        return;
+    }
+    if (surface->pBeforeDrawCellBackFunc != NULL) {
+        surface->pBeforeDrawCellBackFunc(
+            sCurrentRenderer, surface, cell, g2d_renderer_current_matrix());
+    }
+}
+
+static void g2d_renderer_core_after_cell(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell)
+{
+    NNSG2dRenderSurface *surface;
+
+    (void)core;
+    if (sCurrentRenderer == NULL || sCurrentRenderer->pCurrentSurface == NULL) {
+        return;
+    }
+    surface = sCurrentRenderer->pCurrentSurface;
+    if (surface->pAfterDrawCellBackFunc != NULL) {
+        surface->pAfterDrawCellBackFunc(
+            sCurrentRenderer, surface, cell, g2d_renderer_current_matrix());
+    }
+}
+
+static void g2d_renderer_core_before_oam(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell,
+    u16 oam_index)
+{
+    NNSG2dRenderSurface *surface;
+
+    (void)core;
+    if (sCurrentRenderer == NULL || sCurrentRenderer->pCurrentSurface == NULL) {
+        return;
+    }
+    surface = sCurrentRenderer->pCurrentSurface;
+    g2d_renderer_apply_overwrite(sCurrentRenderer, &sCurrentRenderer->rendererCore.currentOam);
+    if (surface->pBeforeDrawOamBackFunc != NULL) {
+        surface->pBeforeDrawOamBackFunc(
+            sCurrentRenderer, surface, cell, oam_index, g2d_renderer_current_matrix());
+    }
+}
+
+static void g2d_renderer_core_after_oam(
+    NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell,
+    u16 oam_index)
+{
+    NNSG2dRenderSurface *surface;
+
+    (void)core;
+    if (sCurrentRenderer == NULL || sCurrentRenderer->pCurrentSurface == NULL) {
+        return;
+    }
+    surface = sCurrentRenderer->pCurrentSurface;
+    if (surface->pAfterDrawOamBackFunc != NULL) {
+        surface->pAfterDrawOamBackFunc(
+            sCurrentRenderer, surface, cell, oam_index, g2d_renderer_current_matrix());
+    }
+}
+
+static void g2d_renderer_draw_cell_to_surface(
+    NNSG2dRendererInstance *renderer,
+    NNSG2dRenderSurface *surface,
+    const NNSG2dCellData *cell,
+    u32 transfer_handle)
+{
+    NNSG2dRndCoreInstance *core = &renderer->rendererCore;
+    MtxFx32 *matrix = g2d_renderer_current_matrix();
+    BOOL affine;
+    u16 i;
+
+    if (!surface->bActive || surface->pFuncOamRegister == NULL
+        || (surface->type != NNS_G2D_SURFACETYPE_MAIN2D
+            && surface->type != NNS_G2D_SURFACETYPE_SUB2D)) {
+        return;
+    }
+
+    renderer->pCurrentSurface = surface;
+    core->pCurrentTargetSurface = &surface->coreSurface;
+    core->pFuncOamRegister = surface->pFuncOamRegister;
+    core->pFuncOamAffineRegister = surface->pFuncOamAffineRegister;
+    core->pCurrentMxt = matrix;
+    core->bDrawEnable = TRUE;
+
+    if (surface->pBeforeDrawCellBackFuncCore != NULL) {
+        surface->pBeforeDrawCellBackFuncCore(core, cell);
+    }
+    if (!core->bDrawEnable) {
+        if (surface->pAfterDrawCellBackFuncCore != NULL) {
+            surface->pAfterDrawCellBackFuncCore(core, cell);
+        }
+        return;
+    }
+
+    /* Only 2D surfaces are dispatched here; a 3D surface must use the GX renderer. */
+    if (transfer_handle != NNS_G2D_INVALID_CELL_TRANSFER_STATE_HANDLE) {
+        (void)Arkeon_NNS_G2dMarkCellTransferStateDrawn(
+            transfer_handle, (NNS_G2D_VRAM_TYPE)surface->type);
+    }
+
+    affine = g2d_renderer_matrix_has_affine(matrix)
+        && core->affineOverwriteMode != NNS_G2D_RND_AFFINE_OVERWRITE_NONE;
+
+    if (cell->numOAMAttrs != 0u && cell->pOamAttrArray == NULL) {
+        sRejected++;
+        core->bDrawEnable = FALSE;
+    }
+
+    for (i = 0u; i < cell->numOAMAttrs && core->bDrawEnable; i++) {
+        GXOamAttr *oam = &core->currentOam;
+        u16 affine_index = NNS_G2D_OAM_AFFINE_IDX_NONE;
+
+        *oam = cell->pOamAttrArray[i];
+        if (surface->pBeforeDrawOamBackFuncCore != NULL) {
+            surface->pBeforeDrawOamBackFuncCore(core, cell, i);
+        }
+        if (!core->bDrawEnable) {
+            continue;
+        }
+
+        g2d_renderer_set_oam_position(oam, matrix);
+        if (affine) {
+            MtxFx22 m22;
+            if (surface->pFuncOamAffineRegister == NULL) {
+                sRejected++;
+                core->bDrawEnable = FALSE;
+                break;
+            }
+            m22._00 = matrix->_00;
+            m22._01 = matrix->_01;
+            m22._10 = matrix->_10;
+            m22._11 = matrix->_11;
+            affine_index = surface->pFuncOamAffineRegister(&m22);
+            if (affine_index == NNS_G2D_OAM_AFFINE_IDX_NONE) {
+                core->bDrawEnable = FALSE;
+                break;
+            }
+            oam->attr0 = (u16)((oam->attr0 & (u16)~(G2D_OAM_ATTR0_AFFINE | G2D_OAM_ATTR0_DOUBLE))
+                | G2D_OAM_ATTR0_AFFINE);
+            if (core->affineOverwriteMode == NNS_G2D_RND_AFFINE_OVERWRITE_DOUBLE) {
+                oam->attr0 |= G2D_OAM_ATTR0_DOUBLE;
+            }
+        } else {
+            if ((core->flipFlag & NNS_G2D_RENDERERFLIP_H) != 0u) {
+                oam->attr1 ^= G2D_OAM_ATTR1_FLIP_H;
+            }
+            if ((core->flipFlag & NNS_G2D_RENDERERFLIP_V) != 0u) {
+                oam->attr1 ^= G2D_OAM_ATTR1_FLIP_V;
+            }
+        }
+
+        if (!surface->pFuncOamRegister(oam, affine_index,
+                affine && core->affineOverwriteMode == NNS_G2D_RND_AFFINE_OVERWRITE_DOUBLE)) {
+            core->bDrawEnable = FALSE;
+            break;
+        }
+        if (surface->pAfterDrawOamBackFuncCore != NULL) {
+            surface->pAfterDrawOamBackFuncCore(core, cell, i);
+        }
+    }
+
+    if (surface->pAfterDrawCellBackFuncCore != NULL) {
+        surface->pAfterDrawCellBackFuncCore(core, cell);
+    }
+}
+
+static void g2d_renderer_draw_cell(
+    const NNSG2dCellData *cell,
+    u32 transfer_handle)
+{
+    NNSG2dRenderSurface *surface;
+
+    if (sCurrentRenderer == NULL || cell == NULL) {
+        sRejected++;
+        return;
+    }
+    for (surface = sCurrentRenderer->pTargetSurfaceList;
+         surface != NULL;
+         surface = (NNSG2dRenderSurface *)surface->pNextSurface) {
+        g2d_renderer_draw_cell_to_surface(
+            sCurrentRenderer, surface, cell, transfer_handle);
+    }
+    sCurrentRenderer->pCurrentSurface = NULL;
+    sCurrentRenderer->rendererCore.pCurrentTargetSurface = NULL;
+    sCurrentRenderer->rendererCore.pCurrentMxt = NULL;
+    sCurrentRenderer->rendererCore.pCurrentMtxCacheFor2D = NULL;
+}
+
+const NNSG2dPaletteSwapTable *NNS_G2dGetRendererPaletteTbl(
+    NNSG2dRendererInstance *renderer)
+{
+    return renderer == NULL ? NULL : renderer->pPaletteSwapTbl;
+}
+
+void NNS_G2dSetRndCoreAffineOverwriteMode(
+    NNSG2dRndCoreInstance *core,
+    NNSG2dRendererAffineTypeOverwiteMode mode)
+{
+    if (core != NULL && (u32)mode <= (u32)NNS_G2D_RND_AFFINE_OVERWRITE_DOUBLE) {
+        core->affineOverwriteMode = mode;
+    }
+}
+
+void NNS_G2dSetRndCoreFlipMode(NNSG2dRndCoreInstance *core, BOOL flipH, BOOL flipV)
+{
+    if (core == NULL) {
+        return;
+    }
+    if (flipH) {
+        core->flipFlag |= NNS_G2D_RENDERERFLIP_H;
+    } else {
+        core->flipFlag &= ~NNS_G2D_RENDERERFLIP_H;
+    }
+    if (flipV) {
+        core->flipFlag |= NNS_G2D_RENDERERFLIP_V;
+    } else {
+        core->flipFlag &= ~NNS_G2D_RENDERERFLIP_V;
+    }
+}
+
+void NNS_G2dBeginRendering(NNSG2dRendererInstance *renderer)
+{
+    if (renderer == NULL || sCurrentRenderer != NULL) {
+        sRejected++;
+        return;
+    }
+    sCurrentRenderer = renderer;
+    sRendererMatrixDepth = 0u;
+    g2d_renderer_matrix_identity(&sRendererMatrixStack[0]);
+    renderer->rendererCore.bDrawEnable = TRUE;
+    renderer->rendererCore.pCurrentTargetSurface = NULL;
+    renderer->rendererCore.pCurrentMxt = &sRendererMatrixStack[0];
+    renderer->pCurrentSurface = NULL;
+}
+
+void NNS_G2dBeginRenderingEx(NNSG2dRendererInstance *renderer, u32 opzHint)
+{
+    if (renderer != NULL) {
+        renderer->opzHint = opzHint;
+    }
+    NNS_G2dBeginRendering(renderer);
+}
+
+void NNS_G2dEndRendering(void)
+{
+    if (sCurrentRenderer == NULL) {
+        sRejected++;
+        return;
+    }
+    sCurrentRenderer->pCurrentSurface = NULL;
+    sCurrentRenderer->rendererCore.pCurrentTargetSurface = NULL;
+    sCurrentRenderer->rendererCore.pCurrentMxt = NULL;
+    sCurrentRenderer = NULL;
+    sRendererMatrixDepth = 0u;
+}
+
+void NNS_G2dPushMtx(void)
+{
+    if (sCurrentRenderer == NULL) {
+        sRejected++;
+        return;
+    }
+    if (sRendererMatrixDepth + 1u >= G2D_RENDERER_MATRIX_STACK_DEPTH) {
+        sRejected++;
+        return;
+    }
+    sRendererMatrixStack[sRendererMatrixDepth + 1u] =
+        sRendererMatrixStack[sRendererMatrixDepth];
+    sRendererMatrixDepth++;
+    sCurrentRenderer->rendererCore.pCurrentMxt = g2d_renderer_current_matrix();
+}
+
+void NNS_G2dPopMtx(u16 num)
+{
+    (void)num; /* NitroSystem's public contract pops one level. */
+    if (sCurrentRenderer == NULL || sRendererMatrixDepth == 0u) {
+        return;
+    }
+    sRendererMatrixDepth--;
+    sCurrentRenderer->rendererCore.pCurrentMxt = g2d_renderer_current_matrix();
+}
+
+void NNS_G2dTranslate(fx32 x, fx32 y, fx32 z)
+{
+    MtxFx32 translation;
+    (void)z;
+    if (sCurrentRenderer == NULL) {
+        sRejected++;
+        return;
+    }
+    g2d_renderer_matrix_identity(&translation);
+    translation._20 = x;
+    translation._21 = y;
+    g2d_renderer_matrix_concat(&translation, g2d_renderer_current_matrix(),
+        g2d_renderer_current_matrix());
+}
+
+void NNS_G2dScale(fx32 x, fx32 y, fx32 z)
+{
+    MtxFx32 scale;
+    (void)z;
+    if (sCurrentRenderer == NULL) {
+        sRejected++;
+        return;
+    }
+    g2d_renderer_matrix_identity(&scale);
+    scale._00 = x;
+    scale._11 = y;
+    g2d_renderer_matrix_concat(&scale, g2d_renderer_current_matrix(),
+        g2d_renderer_current_matrix());
+}
+
+void NNS_G2dRotZ(fx32 sinValue, fx32 cosValue)
+{
+    MtxFx32 rotation;
+    if (sCurrentRenderer == NULL) {
+        sRejected++;
+        return;
+    }
+    g2d_renderer_matrix_identity(&rotation);
+    rotation._00 = cosValue;
+    rotation._01 = sinValue;
+    rotation._10 = -sinValue;
+    rotation._11 = cosValue;
+    g2d_renderer_matrix_concat(&rotation, g2d_renderer_current_matrix(),
+        g2d_renderer_current_matrix());
+}
+
+void NNS_G2dDrawCell(const NNSG2dCellData *cell)
+{
+    g2d_renderer_draw_cell(cell, NNS_G2D_INVALID_CELL_TRANSFER_STATE_HANDLE);
+}
+
+void NNS_G2dDrawCellAnimation(const NNSG2dCellAnimation *cellAnimation)
+{
+    if (cellAnimation == NULL || cellAnimation->pCurrentCell == NULL) {
+        return;
+    }
+
+    if (cellAnimation->srtCtrl.srtData.SRT_EnableFlag != NNS_G2D_AFFINEENABLE_NONE) {
+        const NNSG2dSRTData *srt = &cellAnimation->srtCtrl.srtData;
+        NNS_G2dPushMtx();
+        NNS_G2dTranslate(
+            (srt->SRT_EnableFlag & NNS_G2D_AFFINEENABLE_TRANS) != 0u ? srt->trans.x : 0,
+            (srt->SRT_EnableFlag & NNS_G2D_AFFINEENABLE_TRANS) != 0u ? srt->trans.y : 0,
+            0);
+        if ((srt->SRT_EnableFlag & NNS_G2D_AFFINEENABLE_SCALE) != 0u) {
+            NNS_G2dScale(srt->scale.x, srt->scale.y, FX32_ONE);
+        }
+        if ((srt->SRT_EnableFlag & NNS_G2D_AFFINEENABLE_ROTATE) != 0u) {
+            NNS_G2dRotZ(FX_SinIdx(srt->rotZ), FX_CosIdx(srt->rotZ));
+        }
+        g2d_renderer_draw_cell(
+            cellAnimation->pCurrentCell, cellAnimation->cellTransferStateHandle);
+        NNS_G2dPopMtx(1u);
+    } else {
+        g2d_renderer_draw_cell(
+            cellAnimation->pCurrentCell, cellAnimation->cellTransferStateHandle);
+    }
+}
+
+
+static u32 sRendererDrawProbeOamCount;
+static GXOamAttr sRendererDrawProbeLastOam;
+
+static BOOL g2d_renderer_draw_probe_oam_register(
+    const GXOamAttr *oam,
+    u16 affine_index,
+    BOOL double_affine)
+{
+    if (oam == NULL || affine_index != NNS_G2D_OAM_AFFINE_IDX_NONE || double_affine) {
+        return FALSE;
+    }
+    sRendererDrawProbeLastOam = *oam;
+    sRendererDrawProbeOamCount++;
+    return TRUE;
+}
+
+static BOOL g2d_renderer_draw_probe_cull(
+    const NNSG2dCellData *cell,
+    const MtxFx32 *matrix,
+    const NNSG2dViewRect *view)
+{
+    (void)cell;
+    (void)matrix;
+    (void)view;
+    return FALSE;
+}
+
 int Arkeon_NNS_G2dRendererAbiProbe(void)
 {
     NNSG2dRendererInstance renderer;
@@ -679,6 +1248,60 @@ int Arkeon_NNS_G2dRendererAbiProbe(void)
         || main_surface.pNextSurface != NULL
         || Arkeon_NNS_G2dRejectedCount() != before_rejected + 1u) {
         return 5;
+    }
+
+    {
+        NNSG2dCellData cell;
+        GXOamAttr cell_oam[2];
+        NNSG2dRenderSurface draw_surface;
+
+        memset(&cell, 0, sizeof(cell));
+        memset(cell_oam, 0, sizeof(cell_oam));
+        memset(&draw_surface, 0, sizeof(draw_surface));
+        cell.numOAMAttrs = 2u;
+        cell.pOamAttrArray = cell_oam;
+        cell_oam[0].attr0 = 10u;
+        cell_oam[0].attr1 = 20u;
+        cell_oam[0].attr2 = 0x1234u;
+        cell_oam[1].attr0 = 30u;
+        cell_oam[1].attr1 = 40u;
+        cell_oam[1].attr2 = 0x5678u;
+
+        NNS_G2dInitRenderer(&renderer);
+        NNS_G2dInitRenderSurface(&draw_surface);
+        draw_surface.type = NNS_G2D_SURFACETYPE_MAIN2D;
+        draw_surface.pFuncOamRegister = g2d_renderer_draw_probe_oam_register;
+        sRendererDrawProbeOamCount = 0u;
+        sRendererDrawProbeLastOam = cell_oam[0];
+        NNS_G2dAddRendererTargetSurface(&renderer, &draw_surface);
+
+        NNS_G2dBeginRendering(&renderer);
+        NNS_G2dTranslate(8 * FX32_ONE, 16 * FX32_ONE, 0);
+        NNS_G2dDrawCell(&cell);
+        NNS_G2dPopMtx(1u);
+        NNS_G2dEndRendering();
+
+        if (sRendererDrawProbeOamCount != 2u
+            || (sRendererDrawProbeLastOam.attr0 & G2D_OAM_ATTR0_Y_MASK) != 46u
+            || (sRendererDrawProbeLastOam.attr1 & G2D_OAM_ATTR1_X_MASK) != 48u
+            || sRendererDrawProbeLastOam.attr2 != 0x5678u) {
+            return 6;
+        }
+
+        /* A culling callback must suppress OAM registration and transfer marking. */
+        NNS_G2dInitRenderer(&renderer);
+        NNS_G2dInitRenderSurface(&draw_surface);
+        draw_surface.type = NNS_G2D_SURFACETYPE_MAIN2D;
+        draw_surface.pFuncOamRegister = g2d_renderer_draw_probe_oam_register;
+        draw_surface.pFuncVisibilityCulling = g2d_renderer_draw_probe_cull;
+        NNS_G2dAddRendererTargetSurface(&renderer, &draw_surface);
+        sRendererDrawProbeOamCount = 0u;
+        NNS_G2dBeginRendering(&renderer);
+        NNS_G2dDrawCell(&cell);
+        NNS_G2dEndRendering();
+        if (sRendererDrawProbeOamCount != 0u) {
+            return 7;
+        }
     }
 
     return 0;
