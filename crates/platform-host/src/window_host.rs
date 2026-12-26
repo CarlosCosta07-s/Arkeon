@@ -290,7 +290,7 @@ fn block_on_cancellable<F: Future>(future: F, cancelled: Arc<AtomicBool>) -> Opt
     let worker = thread::current();
     let waker = Waker::from(Arc::new(ThreadWaker(worker.clone())));
     let mut context = Context::from_waker(&waker);
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
 
     loop {
         if cancelled.load(Ordering::Acquire) {
