@@ -406,4 +406,3 @@ mod tests {
         assert_eq!(gx_obj_transfer_failure_count(), before + 1);
     }
 }
-
