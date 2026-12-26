@@ -1163,6 +1163,7 @@ void NNS_G2dSetRendererOverwriteMosaicFlag(NNSG2dRendererInstance *renderer, BOO
 void NNS_G2dSetRendererOverwriteOBJMode(NNSG2dRendererInstance *renderer, GXOamMode mode);
 void NNS_G2dSetRendererOverwritePlttNo(NNSG2dRendererInstance *renderer, u16 palette);
 void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u16 offset);
+void Arkeon_NNS_G2dResetRendererState(void);
 const NNSG2dPaletteSwapTable *NNS_G2dGetRendererPaletteTbl(NNSG2dRendererInstance *renderer);
 void NNS_G2dSetRndCoreAffineOverwriteMode(
     NNSG2dRndCoreInstance *core,
