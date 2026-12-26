@@ -195,3 +195,10 @@ O scheduler host do Arkeon já mantinha o token correto entre launcher e idle, m
 Foi acrescentado um teste de integração host que transfere o run-token launcher → idle → launcher e verifica o ponteiro C em cada lado da troca. A cobertura continua limitada às duas threads de sistema: `OS_CreateThread`, registros C de usuário, wakeup C, filas/join/destrutores e o lifecycle completo de threads ainda não estão fechados. O teste foi adicionado, mas não deve ser tratado como aprovado até a CI executar a nova revisão.
 
 O incremento não executa `NitroMain`, não registra o overlay 77 e não apresenta frames reais; ele elimina uma divergência específica entre o scheduler host e o estado C que o próximo estágio de boot precisa observar.
+
+
+## Incremento de 25/12/2026 — estado C dos registros launcher/idle
+
+A publicação do ponteiro corrente agora também sincroniza o estado do `OSThread` C que deixou de executar. O adaptador consulta o estado do scheduler da sessão: `Sleeping` é refletido como `OS_THREAD_STATE_WAITING`; estados prontos/retomáveis permanecem `OS_THREAD_STATE_READY`. O publisher C aceita apenas os IDs de sistema 0 e 1, verifica o registro anterior e nunca transforma IDs em ponteiros. O probe ABI ganhou campos que atestam o estado WAITING do launcher e READY do idle durante `OS_Sleep`.
+
+O teste de integração agora verifica três fatos: o ponteiro corrente muda para idle, o launcher aparece WAITING enquanto dorme e, após o prazo, o ponteiro volta para launcher sem deixar o estado WAITING preso. Isso ainda não implementa `OS_CreateThread` nem estado C para threads de usuário; também não libera `NitroMain` para execução interativa.
