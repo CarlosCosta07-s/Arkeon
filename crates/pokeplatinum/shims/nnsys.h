@@ -236,6 +236,25 @@ typedef struct NNSG2dFVec2 {
     fx32 y;
 } NNSG2dFVec2;
 
+/* Host renderer cell layout consumed by the original sprite/draw code. */
+typedef struct NNSG2dCellBoundingRectS16 {
+    s16 maxX;
+    s16 maxY;
+    s16 minX;
+    s16 minY;
+} NNSG2dCellBoundingRectS16;
+
+#define NNS_G2D_CELLATTR_HAS_BR 0x0001u
+
+struct NNSG2dCellData {
+    u16 numOAMAttrs;
+    u16 cellAttr;
+    GXOamAttr *pOamAttrArray;
+    NNSG2dCellBoundingRectS16 boundingRect;
+    s16 boundingSphereR;
+    s16 pad16_;
+};
+
 typedef enum NNSG2dAnimCallbackType {
     NNS_G2D_ANMCALLBACKTYPE_NONE = 0,
     NNS_G2D_ANMCALLBACKTYPE_LAST_FRM = 1,
