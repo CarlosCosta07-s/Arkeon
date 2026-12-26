@@ -406,3 +406,5 @@ mod tests {
         assert_eq!(gx_obj_transfer_failure_count(), before + 1);
     }
 }
+
+// End of G2D OBJ/OAM transfer FFI tests.
