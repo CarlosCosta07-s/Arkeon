@@ -185,3 +185,13 @@ O `graphics.c` original agora é compilado como `graphics_upstream.c` por uma c�
 A auditoria do overlay `game_opening` permanece como barreira: 380 símbolos ficam indefinidos no partial-link após as unidades C locais; 259 têm algum provider nominal no workspace e 121 ainda não têm provider nominal. A existência de um símbolo com nome correspondente não prova compatibilidade de ABI. Também faltam os serviços NNS de palette compress, cell bank e animation bank e o pipeline de VRAM estendida.
 
 **Validação da revisão:** no Linux, a compilação do binário host, os testes da workspace, a auditoria de símbolos, a verificação ABI C/Rust, Clippy e o ícone passaram; SDL3/OpenGL também compilou. O Windows concluiu a compilação host e ainda está na suíte de testes. Android ainda depende do fechamento do job de testes Windows. Isso não é primeiro boot: NitroMain não é invocado, overlay 77 não está registrado/executado e a janela ainda não apresenta gameplay.
+
+## Incremento de 25/12/2026 — sincronização do OSThread C ativo
+
+A revisão atual de `Project-Holon/eidos` main (`bd4887b0137724657cea9d70f1346581af1db15d`) foi consultada em `sdk/os_thread.c` e `docs/runtime.md`. O Eidos publica `OSi_ThreadInfo.current` com o registro de destino antes da troca do run-token; o contrato de frame também depende de a thread idle atender o halt e deixar o dispatcher de IRQ acordar os waiters de `OS_WaitIrq`.
+
+O scheduler host do Arkeon já mantinha o token correto entre launcher e idle, mas seus registros C host-native não acompanhavam as retomadas. A ponte agora permite publicar, por ID validado, somente os objetos C estáticos launcher (0) e idle (1). O publisher recusa IDs fora desse conjunto e nunca converte um ID em ponteiro. `OSi_ThreadInfo.current` é atualizado quando a thread idle entra no halt hook e quando launcher/idle retomam após `OS_YieldThread`, `OS_RescheduleThread`, `OS_EnableScheduler`, `OS_Sleep` ou esperas de IRQ/VBlank. O probe ABI ganhou dois campos para identificar qual dos registros está publicado.
+
+Foi acrescentado um teste de integração host que transfere o run-token launcher → idle → launcher e verifica o ponteiro C em cada lado da troca. A cobertura continua limitada às duas threads de sistema: `OS_CreateThread`, registros C de usuário, wakeup C, filas/join/destrutores e o lifecycle completo de threads ainda não estão fechados. O teste foi adicionado, mas não deve ser tratado como aprovado até a CI executar a nova revisão.
+
+O incremento não executa `NitroMain`, não registra o overlay 77 e não apresenta frames reais; ele elimina uma divergência específica entre o scheduler host e o estado C que o próximo estágio de boot precisa observar.
