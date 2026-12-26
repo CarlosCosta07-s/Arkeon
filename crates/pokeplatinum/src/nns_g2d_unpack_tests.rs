@@ -11,6 +11,7 @@ fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
     unsafe extern "C" {
         fn Arkeon_NNS_G2dAnimControllerProbe() -> i32;
         fn Arkeon_NNS_G2dCellAnimationProbe() -> i32;
+        fn Arkeon_NNS_G2dCellTransferProbe() -> i32;
     }
 
     let result = unsafe { Arkeon_NNS_G2dUnpackedResourceProbe() };
@@ -30,5 +31,13 @@ fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
     assert_eq!(
         cell_animation_result, 0,
         "NNS G2D cell animation probe stage {cell_animation_result}"
+    );
+
+    // SAFETY: o probe usa states, buffers NCGR/NCBR e callback stack-local;
+    // ele não enfileira gravações no guest nem mantém handles após retornar.
+    let cell_transfer_result = unsafe { Arkeon_NNS_G2dCellTransferProbe() };
+    assert_eq!(
+        cell_transfer_result, 0,
+        "NNS G2D cell transfer probe stage {cell_transfer_result}"
     );
 }
