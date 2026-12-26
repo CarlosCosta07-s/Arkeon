@@ -1013,7 +1013,7 @@ static void g2d_anim_sequence_edge(NNSG2dAnimController *controller)
         && controller->callbackFunctor.pFunc != NULL) {
         controller->callbackFunctor.pFunc(
             controller->callbackFunctor.param,
-            controller->currentTime);
+            (fx32)g2d_anim_current_index(controller));
     }
 
     if (!g2d_anim_is_looping(controller)) {
