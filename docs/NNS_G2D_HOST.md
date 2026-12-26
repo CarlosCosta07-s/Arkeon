@@ -152,7 +152,7 @@ A adaptação host é limitada a correções necessárias para a ABI de 64 bits 
 
 O carregador agora compila como unidade host junto das views NCGR/NSCR/NCLR descritas na seção anterior. Os caminhos básicos de tiles, tilemap e paleta podem usar as APIs NNS G2D implementadas; a inclusão no archive não significa que a tela de abertura já esteja ligada ao loop jogável.
 
-Ainda pendem os contratos `NNS_G2dGetUnpackedCellBank`, `NNS_G2dGetUnpackedPaletteCompressInfo` e `NNS_G2dLoadPaletteEx`, assim como providers de VRAM estendida. O contrato `NNS_G2dGetUnpackedAnimBank` foi implementado no incremento 12 abaixo. Os demais caminhos não devem ser chamados até a implementação real e os testes de ABI correspondentes.
+Ainda pendem os contratos `NNS_G2dGetUnpackedCellBank` e `NNS_G2dLoadPaletteEx`, assim como providers de VRAM estendida. Os contratos `NNS_G2dGetUnpackedAnimBank` e `NNS_G2dGetUnpackedPaletteCompressInfo` foram implementados nos incrementos 12 e 13 abaixo. Os demais caminhos não devem ser chamados até a implementação real e os testes de ABI correspondentes.
 
 
 ## 17. Incremento 10: transformação afim NANR no renderer OBJ
@@ -186,3 +186,12 @@ O provider C NNS_G2dGetUnpackedAnimBank agora reconhece o recurso RNAN/KNBA e va
 As arrays host-native ficam em sidecars vinculados à alocação original e são liberadas pelo observador de Heap_Free ou pelo reset do módulo. A prova sintética cobre sequências INDEX, SRT e T, ponteiros relocados, durações, offset de sequência inválido, offset de conteúdo inválido e bloco truncado. O teste C/Rust existente chama esse probe junto das verificações NCGR/NSCR/NCLR.
 
 Limite: este provider fecha apenas a leitura/relocação do banco NANR usado pelo lado C. Ele não implementa NNS_G2dGetUnpackedCellBank, o controlador temporal NNS, a pilha de matrizes de sprite, a emissão OAM integrada por sprite.c nem a execução da cena de abertura. A validação completa ainda depende de CI; não comprova primeiro boot jogável.
+
+
+## 20. Incremento 13: view host do índice de paletas PCMP
+
+O provider C NNS_G2dGetUnpackedPaletteCompressInfo agora lê o bloco PMCP de um recurso RLCN/NCLR. Valida o cabeçalho, a contagem, o alinhamento e o intervalo da tabela de índices u16; rejeita valores fora do intervalo de 16 slots de paleta usados pelo contrato 2D deste caminho. O retorno é uma estrutura host-native com uma cópia da tabela, nunca um cast dos offsets de 32 bits do arquivo para ponteiros de 64 bits.
+
+A tabela copiada usa um sidecar associado ao buffer de origem e é liberada pelo observador de Heap_Free ou no reset do módulo. O probe sintético verifica a contagem, os índices 2/5/7, um offset inválido e um bloco truncado.
+
+Limite: este incremento implementa somente o unpack de PCMP. NNS_G2dLoadPaletteEx, upload para VRAM e integração com o renderizador continuam pendentes; a implementação ainda depende da validação CI.
