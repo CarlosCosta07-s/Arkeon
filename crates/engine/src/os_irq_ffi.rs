@@ -359,8 +359,12 @@ fn wait_host_irq_on_bound_thread(
 
         match slept {
             None => return Ok(None),
-            Some(true) => continue,
+            Some(true) => {
+                let _ = crate::os_thread_ffi::publish_bound_os_thread_host_current();
+                continue;
+            }
             Some(false) => {
+                let _ = crate::os_thread_ffi::publish_bound_os_thread_host_current();
                 if let Some(error) = wait_error {
                     return Err(error);
                 }
