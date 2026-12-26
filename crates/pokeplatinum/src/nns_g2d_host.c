@@ -28,6 +28,51 @@
 #define OBJ_2D_ROW_STRIDE 0x400u
 
 static u32 sRejected;
+static ArkeonGxObjDataCallback sGxObjDataCallback;
+static ArkeonGxObjPaletteCallback sGxObjPaletteCallback;
+static ArkeonGxOamCallback sGxOamCallback;
+
+void Arkeon_NNS_G2dSetObjTransferCallbacks(
+    ArkeonGxObjDataCallback copyData,
+    ArkeonGxObjPaletteCallback copyPalette,
+    ArkeonGxOamCallback copyOam)
+{
+    sGxObjDataCallback = copyData;
+    sGxObjPaletteCallback = copyPalette;
+    sGxOamCallback = copyOam;
+}
+
+/*
+ * C-side ABI trampolines keep the standalone pokeplatinum unit-test target
+ * linkable. The engine installs the session-bound Rust callbacks when an
+ * ARM9 GuestMemorySession is bound; without one, requests fail closed.
+ */
+void Arkeon_GX_CopyOBJData(int engine, u32 offset, const void *source, u32 size)
+{
+    if (sGxObjDataCallback == NULL) {
+        sRejected++;
+        return;
+    }
+    sGxObjDataCallback(engine, offset, source, size);
+}
+
+void Arkeon_GX_CopyOBJPalette(int engine, const void *source, u32 offset, u32 size)
+{
+    if (sGxObjPaletteCallback == NULL) {
+        sRejected++;
+        return;
+    }
+    sGxObjPaletteCallback(engine, source, offset, size);
+}
+
+void Arkeon_GX_CopyOAM(int engine, const void *source, u32 offset, u32 size)
+{
+    if (sGxOamCallback == NULL) {
+        sRejected++;
+        return;
+    }
+    sGxOamCallback(engine, source, offset, size);
+}
 
 #define G2D_RENDERER_MATRIX_STACK_DEPTH 32u
 #define G2D_OAM_ATTR0_Y_MASK 0x00FFu
