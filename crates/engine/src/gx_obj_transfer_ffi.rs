@@ -97,7 +97,7 @@ fn copy_to_window(
 
 /// `GX_LoadOBJ` / `GXS_LoadOBJ`: copies character data into OBJ VRAM.
 #[allow(non_snake_case)]
-#[unsafe(export_name = "Arkeon_GX_CopyOBJData")]
+#[unsafe(export_name = "Arkeon_Engine_GX_CopyOBJData")]
 pub extern "C" fn arkeon_gx_copy_obj_data(
     engine: i32,
     offset: u32,
@@ -119,7 +119,7 @@ pub extern "C" fn arkeon_gx_copy_obj_data(
 
 /// `GX_LoadOBJPltt` / `GXS_LoadOBJPltt`: copies colours into OBJ palette RAM.
 #[allow(non_snake_case)]
-#[unsafe(export_name = "Arkeon_GX_CopyOBJPalette")]
+#[unsafe(export_name = "Arkeon_Engine_GX_CopyOBJPalette")]
 pub extern "C" fn arkeon_gx_copy_obj_palette(
     engine: i32,
     source: *const c_void,
@@ -142,7 +142,7 @@ pub extern "C" fn arkeon_gx_copy_obj_palette(
 /// `GX_LoadOAM` / `GXS_LoadOAM`: copies attribute entries into OAM. Halfword
 /// granularity (alignment 2) lets the g2d OAM manager write single affine words.
 #[allow(non_snake_case)]
-#[unsafe(export_name = "Arkeon_GX_CopyOAM")]
+#[unsafe(export_name = "Arkeon_Engine_GX_CopyOAM")]
 pub extern "C" fn arkeon_gx_copy_oam(engine: i32, source: *const c_void, offset: u32, size: u32) {
     if !copy_to_window(
         engine,
@@ -382,5 +382,28 @@ mod tests {
         arkeon_gx_copy_obj_data(0, 0, data.as_ptr().cast(), 4);
 
         assert_eq!(gx_obj_transfer_failure_count(), before + 1);
+    }
+}
+
+
+/// Registers the session-bound OBJ/OAM transfers behind the host NNS G2D ABI.
+/// The callbacks remain valid for the process lifetime; each call resolves the
+/// current thread's GuestMemorySession binding.
+pub(crate) fn install_nns_g2d_obj_transfer_callbacks() {
+    unsafe extern "C" {
+        fn Arkeon_NNS_G2dSetObjTransferCallbacks(
+            copy_data: Option<extern "C" fn(i32, u32, *const c_void, u32)>,
+            copy_palette: Option<extern "C" fn(i32, *const c_void, u32, u32)>,
+            copy_oam: Option<extern "C" fn(i32, *const c_void, u32, u32)>,
+        );
+    }
+
+    // SAFETY: the C bridge stores only static Rust function pointers.
+    unsafe {
+        Arkeon_NNS_G2dSetObjTransferCallbacks(
+            Some(arkeon_gx_copy_obj_data),
+            Some(arkeon_gx_copy_obj_palette),
+            Some(arkeon_gx_copy_oam),
+        );
     }
 }
