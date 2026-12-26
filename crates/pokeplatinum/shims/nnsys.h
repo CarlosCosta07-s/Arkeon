@@ -103,32 +103,16 @@ typedef struct NNSG2dCellTransferState {
     uint32_t szByte;
 } NNSG2dCellTransferState;
 /*
- * Host-native NCER/CEBK view. File offsets are relocated into owned arrays;
- * the original 32-bit disk records are never exposed as host pointers.
+ * Host-native NCER/CEBK view. Cell records use the renderer's NNSG2dCellData
+ * layout declared below; file offsets are relocated into owned sidecars.
  */
-typedef struct NNSG2dCellBoundingRectS16 {
-    int16_t maxX;
-    int16_t maxY;
-    int16_t minX;
-    int16_t minY;
-} NNSG2dCellBoundingRectS16;
+typedef struct NNSG2dCellData NNSG2dCellData;
 
 typedef struct NNSG2dCellOAMAttrData {
     uint16_t attr0;
     uint16_t attr1;
     uint16_t attr2;
 } NNSG2dCellOAMAttrData;
-
-typedef struct NNSG2dCellData {
-    uint16_t numOAMAttrs;
-    uint16_t cellAttr;
-    NNSG2dCellOAMAttrData *pOamAttrArray;
-} NNSG2dCellData;
-
-typedef struct NNSG2dCellDataWithBR {
-    NNSG2dCellData cellData;
-    NNSG2dCellBoundingRectS16 boundingRect;
-} NNSG2dCellDataWithBR;
 
 typedef struct NNSG2dCellVramTransferData {
     uint32_t srcDataOffset;
