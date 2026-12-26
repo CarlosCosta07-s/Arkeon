@@ -137,7 +137,7 @@ pub fn initialize_platinum_os_exception(
     session: &mut GuestMemorySession,
 ) -> Result<OsExceptionInitReport, PlatinumOsExceptionInitError> {
     let failures_before = crate::os_exception_ffi::os_exception_api_failure_count();
-    session.with_os_exception_c_api(crate::os_exception_ffi::os_init_exception);
+    session.with_os_exception_c_api(|| crate::os_exception_ffi::os_init_exception());
     if crate::os_exception_ffi::os_exception_api_failure_count() != failures_before {
         return Err(PlatinumOsExceptionInitError::ApiFailure);
     }
@@ -242,7 +242,7 @@ pub fn initialize_platinum_mi_after_exception(
         .map_err(PlatinumMiInitError::GuestMemory)?;
 
     let failure_count = crate::mi_ffi::mi_api_failure_count();
-    session.with_mi_c_api(crate::mi_ffi::mi_init);
+    session.with_mi_c_api(|| crate::mi_ffi::mi_init());
     if crate::mi_ffi::mi_api_failure_count() != failure_count {
         return Err(PlatinumMiInitError::ApiFailure);
     }
@@ -335,7 +335,7 @@ pub fn initialize_platinum_v_alarm(
         return Err(PlatinumVAlarmError::ApiFailure);
     }
 
-    let is_available = session.with_v_alarm_c_api(crate::v_alarm_ffi::os_is_v_alarm_available);
+    let is_available = session.with_v_alarm_c_api(|| crate::v_alarm_ffi::os_is_v_alarm_available());
     if is_available != 1 {
         return Err(PlatinumVAlarmError::NotAvailable);
     }
@@ -408,7 +408,7 @@ pub fn initialize_platinum_vram_exclusive(
     }
 
     let failures_before = crate::vram_exclusive_ffi::vram_exclusive_api_failure_count();
-    session.with_vram_exclusive_c_api(crate::vram_exclusive_ffi::osi_init_vram_exclusive);
+    session.with_vram_exclusive_c_api(|| crate::vram_exclusive_ffi::osi_init_vram_exclusive());
 
     if crate::vram_exclusive_ffi::vram_exclusive_api_failure_count() != failures_before {
         return Err(PlatinumVramExclusiveError::ApiFailure);
@@ -485,13 +485,13 @@ pub fn initialize_platinum_os_thread_host(
     session: &mut GuestMemorySession,
 ) -> Result<PlatinumOsThreadInitReport, PlatinumOsThreadInitError> {
     let failures_before = crate::os_thread_ffi::os_thread_api_failure_count();
-    session.with_os_thread_c_api(crate::os_thread_ffi::os_init_thread);
+    session.with_os_thread_c_api(|| crate::os_thread_ffi::os_init_thread());
 
     if crate::os_thread_ffi::os_thread_api_failure_count() != failures_before {
         return Err(PlatinumOsThreadInitError::ApiFailure);
     }
 
-    let available = session.with_os_thread_c_api(crate::os_thread_ffi::os_is_thread_available);
+    let available = session.with_os_thread_c_api(|| crate::os_thread_ffi::os_is_thread_available());
     if available != 1 {
         return Err(PlatinumOsThreadInitError::NotAvailable);
     }
@@ -675,7 +675,7 @@ pub fn initialize_platinum_os_init_foundation(
     }
 
     let pxi_service = session.pxi_receive_service();
-    session.with_pxi_c_api(GuestMemoryDomain::Arm9, crate::pxi_ffi::pxi_init);
+    session.with_pxi_c_api(GuestMemoryDomain::Arm9, || crate::pxi_ffi::pxi_init());
 
     if !pxi_service.is_endpoint_initialized(GuestMemoryDomain::Arm9)
         || !pxi_service.is_endpoint_initialized(GuestMemoryDomain::Arm7)
