@@ -949,71 +949,158 @@ void Arkeon_NNS_G2dRecordRejected(void);
 void Arkeon_NNS_G2dReset(void);
 
 /*
- * Renderer core (host-only layouts, derived from how Platinum's render_view.c,
- * render_oam.c and sprite code use them; see docs/NNS_G2D_HOST.md).
+ * NitroSystem NNS G2D renderer ABI. Keep these transient host structs in the
+ * same field order as g2d.h; all pointers are process-local, never DS wire
+ * addresses or persisted SaveTable values.
  */
-typedef enum NNSG2dSurfaceType {
-    NNS_G2D_SURFACETYPE_MAIN3D = 0,
-    NNS_G2D_SURFACETYPE_MAIN2D,
-    NNS_G2D_SURFACETYPE_SUB2D,
-    NNS_G2D_SURFACETYPE_MAX
-} NNSG2dSurfaceType;
+typedef enum NNSG2dRendererAffineTypeOverwiteMode {
+    NNS_G2D_RND_AFFINE_OVERWRITE_NONE = 0,
+    NNS_G2D_RND_AFFINE_OVERWRITE_NORMAL = 1,
+    NNS_G2D_RND_AFFINE_OVERWRITE_DOUBLE = 2
+} NNSG2dRendererAffineTypeOverwiteMode;
 
-/* Cell bounding rectangle in pixels, relative to the cell origin. */
-typedef struct NNSG2dCellBoundingRectS16 {
-    s16 maxX;
-    s16 maxY;
-    s16 minX;
-    s16 minY;
-} NNSG2dCellBoundingRectS16;
+#define NNS_G2D_RENDERERFLIP_NONE 0u
+#define NNS_G2D_RENDERERFLIP_H 0x1u
+#define NNS_G2D_RENDERERFLIP_V 0x2u
+#define NNS_G2D_RENDERER_MAX_SURFACES 4u
+#define MtxCache_NOT_AVAILABLE 0xFFFFu
 
-#define NNS_G2D_CELLATTR_HAS_BR 0x0001u
+typedef struct NNSG2dRndCore2DMtxCache {
+    MtxFx22 m22;
+    u16 affineIndex[4][NNS_G2D_SURFACETYPE_MAX - NNS_G2D_SURFACETYPE_MAIN2D];
+} NNSG2dRndCore2DMtxCache;
 
-struct NNSG2dCellData {
-    u16 numOAMAttrs;
-    u16 cellAttr;
-    GXOamAttr *pOamAttrArray;
-    NNSG2dCellBoundingRectS16 boundingRect;
-    s16 boundingSphereR;
-    s16 pad16_;
-};
+struct NNSG2dRndCoreInstance;
+struct NNSG2dRenderSurface;
 
-const NNSG2dCellBoundingRectS16 *NNS_G2dGetCellBoundingRect(const NNSG2dCellData *cell);
-fx32 NNS_G2dGetCellBoundingSphereR(const NNSG2dCellData *cell);
-BOOL NNS_G2dCellHasBR(const NNSG2dCellData *cell);
+typedef void (*NNSG2dRndCoreDrawCellCallBack)(
+    struct NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell);
+typedef void (*NNSG2dRndCoreDrawOamCallBack)(
+    struct NNSG2dRndCoreInstance *core,
+    const NNSG2dCellData *cell,
+    u16 oamIdx);
+typedef void (*NNSG2dRndDrawCellCallBack)(
+    struct NNSG2dRendererInstance *renderer,
+    struct NNSG2dRenderSurface *surface,
+    const NNSG2dCellData *cell,
+    const MtxFx32 *matrix);
+typedef void (*NNSG2dRndDrawOamCallBack)(
+    struct NNSG2dRendererInstance *renderer,
+    struct NNSG2dRenderSurface *surface,
+    const NNSG2dCellData *cell,
+    u16 oamIdx,
+    const MtxFx32 *matrix);
 
-struct NNSG2dViewRect {
-    VecFx32 posTopLeft;
-    VecFx32 sizeView;
-};
-
-typedef BOOL (*NNSG2dOamRegisterFunction)(const GXOamAttr *oam, u16 affineIdx, BOOL doubleAffine);
-typedef u16 (*NNSG2dAffineRegisterFunction)(const MtxFx22 *affine);
-typedef BOOL (*NNSG2dRndCellCullingFunction)(const NNSG2dCellData *cell, const MtxFx32 *matrix,
-    const NNSG2dViewRect *viewRect);
-
-struct NNSG2dRenderSurface {
+typedef struct NNSG2dRndCoreSurface {
     NNSG2dViewRect viewRect;
+    BOOL bActive;
+    NNSG2dSurfaceType type;
+    NNSG2dRndCoreDrawCellCallBack pBeforeDrawCellBackFunc;
+    NNSG2dRndCoreDrawCellCallBack pAfterDrawCellBackFunc;
+    NNSG2dRndCoreDrawOamCallBack pBeforeDrawOamBackFunc;
+    NNSG2dRndCoreDrawOamCallBack pAfterDrawOamBackFunc;
+} NNSG2dRndCoreSurface;
+
+typedef struct NNSG2dRndCoreInstance {
+    NNSG2dRndCoreSurface *pCurrentTargetSurface;
+    NNSG2dRendererAffineTypeOverwiteMode affineOverwriteMode;
+    const NNSG2dImageProxy *pImgProxy;
+    const NNSG2dImagePaletteProxy *pPltProxy;
+    u32 base2DCharOffset;
+    u32 baseTexAddr3D;
+    u32 basePltAddr3D;
     NNSG2dOamRegisterFunction pFuncOamRegister;
     NNSG2dAffineRegisterFunction pFuncOamAffineRegister;
+    u32 flipFlag;
+    NNSG2dRndCore2DMtxCache *pCurrentMtxCacheFor2D;
+    const MtxFx32 *pCurrentMxt;
+    BOOL bDrawEnable;
+    fx32 zFor3DSoftwareSprite;
+    GXOamAttr currentOam;
+    MtxFx43 mtxFor3DGE;
+} NNSG2dRndCoreInstance;
+
+struct NNSG2dRenderSurface {
+    union {
+        NNSG2dRndCoreSurface coreSurface;
+        struct {
+            NNSG2dViewRect viewRect;
+            BOOL bActive;
+            NNSG2dSurfaceType type;
+            NNSG2dRndCoreDrawCellCallBack pBeforeDrawCellBackFuncCore;
+            NNSG2dRndCoreDrawCellCallBack pAfterDrawCellBackFuncCore;
+            NNSG2dRndCoreDrawOamCallBack pBeforeDrawOamBackFuncCore;
+            NNSG2dRndCoreDrawOamCallBack pAfterDrawOamBackFuncCore;
+        };
+    };
+    NNSG2dOamRegisterFunction pFuncOamRegister;
+    NNSG2dAffineRegisterFunction pFuncOamAffineRegister;
+    void *pNextSurface;
     NNSG2dRndCellCullingFunction pFuncVisibilityCulling;
-    NNSG2dSurfaceType type;
-    NNSG2dRenderSurface *pNext;
+    NNSG2dRndDrawCellCallBack pBeforeDrawCellBackFunc;
+    NNSG2dRndDrawCellCallBack pAfterDrawCellBackFunc;
+    NNSG2dRndDrawOamCallBack pBeforeDrawOamBackFunc;
+    NNSG2dRndDrawOamCallBack pAfterDrawOamBackFunc;
 };
 
-#define NNS_G2D_RENDERER_MAX_SURFACES 4u
+typedef struct NNSG2dPaletteSwapTable {
+    u16 paletteIndex[16];
+} NNSG2dPaletteSwapTable;
 
-struct NNSG2dRendererInstance {
-    fx32 spriteZoffset;
-    NNSG2dRenderSurface *pTargetSurfaces[NNS_G2D_RENDERER_MAX_SURFACES];
-    u32 numTargetSurfaces;
-    NNSG2dImageProxy *pImageProxy;
-    NNSG2dImagePaletteProxy *pPaletteProxy;
+enum {
+    NNS_G2D_RDR_OPZHINT_NONE = 0,
+    NNS_G2D_RDR_OPZHINT_NOT_SR = 1u << 0,
+    NNS_G2D_RDR_OPZHINT_LOCK_PARAMS = 1u << 1
 };
+
+typedef enum NNSG2dRendererOverwriteParam {
+    NNS_G2D_RND_OVERWRITE_NONE = 0,
+    NNS_G2D_RND_OVERWRITE_PRIORITY = 1u << 0,
+    NNS_G2D_RND_OVERWRITE_PLTTNO = 1u << 1,
+    NNS_G2D_RND_OVERWRITE_MOSAIC = 1u << 2,
+    NNS_G2D_RND_OVERWRITE_OBJMODE = 1u << 3,
+    NNS_G2D_RND_OVERWRITE_PLTTNO_OFFS = 1u << 4
+} NNSG2dRendererOverwriteParam;
+
+typedef struct NNSG2dRendererInstance {
+    NNSG2dRndCoreInstance rendererCore;
+    NNSG2dRenderSurface *pTargetSurfaceList;
+    NNSG2dRenderSurface *pCurrentSurface;
+    const NNSG2dPaletteSwapTable *pPaletteSwapTbl;
+    u32 opzHint;
+    fx32 spriteZoffsetStep;
+    u32 overwriteEnableFlag;
+    u16 overwritePriority;
+    u16 overwritePlttNo;
+    GXOamMode overwriteObjMode;
+    BOOL overwriteMosaicFlag;
+    u16 overwritePlttNoOffset;
+    u16 pad16_;
+} NNSG2dRendererInstance;
 
 void NNS_G2dInitRenderer(NNSG2dRendererInstance *renderer);
 void NNS_G2dSetRendererSpriteZoffset(NNSG2dRendererInstance *renderer, fx32 zOffset);
 void NNS_G2dInitRenderSurface(NNSG2dRenderSurface *surface);
 void NNS_G2dAddRendererTargetSurface(NNSG2dRendererInstance *renderer, NNSG2dRenderSurface *surface);
+void NNS_G2dSetRendererImageProxy(
+    NNSG2dRendererInstance *renderer,
+    const NNSG2dImageProxy *imageProxy,
+    const NNSG2dImagePaletteProxy *paletteProxy);
+void NNS_G2dSetRendererPaletteTbl(
+    NNSG2dRendererInstance *renderer,
+    const NNSG2dPaletteSwapTable *paletteSwapTable);
+void NNS_G2dSetRendererOverwriteEnable(
+    NNSG2dRendererInstance *renderer,
+    NNSG2dRendererOverwriteParam flag);
+void NNS_G2dSetRendererOverwriteDisable(
+    NNSG2dRendererInstance *renderer,
+    NNSG2dRendererOverwriteParam flag);
+void NNS_G2dSetRendererOverwritePriority(NNSG2dRendererInstance *renderer, u16 priority);
+void NNS_G2dSetRendererOverwriteMosaicFlag(NNSG2dRendererInstance *renderer, BOOL enabled);
+void NNS_G2dSetRendererOverwriteOBJMode(NNSG2dRendererInstance *renderer, GXOamMode mode);
+void NNS_G2dSetRendererOverwritePlttNo(NNSG2dRendererInstance *renderer, u16 palette);
+void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u16 offset);
+
 
 #endif
