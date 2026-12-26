@@ -29,7 +29,11 @@ typedef uint16_t GXRgb;
 #define GX_WND_PLANEMASK_OBJ  0x0010
 
 typedef enum GXOamMode {
-    GX_OAM_MODE_HOST_PLACEHOLDER = 0
+    GX_OAM_MODE_NORMAL = 0,
+    GX_OAM_MODE_XLU = 1,
+    GX_OAM_MODE_OBJWND = 2,
+    GX_OAM_MODE_BITMAP = 3,
+    GX_OAM_MODE_HOST_PLACEHOLDER = GX_OAM_MODE_NORMAL
 } GXOamMode;
 
 typedef enum GXBGMode {
