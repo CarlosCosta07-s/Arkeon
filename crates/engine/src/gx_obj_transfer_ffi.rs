@@ -157,6 +157,25 @@ pub extern "C" fn arkeon_gx_copy_oam(engine: i32, source: *const c_void, offset:
     }
 }
 
+pub(crate) fn install_nns_g2d_obj_transfer_callbacks() {
+    unsafe extern "C" {
+        fn Arkeon_NNS_G2dSetObjTransferCallbacks(
+            copy_data: Option<extern "C" fn(i32, u32, *const c_void, u32)>,
+            copy_palette: Option<extern "C" fn(i32, *const c_void, u32, u32)>,
+            copy_oam: Option<extern "C" fn(i32, *const c_void, u32, u32)>,
+        );
+    }
+
+    // SAFETY: the C bridge stores only static Rust function pointers.
+    unsafe {
+        Arkeon_NNS_G2dSetObjTransferCallbacks(
+            Some(arkeon_gx_copy_obj_data),
+            Some(arkeon_gx_copy_obj_palette),
+            Some(arkeon_gx_copy_oam),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use core::ffi::c_void;
@@ -388,21 +407,3 @@ mod tests {
 /// Registers the session-bound OBJ/OAM transfers behind the host NNS G2D ABI.
 /// The callbacks remain valid for the process lifetime; each call resolves the
 /// current thread's GuestMemorySession binding.
-pub(crate) fn install_nns_g2d_obj_transfer_callbacks() {
-    unsafe extern "C" {
-        fn Arkeon_NNS_G2dSetObjTransferCallbacks(
-            copy_data: Option<extern "C" fn(i32, u32, *const c_void, u32)>,
-            copy_palette: Option<extern "C" fn(i32, *const c_void, u32, u32)>,
-            copy_oam: Option<extern "C" fn(i32, *const c_void, u32, u32)>,
-        );
-    }
-
-    // SAFETY: the C bridge stores only static Rust function pointers.
-    unsafe {
-        Arkeon_NNS_G2dSetObjTransferCallbacks(
-            Some(arkeon_gx_copy_obj_data),
-            Some(arkeon_gx_copy_obj_palette),
-            Some(arkeon_gx_copy_oam),
-        );
-    }
-}
