@@ -924,9 +924,8 @@ u32 NNS_G2dGetImagePaletteLocation(const NNSG2dImagePaletteProxy *proxy, NNS_G2D
 
 /*
  * Cell VRAM-transfer state manager. Handles index the caller-owned array.
- * Arkeon_NNS_G2dRequestCellTransfer is the plug point for cell animation:
- * it queues one transfer on an allocated handle and NNS_G2dUpdateCell...
- * hands it to the registered callback.
+ * Requests are tracked per engine and are dispatched only after that engine
+ * has marked the cell as drawn. Queue refusals remain pending for a later draw.
  */
 #define NNS_G2D_CELLTRANSFER_HANDLE_NONE ((u32)0xFFFFFFFFu)
 typedef BOOL (*NNSG2dCellTransferRegisterFunc)(NNS_GFD_DST_TYPE type, u32 dstAddr, void *src, u32 size);
@@ -943,8 +942,6 @@ void NNSi_G2dInitCellTransferState(
 void NNS_G2dSetCellTransferStateRequested(u32 handle, u32 srcOffset, u32 szByte);
 BOOL Arkeon_NNS_G2dMarkCellTransferStateDrawn(u32 handle, NNS_G2D_VRAM_TYPE type);
 int Arkeon_NNS_G2dCellTransferProbe(void);
-BOOL Arkeon_NNS_G2dRequestCellTransfer(u32 handle, NNS_GFD_DST_TYPE type, u32 dstAddr,
-    void *src, u32 size);
 
 /* Diagnostics and session reset for the g2d implementation. */
 u32 Arkeon_NNS_G2dRejectedCount(void);
