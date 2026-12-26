@@ -673,6 +673,18 @@ void NNS_G2dSetRendererOverwritePlttNo(NNSG2dRendererInstance *renderer, u16 pal
     }
 }
 
+void Arkeon_NNS_G2dResetRendererState(void)
+{
+    sCurrentRenderer = NULL;
+    memset(sRendererMatrixStack, 0, sizeof(sRendererMatrixStack));
+    sRendererMatrixDepth = 0u;
+    sRendererDrawProbeOamCount = 0u;
+    memset(&sRendererDrawProbeLastOam, 0, sizeof(sRendererDrawProbeLastOam));
+    sGxObjDataCallback = NULL;
+    sGxObjPaletteCallback = NULL;
+    sGxOamCallback = NULL;
+}
+
 void NNS_G2dSetRendererOverwritePlttNoOffset(NNSG2dRendererInstance *renderer, u16 offset)
 {
     if (renderer != NULL) {
