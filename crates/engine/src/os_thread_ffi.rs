@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::guest_memory::GuestMemorySession;
 use crate::os_tick::{ds_ticks_to_elapsed_nanos, milliseconds_to_ds_ticks};
 use arkeon_ds_services::os_thread::OsThreadHostRuntime;
+use arkeon_ds_services::OsThreadState;
 use std::time::Duration;
 
 thread_local! {
@@ -86,8 +87,23 @@ pub(crate) fn publish_bound_os_thread_host_current() -> bool {
         return true;
     }
 
-    let published =
-        arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(thread_id.get());
+    let Some(previous_id) =
+        arkeon_pokeplatinum::system_abi::os_thread_host_current_id()
+    else {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return false;
+    };
+    let Some(previous_state) = OsThreadHostRuntime::bound_thread_state(previous_id) else {
+        API_FAILURES.fetch_add(1, Ordering::Relaxed);
+        return false;
+    };
+    let previous_waiting = previous_state == OsThreadState::Sleeping;
+    let previous_terminated = previous_state == OsThreadState::Terminated;
+    let published = arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(
+        thread_id.get(),
+        previous_waiting,
+        previous_terminated,
+    );
     if !published {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
@@ -278,7 +294,7 @@ mod tests {
         // O C original recebe objetos host-native, separados dos wires guest.
         assert_eq!(
             arkeon_pokeplatinum::system_abi::os_thread_host_state(),
-            [1, 1, 1, 1, 0, 16, 1, 1, 1, 32, 272, 32, 1, 0]
+            [1, 1, 1, 1, 0, 16, 1, 1, 1, 32, 272, 32, 1, 0, 0, 1]
         );
 
         // A segunda chamada não cria identidades adicionais.
@@ -466,7 +482,9 @@ mod tests {
         let (launcher, _) = runtime.system_threads().expect("launcher e idle");
         let wait_queue = session.os_irq_wait_queue().expect("fila IRQ da sessão");
         let idle_published = Arc::new(AtomicBool::new(false));
+        let launcher_waiting = Arc::new(AtomicBool::new(false));
         let observed_idle = Arc::clone(&idle_published);
+        let observed_launcher_waiting = Arc::clone(&launcher_waiting);
 
         let idle_pump = runtime
             .spawn_idle_halt_hook(wait_queue, move || {
@@ -474,6 +492,7 @@ mod tests {
                 let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
                 if published && state[12] == 0 && state[13] == 1 {
                     observed_idle.store(true, Ordering::Release);
+                    observed_launcher_waiting.store(state[14] == 1, Ordering::Release);
                 }
                 thread::sleep(Duration::from_millis(1));
             })
@@ -489,6 +508,10 @@ mod tests {
         assert!(
             idle_published.load(Ordering::Acquire),
             "a thread idle deve publicar seu registro C durante OS_Sleep"
+        );
+        assert!(
+            launcher_waiting.load(Ordering::Acquire),
+            "o registro C do launcher deve refletir o estado WAITING durante OS_Sleep"
         );
         let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
         assert_eq!(
