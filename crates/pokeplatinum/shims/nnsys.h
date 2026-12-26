@@ -102,7 +102,64 @@ typedef struct NNSG2dCellTransferState {
     void *pSrc;
     uint32_t szByte;
 } NNSG2dCellTransferState;
-typedef struct { uint32_t opaque[4]; } NNSG2dCellDataBank;
+/*
+ * Host-native NCER/CEBK view. File offsets are relocated into owned arrays;
+ * the original 32-bit disk records are never exposed as host pointers.
+ */
+typedef struct NNSG2dCellBoundingRectS16 {
+    int16_t maxX;
+    int16_t maxY;
+    int16_t minX;
+    int16_t minY;
+} NNSG2dCellBoundingRectS16;
+
+typedef struct NNSG2dCellOAMAttrData {
+    uint16_t attr0;
+    uint16_t attr1;
+    uint16_t attr2;
+} NNSG2dCellOAMAttrData;
+
+typedef struct NNSG2dCellData {
+    uint16_t numOAMAttrs;
+    uint16_t cellAttr;
+    NNSG2dCellOAMAttrData *pOamAttrArray;
+} NNSG2dCellData;
+
+typedef struct NNSG2dCellDataWithBR {
+    NNSG2dCellData cellData;
+    NNSG2dCellBoundingRectS16 boundingRect;
+} NNSG2dCellDataWithBR;
+
+typedef struct NNSG2dCellVramTransferData {
+    uint32_t srcDataOffset;
+    uint32_t szByte;
+} NNSG2dCellVramTransferData;
+
+typedef struct NNSG2dVramTransferData {
+    uint32_t szByteMax;
+    NNSG2dCellVramTransferData *pCellTransferDataArray;
+} NNSG2dVramTransferData;
+
+typedef enum NNSG2dCharacterDataMappingType {
+    NNS_G2D_CHARACTERMAPPING_1D_32 = 0,
+    NNS_G2D_CHARACTERMAPPING_1D_64 = 1,
+    NNS_G2D_CHARACTERMAPPING_1D_128 = 2,
+    NNS_G2D_CHARACTERMAPPING_1D_256 = 3,
+    NNS_G2D_CHARACTERMAPPING_2D = 4,
+    NNS_G2D_CHARACTERMAPPING_MAX = 5
+} NNSG2dCharacterDataMappingType;
+
+#define NNS_G2D_CELLBK_ATTR_CELLWITHBR 0x1u
+
+typedef struct NNSG2dCellDataBank {
+    uint16_t numCells;
+    uint16_t cellBankAttr;
+    NNSG2dCellData *pCellDataArrayHead;
+    NNSG2dCharacterDataMappingType mappingMode;
+    NNSG2dVramTransferData *pVramTransferData;
+    void *pStringBank;
+    void *pExtendedData;
+} NNSG2dCellDataBank;
 
 /*
  * Host-native view of the NNS G2D animation bank. File offsets are relocated
@@ -152,7 +209,6 @@ typedef struct { uint32_t opaque[4]; } NNSG2dNode;
 typedef struct NNSG2dRendererInstance NNSG2dRendererInstance;
 typedef struct NNSG2dRenderSurface NNSG2dRenderSurface;
 typedef struct NNSG2dViewRect NNSG2dViewRect;
-typedef struct NNSG2dCellData NNSG2dCellData;
 /* Full NitroSystem NNSG2dOamManagerInstance layout is declared below. */
 
 /* NitroSystem g2d value type returned by sprite query APIs. */
