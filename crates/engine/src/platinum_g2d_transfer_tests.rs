@@ -177,12 +177,6 @@ unsafe extern "C" {
         heap_id: i32,
     );
     fn RenderOam_Transfer();
-    fn RenderOam_InitSurface(
-        surface: *mut Surface,
-        view: *mut ViewRect,
-        surface_type: u32,
-        renderer: *mut Renderer,
-    );
     fn RenderOam_Free();
 }
 
