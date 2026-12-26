@@ -86,9 +86,8 @@ pub(crate) fn publish_bound_os_thread_host_current() -> bool {
         return true;
     }
 
-    let published = arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(
-        thread_id.get(),
-    );
+    let published =
+        arkeon_pokeplatinum::system_abi::publish_os_thread_host_current(thread_id.get());
     if !published {
         API_FAILURES.fetch_add(1, Ordering::Relaxed);
     }
@@ -445,11 +444,15 @@ mod tests {
     }
 
     #[test]
-    fn os_yield_publishes_the_active_launcher_and_idle_c_thread_records() {
-        use super::{os_init_thread, os_yield_thread, publish_bound_os_thread_host_current};
+    fn os_sleep_publishes_the_idle_record_and_launcher_after_resume() {
+        use super::{os_init_thread, os_sleep, publish_bound_os_thread_host_current};
         use crate::guest_memory::GuestMemorySession;
+        use crate::os_alarm_ffi::os_init_alarm;
+        use crate::os_tick_ffi::OS_InitTick;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
+        use std::thread;
+        use std::time::Duration;
 
         let _irq_guard = crate::os_irq_ffi::IRQ_CONTROL_TEST_LOCK
             .lock()
@@ -463,32 +466,37 @@ mod tests {
         let (launcher, _) = runtime.system_threads().expect("launcher e idle");
         let wait_queue = session.os_irq_wait_queue().expect("fila IRQ da sessão");
         let idle_published = Arc::new(AtomicBool::new(false));
-        let idle_is_current = Arc::new(AtomicBool::new(false));
-        let published_flag = Arc::clone(&idle_published);
-        let current_flag = Arc::clone(&idle_is_current);
+        let observed_idle = Arc::clone(&idle_published);
 
         let idle_pump = runtime
             .spawn_idle_halt_hook(wait_queue, move || {
-                published_flag.store(
-                    publish_bound_os_thread_host_current(),
-                    Ordering::Release,
-                );
+                let published = publish_bound_os_thread_host_current();
                 let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
-                current_flag.store(state[12] == 0 && state[13] == 1, Ordering::Release);
+                if published && state[12] == 0 && state[13] == 1 {
+                    observed_idle.store(true, Ordering::Release);
+                }
+                thread::sleep(Duration::from_millis(1));
             })
             .expect("iniciar a thread host idle");
 
-        let _launcher_binding = session
+        let _execution = session
             .bind_os_thread_execution(launcher)
             .expect("vincular launcher");
-        os_yield_thread();
+        OS_InitTick();
+        os_init_alarm();
+        os_sleep(8);
 
-        assert!(idle_published.load(Ordering::Acquire));
-        assert!(idle_is_current.load(Ordering::Acquire));
+        assert!(
+            idle_published.load(Ordering::Acquire),
+            "a thread idle deve publicar seu registro C durante OS_Sleep"
+        );
         let state = arkeon_pokeplatinum::system_abi::os_thread_host_state();
-        assert_eq!(&state[12..14], &[1, 0], "launcher deve ser republicado ao retomar");
+        assert_eq!(
+            &state[12..14],
+            &[1, 0],
+            "launcher deve ser republicado depois de retomar"
+        );
 
         drop(idle_pump);
     }
-
 }
