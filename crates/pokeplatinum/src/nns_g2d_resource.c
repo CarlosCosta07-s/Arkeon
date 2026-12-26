@@ -915,6 +915,453 @@ BOOL NNS_G2dGetUnpackedAnimBank(
     return TRUE;
 }
 
+
+/* ---- Nitro G2D animation controller ------------------------------------ */
+
+static BOOL g2d_anim_sequence_is_valid(const NNSG2dAnimSequence *sequence)
+{
+    return sequence != NULL
+        && sequence->numFrames != 0u
+        && sequence->pAnmFrameArray != NULL
+        && sequence->loopStartFrameIdx < sequence->numFrames
+        && sequence->playMode > NNS_G2D_ANIMATIONPLAYMODE_INVALID
+        && sequence->playMode < NNS_G2D_ANIMATIONPLAYMODE_MAX;
+}
+
+static u32 g2d_anim_current_index(const NNSG2dAnimController *controller)
+{
+    u32 i;
+    const NNSG2dAnimSequence *sequence;
+
+    if (controller == NULL
+        || !g2d_anim_sequence_is_valid(controller->pAnimSequence)
+        || controller->pCurrent == NULL) {
+        return UINT32_MAX;
+    }
+    sequence = controller->pAnimSequence;
+    for (i = 0u; i < (u32)sequence->numFrames; i++) {
+        if (controller->pCurrent == &sequence->pAnmFrameArray[i]) {
+            return i;
+        }
+    }
+    return UINT32_MAX;
+}
+
+static u32 g2d_anim_play_mode(const NNSG2dAnimController *controller)
+{
+    if (controller == NULL || controller->pAnimSequence == NULL) {
+        return (u32)NNS_G2D_ANIMATIONPLAYMODE_INVALID;
+    }
+    if (controller->overriddenPlayMode != NNS_G2D_ANIMATIONPLAYMODE_INVALID) {
+        return (u32)controller->overriddenPlayMode;
+    }
+    return (u32)controller->pAnimSequence->playMode;
+}
+
+static BOOL g2d_anim_is_looping(const NNSG2dAnimController *controller)
+{
+    const u32 mode = g2d_anim_play_mode(controller);
+    return mode == (u32)NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP
+        || mode == (u32)NNS_G2D_ANIMATIONPLAYMODE_REVERSE_LOOP;
+}
+
+static BOOL g2d_anim_is_ping_pong(const NNSG2dAnimController *controller)
+{
+    const u32 mode = g2d_anim_play_mode(controller);
+    return mode == (u32)NNS_G2D_ANIMATIONPLAYMODE_REVERSE
+        || mode == (u32)NNS_G2D_ANIMATIONPLAYMODE_REVERSE_LOOP;
+}
+
+static BOOL g2d_anim_moves_forward(const NNSG2dAnimController *controller)
+{
+    return ((controller->bReverse != FALSE) != (controller->speed > 0));
+}
+
+static fx32 g2d_anim_abs_mul(fx32 left, fx32 right)
+{
+    int64_t product = (int64_t)left * (int64_t)right;
+    int64_t scaled = product / (int64_t)FX32_ONE;
+
+    if (scaled < 0) {
+        scaled = -scaled;
+    }
+    if (scaled > INT32_MAX) {
+        return INT32_MAX;
+    }
+    return (fx32)scaled;
+}
+
+static void g2d_anim_reset_position(NNSG2dAnimController *controller)
+{
+    const NNSG2dAnimSequence *sequence = controller->pAnimSequence;
+    const u32 index = g2d_anim_moves_forward(controller)
+        ? (u32)sequence->loopStartFrameIdx
+        : (u32)sequence->numFrames - 1u;
+
+    controller->pCurrent = &sequence->pAnmFrameArray[index];
+    controller->pActiveCurrent = controller->pCurrent;
+    controller->currentTime = 0;
+}
+
+static void g2d_anim_sequence_edge(NNSG2dAnimController *controller)
+{
+    const NNSG2dAnimSequence *sequence = controller->pAnimSequence;
+
+    if (controller->callbackFunctor.type == NNS_G2D_ANMCALLBACKTYPE_LAST_FRM
+        && controller->callbackFunctor.pFunc != NULL) {
+        controller->callbackFunctor.pFunc(
+            controller->callbackFunctor.param,
+            controller->currentTime);
+    }
+
+    if (!g2d_anim_is_looping(controller)) {
+        controller->bActive = FALSE;
+    } else {
+        g2d_anim_reset_position(controller);
+    }
+
+    if (controller->pCurrent == NULL) {
+        controller->pCurrent = &sequence->pAnmFrameArray[0];
+        controller->pActiveCurrent = controller->pCurrent;
+    }
+}
+
+void NNS_G2dInitAnimCallBackFunctor(NNSG2dAnimCallBackFunctor *functor)
+{
+    if (functor == NULL) {
+        return;
+    }
+    functor->type = NNS_G2D_ANMCALLBACKTYPE_NONE;
+    functor->param = 0u;
+    functor->pFunc = NULL;
+    functor->frameIdx = 0u;
+    functor->pad16_ = 0u;
+}
+
+void NNS_G2dInitAnimCtrl(NNSG2dAnimController *controller)
+{
+    if (controller == NULL) {
+        return;
+    }
+    controller->pCurrent = NULL;
+    controller->pActiveCurrent = NULL;
+    controller->bReverse = FALSE;
+    controller->bActive = TRUE;
+    controller->currentTime = 0;
+    controller->speed = FX32_ONE;
+    controller->overriddenPlayMode = NNS_G2D_ANIMATIONPLAYMODE_INVALID;
+    controller->pAnimSequence = NULL;
+    NNS_G2dInitAnimCallBackFunctor(&controller->callbackFunctor);
+}
+
+void NNS_G2dResetAnimCtrlState(NNSG2dAnimController *controller)
+{
+    if (controller == NULL || !g2d_anim_sequence_is_valid(controller->pAnimSequence)) {
+        if (controller != NULL) {
+            controller->pCurrent = NULL;
+            controller->pActiveCurrent = NULL;
+            controller->currentTime = 0;
+            controller->bActive = FALSE;
+        }
+        return;
+    }
+
+    controller->bReverse = FALSE;
+    g2d_anim_reset_position(controller);
+    /* Zero-duration frames are skipped by TickAnimCtrl without a time step. */
+    (void)NNS_G2dTickAnimCtrl(controller, 0);
+}
+
+void NNS_G2dBindAnimCtrl(
+    NNSG2dAnimController *controller,
+    const NNSG2dAnimSequence *sequence)
+{
+    if (controller == NULL) {
+        return;
+    }
+    if (!g2d_anim_sequence_is_valid(sequence)) {
+        controller->pAnimSequence = NULL;
+        controller->pCurrent = NULL;
+        controller->pActiveCurrent = NULL;
+        controller->currentTime = 0;
+        controller->bActive = FALSE;
+        return;
+    }
+    controller->pAnimSequence = sequence;
+    controller->bActive = TRUE;
+    NNS_G2dResetAnimCtrlState(controller);
+}
+
+void *NNS_G2dGetAnimCtrlCurrentElement(NNSG2dAnimController *controller)
+{
+    if (controller == NULL || controller->pActiveCurrent == NULL) {
+        return NULL;
+    }
+    return controller->pActiveCurrent->pContent;
+}
+
+u16 NNS_G2dGetAnimCtrlCurrentFrame(const NNSG2dAnimController *controller)
+{
+    const u32 index = g2d_anim_current_index(controller);
+    return index == UINT32_MAX ? 0u : (u16)index;
+}
+
+BOOL NNS_G2dSetAnimCtrlCurrentFrame(
+    NNSG2dAnimController *controller,
+    u16 frame_index)
+{
+    if (controller == NULL
+        || !g2d_anim_sequence_is_valid(controller->pAnimSequence)
+        || frame_index >= controller->pAnimSequence->numFrames) {
+        return FALSE;
+    }
+
+    controller->pCurrent =
+        &controller->pAnimSequence->pAnmFrameArray[frame_index];
+    if (controller->pCurrent->frames != 0u) {
+        controller->pActiveCurrent = controller->pCurrent;
+    }
+    controller->currentTime = 0;
+    return TRUE;
+}
+
+BOOL NNSi_G2dIsAnimCtrlLoopAnim(const NNSG2dAnimController *controller)
+{
+    return g2d_anim_sequence_is_valid(
+        controller != NULL ? controller->pAnimSequence : NULL)
+        && g2d_anim_is_looping(controller);
+}
+
+void NNS_G2dSetAnimCtrlCallBackFunctor(
+    NNSG2dAnimController *controller,
+    NNSG2dAnmCallbackType type,
+    u32 param,
+    NNSG2dAnmCallBackPtr callback)
+{
+    if (controller == NULL) {
+        return;
+    }
+    if (type < NNS_G2D_ANMCALLBACKTYPE_NONE
+        || type >= NNS_G2D_ANMCALLBACKTYPE_MAX
+        || (type != NNS_G2D_ANMCALLBACKTYPE_NONE && callback == NULL)) {
+        NNS_G2dInitAnimCallBackFunctor(&controller->callbackFunctor);
+        return;
+    }
+    controller->callbackFunctor.type = type;
+    controller->callbackFunctor.param = param;
+    controller->callbackFunctor.pFunc = callback;
+    controller->callbackFunctor.frameIdx = 0u;
+    controller->callbackFunctor.pad16_ = 0u;
+}
+
+void NNS_G2dSetAnimCtrlCallBackFunctorAtAnimFrame(
+    NNSG2dAnimController *controller,
+    u32 param,
+    NNSG2dAnmCallBackPtr callback,
+    u16 frame_index)
+{
+    NNS_G2dSetAnimCtrlCallBackFunctor(
+        controller,
+        NNS_G2D_ANMCALLBACKTYPE_SPEC_FRM,
+        param,
+        callback);
+    if (controller != NULL && controller->callbackFunctor.pFunc != NULL) {
+        controller->callbackFunctor.frameIdx = frame_index;
+    }
+}
+
+BOOL NNS_G2dTickAnimCtrl(NNSG2dAnimController *controller, fx32 frames)
+{
+    BOOL changed = FALSE;
+    u32 transitions = 0u;
+    u32 zero_duration_steps = 0u;
+    fx32 delta;
+
+    if (controller == NULL || controller->bActive == FALSE
+        || !g2d_anim_sequence_is_valid(controller->pAnimSequence)
+        || g2d_anim_current_index(controller) == UINT32_MAX) {
+        return FALSE;
+    }
+
+    delta = g2d_anim_abs_mul(controller->speed, frames);
+    if (delta > INT32_MAX - controller->currentTime) {
+        controller->currentTime = INT32_MAX;
+    } else {
+        controller->currentTime += delta;
+    }
+
+    while (controller->bActive != FALSE) {
+        const u32 current_index = g2d_anim_current_index(controller);
+        const NNSG2dAnimSequence *sequence = controller->pAnimSequence;
+        const u32 duration =
+            (u32)controller->pCurrent->frames << FX32_SHIFT;
+        u32 next_index;
+
+        if (current_index == UINT32_MAX) {
+            controller->bActive = FALSE;
+            return changed;
+        }
+        if ((u32)controller->currentTime < duration) {
+            break;
+        }
+
+        if (duration == 0u) {
+            zero_duration_steps++;
+            if (zero_duration_steps > (u32)sequence->numFrames * 2u + 2u) {
+                /* A fully zero-duration loop has no meaningful time position. */
+                controller->bActive = FALSE;
+                controller->currentTime = 0;
+                return changed;
+            }
+        } else {
+            zero_duration_steps = 0u;
+            controller->currentTime -= (fx32)duration;
+        }
+
+        changed = TRUE;
+        if (g2d_anim_moves_forward(controller)) {
+            if (current_index + 1u < (u32)sequence->numFrames) {
+                next_index = current_index + 1u;
+            } else if (g2d_anim_is_ping_pong(controller)) {
+                controller->bReverse = controller->bReverse == FALSE;
+                next_index = current_index;
+            } else {
+                g2d_anim_sequence_edge(controller);
+                if (controller->bActive == FALSE) {
+                    controller->pCurrent =
+                        &sequence->pAnmFrameArray[sequence->numFrames - 1u];
+                    controller->pActiveCurrent = controller->pCurrent;
+                    return changed;
+                }
+                next_index = g2d_anim_current_index(controller);
+            }
+        } else {
+            if (current_index > (u32)sequence->loopStartFrameIdx) {
+                next_index = current_index - 1u;
+            } else if (g2d_anim_is_ping_pong(controller)) {
+                controller->bReverse = controller->bReverse == FALSE;
+                g2d_anim_sequence_edge(controller);
+                if (controller->bActive == FALSE) {
+                    controller->pCurrent =
+                        &sequence->pAnmFrameArray[sequence->loopStartFrameIdx];
+                    controller->pActiveCurrent = controller->pCurrent;
+                    return changed;
+                }
+                next_index = g2d_anim_current_index(controller);
+            } else {
+                g2d_anim_sequence_edge(controller);
+                if (controller->bActive == FALSE) {
+                    controller->pCurrent =
+                        &sequence->pAnmFrameArray[sequence->loopStartFrameIdx];
+                    controller->pActiveCurrent = controller->pCurrent;
+                    return changed;
+                }
+                next_index = g2d_anim_current_index(controller);
+            }
+        }
+
+        if (next_index == UINT32_MAX || next_index >= (u32)sequence->numFrames) {
+            controller->bActive = FALSE;
+            return changed;
+        }
+        controller->pCurrent = &sequence->pAnmFrameArray[next_index];
+        if (controller->pCurrent->frames != 0u) {
+            controller->pActiveCurrent = controller->pCurrent;
+        }
+
+        if (controller->callbackFunctor.type == NNS_G2D_ANMCALLBACKTYPE_EVER_FRM
+            || (controller->callbackFunctor.type == NNS_G2D_ANMCALLBACKTYPE_SPEC_FRM
+                && controller->callbackFunctor.frameIdx == (u16)next_index)) {
+            if (controller->callbackFunctor.pFunc != NULL) {
+                controller->callbackFunctor.pFunc(
+                    controller->callbackFunctor.param,
+                    (fx32)next_index);
+            }
+        }
+
+        transitions++;
+        if (transitions > 65536u) {
+            /* Bound pathological host calls with enormous frame deltas. */
+            controller->currentTime = 0;
+            break;
+        }
+    }
+
+    return changed;
+}
+
+int Arkeon_NNS_G2dAnimControllerProbe(void)
+{
+    NNSG2dAnimFrameData frames[3];
+    NNSG2dAnimSequence sequence;
+    NNSG2dAnimController controller;
+
+    memset(frames, 0, sizeof(frames));
+    frames[0].pContent = (void *)(uintptr_t)0x10u;
+    frames[1].pContent = (void *)(uintptr_t)0x20u;
+    frames[2].pContent = (void *)(uintptr_t)0x30u;
+    frames[0].frames = 2u;
+    frames[1].frames = 2u;
+    frames[2].frames = 2u;
+
+    sequence.numFrames = 3u;
+    sequence.loopStartFrameIdx = 1u;
+    sequence.animType = 0u;
+    sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD_LOOP;
+    sequence.pAnmFrameArray = frames;
+
+    NNS_G2dInitAnimCtrl(&controller);
+    NNS_G2dBindAnimCtrl(&controller, &sequence);
+    if (!controller.bActive || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 1u
+        || NNS_G2dGetAnimCtrlCurrentElement(&controller) != frames[1].pContent) {
+        return 1;
+    }
+
+    if (NNS_G2dTickAnimCtrl(&controller, FX32_ONE) != FALSE
+        || NNS_G2dTickAnimCtrl(&controller, FX32_ONE) != TRUE
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 2u) {
+        return 2;
+    }
+
+    if (!NNS_G2dSetAnimCtrlCurrentFrame(&controller, 0u)
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 0u
+        || NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE) != TRUE
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 1u) {
+        return 3;
+    }
+
+    sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_REVERSE_LOOP;
+    NNS_G2dBindAnimCtrl(&controller, &sequence);
+    if (NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 1u) {
+        return 4;
+    }
+    if (!NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE)
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 2u
+        || !NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE)
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 2u
+        || !NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE)
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 1u) {
+        return 5;
+    }
+
+    sequence.playMode = NNS_G2D_ANIMATIONPLAYMODE_FORWARD;
+    NNS_G2dBindAnimCtrl(&controller, &sequence);
+    if (!NNS_G2dSetAnimCtrlCurrentFrame(&controller, 2u)
+        || !NNS_G2dTickAnimCtrl(&controller, 2 * FX32_ONE)
+        || controller.bActive != FALSE
+        || NNS_G2dGetAnimCtrlCurrentFrame(&controller) != 2u) {
+        return 6;
+    }
+
+    sequence.pAnmFrameArray = NULL;
+    NNS_G2dBindAnimCtrl(&controller, &sequence);
+    if (controller.bActive != FALSE || controller.pCurrent != NULL
+        || NNS_G2dTickAnimCtrl(&controller, FX32_ONE) != FALSE) {
+        return 7;
+    }
+    return 0;
+}
+
 /* Synthetic format probe: validates bounds and pointer relocation for NCGR,
  * NSCR and NCLR without storing game assets in the repository. */
 int Arkeon_NNS_G2dUnpackedResourceProbe(void)
