@@ -1480,6 +1480,21 @@ static void g2d_cell_animation_apply_current_result(
 
     cell_animation->pCurrentCell =
         NNS_G2dGetCellDataByIdx(cell_animation->pCellDataBank, cell_index);
+
+    if (cell_animation->pCurrentCell != NULL
+        && cell_animation->cellTransferStateHandle
+            != NNS_G2D_INVALID_CELL_TRANSFER_STATE_HANDLE
+        && cell_animation->pCellDataBank != NULL
+        && cell_animation->pCellDataBank->pVramTransferData != NULL
+        && cell_animation->pCellDataBank->pVramTransferData->pCellTransferDataArray != NULL
+        && cell_index < cell_animation->pCellDataBank->numCells) {
+        const NNSG2dCellVramTransferData *transfer =
+            &cell_animation->pCellDataBank->pVramTransferData->pCellTransferDataArray[cell_index];
+        NNS_G2dSetCellTransferStateRequested(
+            cell_animation->cellTransferStateHandle,
+            transfer->srcDataOffset,
+            transfer->szByte);
+    }
 }
 
 void NNS_G2dInitCellAnimation(
@@ -1497,6 +1512,51 @@ void NNS_G2dInitCellAnimation(
     g2d_cell_animation_init_srt(cell_animation);
     NNS_G2dInitAnimCtrl(&cell_animation->animCtrl);
     NNS_G2dSetCellAnimationSequence(cell_animation, sequence);
+}
+
+void NNS_G2dInitCellAnimationVramTransfered(
+    NNSG2dCellAnimation *cell_animation,
+    const NNSG2dAnimSequence *sequence,
+    const NNSG2dCellDataBank *cell_bank,
+    u32 transfer_handle,
+    u32 dst_addr_3d,
+    u32 dst_addr_2d_main,
+    u32 dst_addr_2d_sub,
+    const void *src_ncgr,
+    const void *src_ncbr,
+    u32 src_size)
+{
+    NNSG2dCellTransferState *state;
+
+    if (cell_animation == NULL) {
+        return;
+    }
+    NNS_G2dInitCellAnimation(cell_animation, sequence, cell_bank);
+    state = NNSi_G2dGetCellTransferState(transfer_handle);
+    if (state == NULL || cell_bank == NULL
+        || cell_bank->pVramTransferData == NULL
+        || cell_bank->pVramTransferData->pCellTransferDataArray == NULL
+        || cell_bank->pVramTransferData->szByteMax == 0u
+        || src_size == 0u
+        || (dst_addr_3d != NNS_G2D_VRAM_ADDR_NONE && src_ncbr == NULL)
+        || ((dst_addr_2d_main != NNS_G2D_VRAM_ADDR_NONE
+                || dst_addr_2d_sub != NNS_G2D_VRAM_ADDR_NONE)
+            && src_ncgr == NULL)) {
+        sRejected++;
+        return;
+    }
+
+    NNSi_G2dInitCellTransferState(
+        transfer_handle,
+        dst_addr_3d,
+        dst_addr_2d_main,
+        dst_addr_2d_sub,
+        cell_bank->pVramTransferData->szByteMax,
+        src_ncgr,
+        src_ncbr,
+        src_size);
+    cell_animation->cellTransferStateHandle = transfer_handle;
+    g2d_cell_animation_apply_current_result(cell_animation);
 }
 
 void NNS_G2dSetCellAnimationSequence(
