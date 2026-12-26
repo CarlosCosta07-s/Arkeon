@@ -434,8 +434,8 @@ BOOL NNS_G2dGetUnpackedCellBank(
     }
 
     /*
-     * First pass validates every cell OAM range and accumulates the total
-     * sidecar size. OAM offsets are relative to the OAM array following cells.
+     * First pass validates each relative OAM range and finds the furthest
+     * referenced entry, preserving shared OAM slices without duplicating them.
      */
     for (i = 0u; i < (u32)num_cells; i++) {
         const u8 *cell = payload + cells_offset + (size_t)i * cell_record_size;
