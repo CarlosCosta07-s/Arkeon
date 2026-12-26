@@ -42,10 +42,19 @@ pub const WRITABLE_UNIT_GLOBALS: &[(&str, UnitGlobalReset)] = &[
     // NNS G2D renderer context and matrix stack. These host globals are
     // explicitly cleared before the next machine session.
     ("sCurrentRenderer", UnitGlobalReset::ClearedByMachineReset),
-    ("sRendererMatrixStack", UnitGlobalReset::ClearedByMachineReset),
-    ("sRendererMatrixDepth", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sRendererMatrixStack",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
+    (
+        "sRendererMatrixDepth",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     ("sGxObjDataCallback", UnitGlobalReset::ClearedByMachineReset),
-    ("sGxObjPaletteCallback", UnitGlobalReset::ClearedByMachineReset),
+    (
+        "sGxObjPaletteCallback",
+        UnitGlobalReset::ClearedByMachineReset,
+    ),
     ("sGxOamCallback", UnitGlobalReset::ClearedByMachineReset),
     (
         "sRendererDrawProbeOamCount",
