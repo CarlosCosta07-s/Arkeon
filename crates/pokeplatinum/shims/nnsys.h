@@ -948,6 +948,13 @@ u32 Arkeon_NNS_G2dRejectedCount(void);
 void Arkeon_NNS_G2dRecordRejected(void);
 void Arkeon_NNS_G2dReset(void);
 
+typedef enum NNSG2dSurfaceType {
+    NNS_G2D_SURFACETYPE_MAIN3D = 0,
+    NNS_G2D_SURFACETYPE_MAIN2D = 1,
+    NNS_G2D_SURFACETYPE_SUB2D = 2,
+    NNS_G2D_SURFACETYPE_MAX = 3
+} NNSG2dSurfaceType;
+
 /*
  * NitroSystem NNS G2D renderer ABI. Keep these transient host structs in the
  * same field order as g2d.h; all pointers are process-local, never DS wire
