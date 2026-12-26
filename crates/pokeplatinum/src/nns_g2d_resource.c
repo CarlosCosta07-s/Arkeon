@@ -366,6 +366,21 @@ BOOL NNS_G2dGetUnpackedPaletteData(
  * 32-bit offsets are relative to the bank header or to that OAM array; expose
  * host-native arrays instead of relocating pointers in the original file.
  */
+/*
+ * NitroSystem's NNS_G2dGetAnimSequenceByIdx. Keep invalid indices and
+ * incomplete banks fail-closed; callers may then choose a fallback sequence.
+ */
+const NNSG2dAnimSequence *NNS_G2dGetAnimSequenceByIdx(
+    const NNSG2dAnimBankData *bank,
+    u16 index)
+{
+    if (bank == NULL || bank->pSequenceArrayHead == NULL
+        || index >= bank->numSequences) {
+        return NULL;
+    }
+    return &bank->pSequenceArrayHead[index];
+}
+
 BOOL NNS_G2dGetUnpackedCellBank(
     void *resource,
     NNSG2dCellDataBank **output)
@@ -1229,6 +1244,12 @@ int Arkeon_NNS_G2dUnpackedResourceProbe(void)
         || animation->pSequenceArrayHead[0].animType != 0u
         || animation->pSequenceArrayHead[1].animType != 1u
         || animation->pSequenceArrayHead[2].animType != 2u
+        || NNS_G2dGetAnimSequenceByIdx(animation, 0u)
+            != &animation->pSequenceArrayHead[0]
+        || NNS_G2dGetAnimSequenceByIdx(animation, 2u)
+            != &animation->pSequenceArrayHead[2]
+        || NNS_G2dGetAnimSequenceByIdx(animation, 3u) != NULL
+        || NNS_G2dGetAnimSequenceByIdx(animation, 0xFFFFu) != NULL
         || animation->pSequenceArrayHead[1].pAnmFrameArray
             != &animation->pFrameArrayHead[1]
         || animation->pSequenceArrayHead[2].pAnmFrameArray
