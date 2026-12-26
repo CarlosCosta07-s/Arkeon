@@ -166,6 +166,9 @@ typedef enum GXOBJVRamModeChar {
     GX_OBJVRAMMODE_CHAR_1D_256K = (1 << 4) | (3 << 20)
 } GXOBJVRamModeChar;
 
+#define REG_GX_DISPCNT_EXOBJ_SHIFT 20u
+#define REG_GX_DISPCNT_EXOBJ_MASK 0x00700000u
+
 /*
  * External host ABI declarations for the original SDK inline helpers used by
  * the opening overlay. These declarations do not claim the functions are
