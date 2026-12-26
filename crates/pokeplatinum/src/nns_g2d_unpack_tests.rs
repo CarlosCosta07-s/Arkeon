@@ -1,4 +1,4 @@
-//! Testes C/Rust das vistas NCGR, NSCR, NCLR e NANR usadas pelo carregador gráfico 2D.
+//! Testes C/Rust das vistas NCGR, NSCR, NCLR, NCER, PCMP e NANR do carregador gráfico 2D.
 
 #[test]
 fn nitro_g2d_unpackers_validate_and_relocate_resource_and_animation_fields() {
