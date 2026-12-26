@@ -1891,9 +1891,8 @@ impl OsThreadHostRuntime {
     /// hospedeiro atual, sem consultar ou inferir o ponteiro C global do NitroSDK.
     #[must_use]
     pub fn bound_current_thread_id() -> Option<OsThreadId> {
-        ACTIVE_OS_THREAD_BINDING.with(|binding| {
-            binding.borrow().as_ref().map(|active| active.thread_id)
-        })
+        ACTIVE_OS_THREAD_BINDING
+            .with(|binding| binding.borrow().as_ref().map(|active| active.thread_id))
     }
 
     /// Executa OS_YieldThread pela identidade vinculada à thread host atual.
