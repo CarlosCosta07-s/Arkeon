@@ -63,6 +63,7 @@ pub fn bind_ds_address_api(
     // The NNS model adapter stores stable callbacks; actual memory access is
     // dispatched through this thread's active GuestMemorySession binding.
     crate::gx_vram_ffi::install_nns_g3d_texture_callbacks();
+    crate::gx_obj_transfer_ffi::install_nns_g2d_obj_transfer_callbacks();
     crate::gfd_vram_ffi::install_nns_gfd_callbacks();
 
     DsAddressApiBindingGuard {
