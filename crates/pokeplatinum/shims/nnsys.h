@@ -186,7 +186,7 @@ typedef NNSG2dAnimSequenceData NNSG2dAnimSequence;
 
 typedef NNSG2dAnimBankData NNSG2dCellAnimBankData;
 
-typedef struct { uint32_t opaque[4]; } NNSG2dCellAnimation;
+typedef struct NNSG2dCellAnimation NNSG2dCellAnimation;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimation;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellDataBank;
 typedef struct { uint32_t opaque[4]; } NNSG2dMultiCellAnimBankData;
@@ -201,6 +201,79 @@ typedef struct NNSG2dSVec2 {
     int16_t x;
     int16_t y;
 } NNSG2dSVec2;
+
+typedef struct NNSG2dFVec2 {
+    fx32 x;
+    fx32 y;
+} NNSG2dFVec2;
+
+typedef enum NNSG2dAnimCallbackType {
+    NNS_G2D_ANMCALLBACKTYPE_NONE = 0,
+    NNS_G2D_ANMCALLBACKTYPE_LAST_FRM = 1,
+    NNS_G2D_ANMCALLBACKTYPE_SPEC_FRM = 2,
+    NNS_G2D_ANMCALLBACKTYPE_EVER_FRM = 3,
+    NNS_G2D_ANMCALLBACKTYPE_MAX = 4
+} NNSG2dAnmCallbackType;
+
+typedef void (*NNSG2dAnmCallBackPtr)(u32 param, fx32 currentFrame);
+
+typedef struct NNSG2dCallBackFunctor {
+    NNSG2dAnmCallbackType type;
+    u32 param;
+    NNSG2dAnmCallBackPtr pFunc;
+    u16 frameIdx;
+    u16 pad16_;
+} NNSG2dCallBackFunctor, NNSG2dAnimCallBackFunctor;
+
+typedef struct NNSG2dAnimController {
+    const NNSG2dAnimFrameData *pCurrent;
+    const NNSG2dAnimFrameData *pActiveCurrent;
+    BOOL bReverse;
+    BOOL bActive;
+    fx32 currentTime;
+    fx32 speed;
+    NNSG2dAnimationPlayMode overriddenPlayMode;
+    const NNSG2dAnimSequence *pAnimSequence;
+    NNSG2dAnimCallBackFunctor callbackFunctor;
+} NNSG2dAnimController;
+
+typedef enum NNSG2dSRTControlType {
+    NNS_G2D_SRTCONTROLTYPE_INVALID = 0,
+    NNS_G2D_SRTCONTROLTYPE_SRT = 1,
+    NNS_G2D_SRTCONTROLTYPE_MTX2D = 2,
+    NNS_G2D_SRTCONTROLTYPE_MTX3D = 3,
+    NNS_G2D_SRTCONTROLTYPE_MAX = 4
+} NNSG2dSRTControlType;
+
+enum {
+    NNS_G2D_AFFINEENABLE_NONE = 0,
+    NNS_G2D_AFFINEENABLE_SCALE = 1 << 1,
+    NNS_G2D_AFFINEENABLE_ROTATE = 1 << 2,
+    NNS_G2D_AFFINEENABLE_TRANS = 1 << 3
+};
+
+typedef union NNSG2dSRTData {
+    struct {
+        NNSG2dFVec2 scale;
+        NNSG2dSVec2 trans;
+        u16 rotZ;
+        u16 SRT_EnableFlag;
+    };
+    MtxFx32 mtx;
+} NNSG2dSRTData;
+
+typedef struct NNSG2dSRTControl {
+    NNSG2dSRTControlType type;
+    NNSG2dSRTData srtData;
+} NNSG2dSRTControl;
+
+struct NNSG2dCellAnimation {
+    NNSG2dAnimController animCtrl;
+    const NNSG2dCellData *pCurrentCell;
+    const NNSG2dCellDataBank *pCellDataBank;
+    u32 cellTransferStateHandle;
+    NNSG2dSRTControl srtCtrl;
+};
 
 /* NNSG2dImageAttr is defined with the image proxy above. */
 
@@ -759,6 +832,20 @@ BOOL NNS_G2dGetUnpackedCellBank(void *resource, NNSG2dCellDataBank **output);
 const NNSG2dCellData *NNS_G2dGetCellDataByIdx(const NNSG2dCellDataBank *bank, uint16_t index);
 BOOL NNS_G2dGetUnpackedAnimBank(void *resource, NNSG2dAnimBankData **output);
 const NNSG2dAnimSequence *NNS_G2dGetAnimSequenceByIdx(const NNSG2dAnimBankData *bank, uint16_t index);
+void *NNS_G2dGetAnimCtrlCurrentElement(NNSG2dAnimController *animCtrl);
+BOOL NNS_G2dTickAnimCtrl(NNSG2dAnimController *animCtrl, fx32 frames);
+BOOL NNS_G2dSetAnimCtrlCurrentFrame(NNSG2dAnimController *animCtrl, u16 frameIdx);
+u16 NNS_G2dGetAnimCtrlCurrentFrame(const NNSG2dAnimController *animCtrl);
+void NNS_G2dInitAnimCtrl(NNSG2dAnimController *animCtrl);
+void NNS_G2dInitAnimCallBackFunctor(NNSG2dAnimCallBackFunctor *functor);
+void NNS_G2dResetAnimCtrlState(NNSG2dAnimController *animCtrl);
+void NNS_G2dBindAnimCtrl(NNSG2dAnimController *animCtrl, const NNSG2dAnimSequence *seq);
+void NNS_G2dSetAnimCtrlCallBackFunctor(NNSG2dAnimController *animCtrl,
+    NNSG2dAnmCallbackType type, u32 param, NNSG2dAnmCallBackPtr callback);
+void NNS_G2dSetAnimCtrlCallBackFunctorAtAnimFrame(NNSG2dAnimController *animCtrl,
+    u32 param, NNSG2dAnmCallBackPtr callback, u16 frameIdx);
+BOOL NNSi_G2dIsAnimCtrlLoopAnim(const NNSG2dAnimController *animCtrl);
+int Arkeon_NNS_G2dAnimControllerProbe(void);
 BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *resource, NNSG2dPaletteCompressInfo **output);
 void NNS_G2dLoadPaletteEx(const NNSG2dPaletteData *data,
     const NNSG2dPaletteCompressInfo *compressInfo, u32 baseAddr,
