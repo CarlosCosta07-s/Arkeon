@@ -825,6 +825,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn original_savedata_state_load_reads_normal_and_boxes_from_a_valid_save() {
         const EXPECTED_COINS: u16 = 1_237;
 
@@ -1089,6 +1090,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn game_runtime_binds_its_arm9_lock_pool_and_backup_file_for_c_calls() {
         let mut runtime = GameRuntime::new();
         runtime
@@ -1255,6 +1257,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::redundant_closure)] // C ABI exige closure Rust para FnOnce.
     fn original_savedata_init_classifies_an_erased_backup_and_builds_a_new_game() {
         use crate::platinum_machine_reset::reset_platinum_machine_globals;
 
